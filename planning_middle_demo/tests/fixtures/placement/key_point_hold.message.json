@@ -1,0 +1,182 @@
+{
+  "schema_version": "0.3",
+  "message_id": "MSG-INTEROP-HLD-001",
+  "issued_at": "2026-10-30T08:00:00Z",
+  "source": "UPPER",
+  "tasks": [
+    {
+      "task_id": "T1",
+      "task_type": "T-HLD",
+      "priority": 1,
+      "target": {
+        "key_point": [
+          -154.325,
+          -1.948
+        ]
+      },
+      "window": {
+        "start_s": 0,
+        "end_s": 320
+      },
+      "required_capabilities": {
+        "HLD": 2
+      },
+      "min_units": 5,
+      "max_units": 6,
+      "params": {
+        "hold_duration_s": 150,
+        "threat_directions": [
+          {
+            "id": "N",
+            "bearing_deg": 0,
+            "width_deg": 60
+          },
+          {
+            "id": "E",
+            "bearing_deg": 90,
+            "width_deg": 60
+          },
+          {
+            "id": "S",
+            "bearing_deg": 180,
+            "width_deg": 60
+          },
+          {
+            "id": "W",
+            "bearing_deg": 270,
+            "width_deg": 60
+          }
+        ],
+        "positions": [
+          {
+            "id": "P1",
+            "point": [
+              -154.325,
+              30.052
+            ],
+            "facing_deg": 0,
+            "min_units": 1
+          },
+          {
+            "id": "P2",
+            "point": [
+              -114.325,
+              -1.948
+            ],
+            "facing_deg": 90,
+            "min_units": 1
+          },
+          {
+            "id": "P3",
+            "point": [
+              -154.325,
+              -33.948
+            ],
+            "facing_deg": 180,
+            "min_units": 1
+          },
+          {
+            "id": "P4",
+            "point": [
+              -194.325,
+              -1.948
+            ],
+            "facing_deg": 270,
+            "min_units": 1
+          }
+        ],
+        "roles": {
+          "post": 4,
+          "reserve": 1,
+          "support": 0,
+          "relay": 0,
+          "air": 1
+        },
+        "min_on_post": 3,
+        "hold_criteria": "quantity",
+        "sensor_radius_m": 45,
+        "observation_ring_m": 24,
+        "observation_gap_max_s": 8,
+        "min_key_point_coverage": 0.95,
+        "air_unit": "QUAV-51",
+        "air_capabilities": {
+          "RCN": 2
+        },
+        "air_altitude_m": 60,
+        "air_orbit_radius_m": 45,
+        "air_orbit_period_s": 90,
+        "air_speed_mps": 14,
+        "patrol_enabled": true,
+        "patrol_radius_m": 5,
+        "patrol_speed_mps": 1.5,
+        "patrol_period_s": 50,
+        "relief": {
+          "interval_s": 50,
+          "handover_tol_m": 3,
+          "swap_requires_arrival": true,
+          "relief_cycles": 2
+        },
+        "reinforce": {
+          "trigger": "position_lost",
+          "enemy_ratio": 1.5,
+          "arrive_within_s": 60
+        },
+        "withdraw": {
+          "allowed": true,
+          "route": [
+            [
+              -154.325,
+              -1.948
+            ],
+            [
+              -154.325,
+              83.052
+            ]
+          ],
+          "deadline_s": 45
+        },
+        "assembly_point": [
+          -61.825,
+          124.052
+        ],
+        "counter_attack": {
+          "authorized": true,
+          "max_range_m": 70,
+          "allowed_in_position": true
+        },
+        "effect": {
+          "kinds": [
+            "damage",
+            "suppress"
+          ],
+          "adjudicator": "stub",
+          "required_duration": 8
+        },
+        "enemy_events": [
+          {
+            "t_s": 55,
+            "kind": "probe",
+            "direction": "N"
+          },
+          {
+            "t_s": 95,
+            "kind": "assault",
+            "direction": "N",
+            "ratio": 1.6
+          },
+          {
+            "t_s": 125,
+            "kind": "probe",
+            "direction": "E"
+          },
+          {
+            "t_s": 150,
+            "kind": "probe",
+            "direction": "S"
+          }
+        ]
+      },
+      "description": "要点坚守：1 要点 + 4 威胁方向 + 4 阵位 + 1 预备队"
+    }
+  ]
+}

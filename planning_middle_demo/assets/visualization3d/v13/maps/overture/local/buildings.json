@@ -1,0 +1,2850 @@
+[
+  {
+    "name": "building_08342",
+    "source_id": "ff22d1f1-e1b1-41f4-9ae6-cc720dab1cc3",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -275.143,
+      199.207,
+      0.0,
+      -249.763,
+      227.443,
+      3.0
+    ],
+    "first_triangle": 0,
+    "triangle_count": 76
+  },
+  {
+    "name": "building_08344",
+    "source_id": "30acec2e-d9a7-43f7-95e4-7428a28b8438",
+    "height_m": 12.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -347.369,
+      100.65,
+      0.0,
+      -181.798,
+      158.189,
+      12.0
+    ],
+    "first_triangle": 76,
+    "triangle_count": 96
+  },
+  {
+    "name": "building_08345",
+    "source_id": "45811656-e155-4fcf-9a00-58d5a58fdfb6",
+    "height_m": 6.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -265.578,
+      131.225,
+      0.0,
+      -242.953,
+      149.791,
+      6.0
+    ],
+    "first_triangle": 172,
+    "triangle_count": 44
+  },
+  {
+    "name": "building_08346",
+    "source_id": "e10e0f31-36bc-404f-9bb6-7497cc067776",
+    "height_m": 12.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -343.716,
+      112.292,
+      0.0,
+      -172.231,
+      180.565,
+      12.0
+    ],
+    "first_triangle": 216,
+    "triangle_count": 112
+  },
+  {
+    "name": "building_08347",
+    "source_id": "ebde5209-0946-470a-9184-1dbfe56f0ff7",
+    "height_m": 6.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -258.876,
+      158.874,
+      0.0,
+      -240.66,
+      211.17,
+      6.0
+    ],
+    "first_triangle": 328,
+    "triangle_count": 40
+  },
+  {
+    "name": "building_08348",
+    "source_id": "a55ceb45-7e51-4400-ae24-b096991571c3",
+    "height_m": 15.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -244.335,
+      122.208,
+      0.0,
+      -225.444,
+      144.96,
+      15.0
+    ],
+    "first_triangle": 368,
+    "triangle_count": 60
+  },
+  {
+    "name": "building_08349",
+    "source_id": "fe376a70-f890-4062-853a-b356158349f7",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -228.471,
+      121.121,
+      0.0,
+      -191.637,
+      134.249,
+      3.0
+    ],
+    "first_triangle": 428,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_08350",
+    "source_id": "a81ec0f5-f6ea-4f40-9255-e1c219e5022a",
+    "height_m": 6.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -209.196,
+      149.801,
+      0.0,
+      -165.167,
+      180.463,
+      6.0
+    ],
+    "first_triangle": 440,
+    "triangle_count": 36
+  },
+  {
+    "name": "building_08351",
+    "source_id": "c5fab51f-d464-41bd-8a90-401e612e3691",
+    "height_m": 42.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -248.29,
+      153.767,
+      0.0,
+      -193.513,
+      250.439,
+      42.0
+    ],
+    "first_triangle": 476,
+    "triangle_count": 44
+  },
+  {
+    "name": "building_08352",
+    "source_id": "397b8747-5042-44f6-ae17-116b50074357",
+    "height_m": 6.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -209.024,
+      181.692,
+      0.0,
+      -188.669,
+      242.164,
+      6.0
+    ],
+    "first_triangle": 520,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_08353",
+    "source_id": "c9f822db-0154-4f6d-a6af-143a44c4ac10",
+    "height_m": 18.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -207.752,
+      244.235,
+      0.0,
+      -197.004,
+      263.189,
+      18.0
+    ],
+    "first_triangle": 532,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_08354",
+    "source_id": "163dd3a3-42c1-4d53-b49f-d62ac9d70a01",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -255.041,
+      201.533,
+      0.0,
+      -244.536,
+      213.297,
+      3.0
+    ],
+    "first_triangle": 544,
+    "triangle_count": 24
+  },
+  {
+    "name": "building_08355",
+    "source_id": "3a3fcf23-3f21-422b-973b-e1720551e448",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -288.261,
+      210.162,
+      0.0,
+      -224.231,
+      274.932,
+      3.0
+    ],
+    "first_triangle": 568,
+    "triangle_count": 92
+  },
+  {
+    "name": "building_08484",
+    "source_id": "f3332531-5d74-477a-8c27-991650d22786",
+    "height_m": 108.0,
+    "height_method": "source_height",
+    "world_bounds": [
+      -212.212,
+      238.153,
+      0.0,
+      -140.502,
+      311.696,
+      108.0
+    ],
+    "first_triangle": 660,
+    "triangle_count": 268
+  },
+  {
+    "name": "building_08485",
+    "source_id": "9150e958-1c46-45ac-9ee4-8c0b2ac0d31d",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -143.247,
+      243.825,
+      0.0,
+      -137.193,
+      256.608,
+      3.0
+    ],
+    "first_triangle": 928,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_08486",
+    "source_id": "138744e2-09a6-49d9-8197-c5e1a7d77e25",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -178.386,
+      216.73,
+      0.0,
+      -171.897,
+      227.131,
+      3.0
+    ],
+    "first_triangle": 940,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_08487",
+    "source_id": "e06ba0ac-4e62-418c-bde5-bede5e92652c",
+    "height_m": 37.0,
+    "height_method": "source_height",
+    "world_bounds": [
+      -175.783,
+      147.618,
+      0.0,
+      -172.181,
+      151.196,
+      37.0
+    ],
+    "first_triangle": 952,
+    "triangle_count": 44
+  },
+  {
+    "name": "building_08488",
+    "source_id": "618b3f85-f3be-45ce-9433-726f9ec04cd0",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -93.266,
+      119.093,
+      0.0,
+      -75.464,
+      142.4,
+      12.0
+    ],
+    "first_triangle": 996,
+    "triangle_count": 32
+  },
+  {
+    "name": "building_08489",
+    "source_id": "edcdb352-22e5-4676-84cd-653eb4b8c4d3",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -74.424,
+      192.015,
+      0.0,
+      -58.49,
+      200.611,
+      12.0
+    ],
+    "first_triangle": 1028,
+    "triangle_count": 24
+  },
+  {
+    "name": "building_08490",
+    "source_id": "b3b9944f-40dd-4d84-9702-e8ebbce2a2b3",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -79.026,
+      190.542,
+      0.0,
+      -30.002,
+      206.228,
+      3.0
+    ],
+    "first_triangle": 1052,
+    "triangle_count": 32
+  },
+  {
+    "name": "building_08491",
+    "source_id": "c520a163-0e98-41d4-afee-2892157b8444",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -57.168,
+      181.026,
+      0.0,
+      -33.433,
+      196.258,
+      12.0
+    ],
+    "first_triangle": 1084,
+    "triangle_count": 52
+  },
+  {
+    "name": "building_08492",
+    "source_id": "cf2d9549-841e-4dc2-839a-d7f5b0667894",
+    "height_m": 6.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -62.436,
+      160.024,
+      0.0,
+      -38.075,
+      174.834,
+      6.0
+    ],
+    "first_triangle": 1136,
+    "triangle_count": 28
+  },
+  {
+    "name": "building_08493",
+    "source_id": "f4ce0021-c4ef-4c2a-b215-c3740f3d3e22",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -58.833,
+      173.793,
+      0.0,
+      -53.162,
+      186.056,
+      3.0
+    ],
+    "first_triangle": 1164,
+    "triangle_count": 20
+  },
+  {
+    "name": "building_08494",
+    "source_id": "2691fc2f-9e4a-4158-9890-abf4b7c8eb28",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -88.32,
+      174.901,
+      0.0,
+      -61.437,
+      195.992,
+      12.0
+    ],
+    "first_triangle": 1184,
+    "triangle_count": 60
+  },
+  {
+    "name": "building_08495",
+    "source_id": "8cb05669-fb62-4cb9-8d6c-3e78ef3fb068",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -51.174,
+      81.087,
+      0.0,
+      -48.288,
+      83.756,
+      3.0
+    ],
+    "first_triangle": 1244,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_08496",
+    "source_id": "190c1981-64c0-4131-885b-42f09a8b56bf",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -54.01,
+      83.867,
+      0.0,
+      -49.327,
+      91.189,
+      3.0
+    ],
+    "first_triangle": 1256,
+    "triangle_count": 20
+  },
+  {
+    "name": "building_08497",
+    "source_id": "42138187-66b4-4a8c-b573-a64c7db1b9da",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -75.838,
+      105.933,
+      0.0,
+      -49.943,
+      137.792,
+      12.0
+    ],
+    "first_triangle": 1276,
+    "triangle_count": 108
+  },
+  {
+    "name": "building_08498",
+    "source_id": "c40581b8-fc77-4bc5-8b73-7783a9ce85cc",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -127.265,
+      37.763,
+      0.0,
+      -84.022,
+      116.557,
+      12.0
+    ],
+    "first_triangle": 1384,
+    "triangle_count": 84
+  },
+  {
+    "name": "building_08499",
+    "source_id": "082ab0b0-b776-4d8e-92c3-54f08139e9f7",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -123.945,
+      30.386,
+      0.0,
+      -103.408,
+      41.685,
+      3.0
+    ],
+    "first_triangle": 1468,
+    "triangle_count": 20
+  },
+  {
+    "name": "building_08500",
+    "source_id": "a27d7c74-f5c6-4aed-ad76-74b85ef26757",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -96.677,
+      17.68,
+      0.0,
+      -43.959,
+      70.929,
+      12.0
+    ],
+    "first_triangle": 1488,
+    "triangle_count": 96
+  },
+  {
+    "name": "building_08501",
+    "source_id": "b89c6daf-ef00-4933-a2f9-639fd1dad4d2",
+    "height_m": 9.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -86.051,
+      -59.806,
+      0.0,
+      -47.471,
+      -31.659,
+      9.0
+    ],
+    "first_triangle": 1584,
+    "triangle_count": 52
+  },
+  {
+    "name": "building_08502",
+    "source_id": "a5ddb233-a72d-44a6-8445-4db2db6e24c3",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -173.506,
+      -137.923,
+      0.0,
+      -137.408,
+      -97.823,
+      12.0
+    ],
+    "first_triangle": 1636,
+    "triangle_count": 84
+  },
+  {
+    "name": "building_08503",
+    "source_id": "f653e20e-50a9-41dc-8a5f-3f424df7937c",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -186.858,
+      -128.573,
+      0.0,
+      -179.763,
+      -119.612,
+      3.0
+    ],
+    "first_triangle": 1720,
+    "triangle_count": 28
+  },
+  {
+    "name": "building_08504",
+    "source_id": "14a320b3-abb7-480c-bd00-9fd42da00f5e",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -180.187,
+      -104.99,
+      0.0,
+      -172.184,
+      -91.697,
+      3.0
+    ],
+    "first_triangle": 1748,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_08505",
+    "source_id": "b58e8dc8-f2b1-4a30-92e4-60278b25e93b",
+    "height_m": 12.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -142.947,
+      9.317,
+      0.0,
+      -102.359,
+      37.309,
+      12.0
+    ],
+    "first_triangle": 1760,
+    "triangle_count": 16
+  },
+  {
+    "name": "building_08506",
+    "source_id": "46fb7aa0-9d26-4ab8-98f6-377e0590972f",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -138.073,
+      54.767,
+      0.0,
+      -135.469,
+      57.415,
+      3.0
+    ],
+    "first_triangle": 1776,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_08507",
+    "source_id": "9deea04a-d7f6-465b-b760-c24cf23b0a4b",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -136.448,
+      40.433,
+      0.0,
+      -127.82,
+      53.36,
+      12.0
+    ],
+    "first_triangle": 1788,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_08508",
+    "source_id": "462b6f4d-875a-4a4e-9b85-154115ff33eb",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -197.138,
+      91.799,
+      0.0,
+      -168.82,
+      137.804,
+      3.0
+    ],
+    "first_triangle": 1800,
+    "triangle_count": 44
+  },
+  {
+    "name": "building_08509",
+    "source_id": "20c2e707-db8c-4f80-909f-806fbfb29ccb",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -222.457,
+      97.793,
+      0.0,
+      -212.487,
+      104.86,
+      3.0
+    ],
+    "first_triangle": 1844,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_08510",
+    "source_id": "85e99e83-98da-42c7-a2f1-12de37c35a78",
+    "height_m": 6.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -245.234,
+      54.38,
+      0.0,
+      -190.286,
+      83.692,
+      6.0
+    ],
+    "first_triangle": 1856,
+    "triangle_count": 56
+  },
+  {
+    "name": "building_08511",
+    "source_id": "765426a8-9e60-4d5a-ab86-4379a8950465",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -191.275,
+      74.12,
+      0.0,
+      -185.866,
+      82.705,
+      12.0
+    ],
+    "first_triangle": 1912,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_08512",
+    "source_id": "9157ac99-fb9a-490c-9bd9-826ed83f5be7",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -203.527,
+      24.372,
+      0.0,
+      -190.589,
+      47.922,
+      12.0
+    ],
+    "first_triangle": 1924,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_08513",
+    "source_id": "34e4a8fb-f7c2-4bc9-8c0b-eb10cdfe6483",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -222.529,
+      29.202,
+      0.0,
+      -219.784,
+      31.927,
+      12.0
+    ],
+    "first_triangle": 1936,
+    "triangle_count": 28
+  },
+  {
+    "name": "building_08514",
+    "source_id": "a0ea91f5-7ecc-4a53-8337-d9f8f6a74bfc",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -218.2,
+      28.149,
+      0.0,
+      -215.455,
+      30.875,
+      12.0
+    ],
+    "first_triangle": 1964,
+    "triangle_count": 28
+  },
+  {
+    "name": "building_08515",
+    "source_id": "f355fb20-f86e-4488-a8aa-6c705f60c3c9",
+    "height_m": 9.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -241.986,
+      -13.59,
+      0.0,
+      -207.796,
+      16.818,
+      9.0
+    ],
+    "first_triangle": 1992,
+    "triangle_count": 56
+  },
+  {
+    "name": "building_08516",
+    "source_id": "ebd512be-dfaf-45a4-9550-80983098c44d",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -240.079,
+      -1.482,
+      0.0,
+      -228.191,
+      13.927,
+      3.0
+    ],
+    "first_triangle": 2048,
+    "triangle_count": 28
+  },
+  {
+    "name": "building_08517",
+    "source_id": "d74b2e98-1634-440d-95a1-e1b24013716f",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -241.956,
+      16.186,
+      0.0,
+      -236.143,
+      20.097,
+      3.0
+    ],
+    "first_triangle": 2076,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_08518",
+    "source_id": "1e547b7c-a1d1-4695-b4a4-bc2a60263d3c",
+    "height_m": 6.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -284.754,
+      14.946,
+      0.0,
+      -229.311,
+      40.181,
+      6.0
+    ],
+    "first_triangle": 2088,
+    "triangle_count": 80
+  },
+  {
+    "name": "building_08519",
+    "source_id": "105b2629-ec22-471a-845a-5cce9ca9a215",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -262.582,
+      63.985,
+      0.0,
+      -246.839,
+      79.283,
+      3.0
+    ],
+    "first_triangle": 2168,
+    "triangle_count": 20
+  },
+  {
+    "name": "building_08520",
+    "source_id": "85b15cf0-eb15-468c-b3ce-f918d8070ef4",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -276.014,
+      52.054,
+      0.0,
+      -201.306,
+      73.656,
+      3.0
+    ],
+    "first_triangle": 2188,
+    "triangle_count": 92
+  },
+  {
+    "name": "building_08522",
+    "source_id": "f9764e9f-b885-423a-bc17-857659d8ac3f",
+    "height_m": 9.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -355.352,
+      67.296,
+      0.0,
+      -187.49,
+      131.46,
+      9.0
+    ],
+    "first_triangle": 2280,
+    "triangle_count": 164
+  },
+  {
+    "name": "building_08526",
+    "source_id": "e4f6f206-2b96-4b15-9885-3198dce6e683",
+    "height_m": 6.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -367.292,
+      25.768,
+      0.0,
+      -198.339,
+      91.26,
+      6.0
+    ],
+    "first_triangle": 2444,
+    "triangle_count": 176
+  },
+  {
+    "name": "building_08530",
+    "source_id": "663cc183-bf80-4bb6-b2ec-0e72ebdff05b",
+    "height_m": 9.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -349.895,
+      -4.285,
+      0.0,
+      -236.688,
+      38.498,
+      9.0
+    ],
+    "first_triangle": 2620,
+    "triangle_count": 80
+  },
+  {
+    "name": "building_08540",
+    "source_id": "8a8bde5b-da83-4f64-ac58-c52e71c4a792",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -234.207,
+      -95.728,
+      0.0,
+      -229.686,
+      -90.522,
+      12.0
+    ],
+    "first_triangle": 2700,
+    "triangle_count": 20
+  },
+  {
+    "name": "building_08541",
+    "source_id": "367e1986-c2eb-4202-a644-d9e2abb53a21",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -252.413,
+      -99.151,
+      0.0,
+      -238.214,
+      -91.319,
+      3.0
+    ],
+    "first_triangle": 2720,
+    "triangle_count": 28
+  },
+  {
+    "name": "building_08542",
+    "source_id": "b1ff9729-d95f-48d8-81c5-ae4420a29e15",
+    "height_m": 21.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -266.884,
+      -83.155,
+      0.0,
+      -226.244,
+      -55.451,
+      21.0
+    ],
+    "first_triangle": 2748,
+    "triangle_count": 76
+  },
+  {
+    "name": "building_08543",
+    "source_id": "47b1c483-56c4-4ab4-a61a-60f1769a2c8d",
+    "height_m": 6.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -249.97,
+      -68.256,
+      0.0,
+      -235.115,
+      -45.348,
+      6.0
+    ],
+    "first_triangle": 2824,
+    "triangle_count": 40
+  },
+  {
+    "name": "building_08544",
+    "source_id": "bd27eec1-032a-492f-b26b-cfe04371c3b1",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -259.002,
+      -56.426,
+      0.0,
+      -237.133,
+      -41.659,
+      3.0
+    ],
+    "first_triangle": 2864,
+    "triangle_count": 36
+  },
+  {
+    "name": "building_08545",
+    "source_id": "2886fd8c-5e8a-4000-b236-42f9ceee7d21",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -263.038,
+      -56.326,
+      0.0,
+      -249.334,
+      -50.532,
+      3.0
+    ],
+    "first_triangle": 2900,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_08546",
+    "source_id": "09f5335f-d0a3-4346-88cd-4a0c2552bdba",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -259.183,
+      -19.715,
+      0.0,
+      -249.676,
+      -0.651,
+      3.0
+    ],
+    "first_triangle": 2912,
+    "triangle_count": 16
+  },
+  {
+    "name": "building_08547",
+    "source_id": "07eb280c-8908-453a-8ba3-b35387ad9b92",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -254.339,
+      -27.015,
+      0.0,
+      -246.467,
+      -19.239,
+      3.0
+    ],
+    "first_triangle": 2928,
+    "triangle_count": 20
+  },
+  {
+    "name": "building_08548",
+    "source_id": "7f0f6f5a-7483-4488-a9a7-65d8023333a8",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -242.895,
+      -16.237,
+      0.0,
+      -239.353,
+      -13.08,
+      3.0
+    ],
+    "first_triangle": 2948,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_08549",
+    "source_id": "522ed97a-0ba6-4da1-b925-25fd303ef0b0",
+    "height_m": 9.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -258.335,
+      -45.348,
+      0.0,
+      -230.452,
+      -14.985,
+      9.0
+    ],
+    "first_triangle": 2960,
+    "triangle_count": 56
+  },
+  {
+    "name": "building_08550",
+    "source_id": "5e590489-17eb-45ce-a663-b94305c70aa0",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -234.498,
+      -16.337,
+      0.0,
+      -228.413,
+      -10.521,
+      3.0
+    ],
+    "first_triangle": 3016,
+    "triangle_count": 28
+  },
+  {
+    "name": "building_08551",
+    "source_id": "bf7fa523-4e7a-4621-8432-fa9873098e6d",
+    "height_m": 9.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -236.76,
+      -54.809,
+      0.0,
+      -211.026,
+      -10.2,
+      9.0
+    ],
+    "first_triangle": 3044,
+    "triangle_count": 88
+  },
+  {
+    "name": "building_08552",
+    "source_id": "58cb7873-d70b-4e3a-9cd0-742360f17f38",
+    "height_m": 6.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -232.35,
+      -55.584,
+      0.0,
+      -226.396,
+      -51.796,
+      6.0
+    ],
+    "first_triangle": 3132,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_08553",
+    "source_id": "7ee6eb04-9633-4703-9f89-e2854b1e15cf",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -223.61,
+      -19.638,
+      0.0,
+      -211.57,
+      -12.338,
+      3.0
+    ],
+    "first_triangle": 3144,
+    "triangle_count": 24
+  },
+  {
+    "name": "building_08554",
+    "source_id": "ec41cca6-36e5-4ec9-8420-d65134f548ae",
+    "height_m": 6.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -214.931,
+      -35.822,
+      0.0,
+      -210.006,
+      -27.359,
+      6.0
+    ],
+    "first_triangle": 3168,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_08557",
+    "source_id": "d26f96f3-b046-4329-8338-4c34f6f571ec",
+    "height_m": 6.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -192.4,
+      -266.332,
+      0.0,
+      -112.957,
+      -208.818,
+      6.0
+    ],
+    "first_triangle": 3180,
+    "triangle_count": 132
+  },
+  {
+    "name": "building_08558",
+    "source_id": "8d40d40a-afee-4a97-a560-b2033de5531b",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -148.066,
+      -236.302,
+      0.0,
+      18.195,
+      -51.775,
+      12.0
+    ],
+    "first_triangle": 3312,
+    "triangle_count": 376
+  },
+  {
+    "name": "building_08559",
+    "source_id": "09448b3f-93a7-4a0d-9906-082c4473d330",
+    "height_m": 45.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -101.099,
+      -276.114,
+      0.0,
+      -0.444,
+      -221.812,
+      45.0
+    ],
+    "first_triangle": 3688,
+    "triangle_count": 124
+  },
+  {
+    "name": "building_09567",
+    "source_id": "d06722f3-67a8-413c-91ac-e22c5a57dc45",
+    "height_m": 15.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      233.147,
+      -92.736,
+      0.0,
+      332.388,
+      -30.106,
+      15.0
+    ],
+    "first_triangle": 3812,
+    "triangle_count": 108
+  },
+  {
+    "name": "building_09568",
+    "source_id": "d3537a6a-1036-4c4e-9bf5-52c662b71a6d",
+    "height_m": 15.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      242.421,
+      -34.857,
+      0.0,
+      322.154,
+      10.327,
+      15.0
+    ],
+    "first_triangle": 3920,
+    "triangle_count": 92
+  },
+  {
+    "name": "building_09569",
+    "source_id": "688e6d4f-f31d-40cc-88c0-231970bc2699",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      238.88,
+      -129.303,
+      0.0,
+      257.873,
+      -109.231,
+      12.0
+    ],
+    "first_triangle": 4012,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09598",
+    "source_id": "cef5fbfa-bc08-409e-814e-f1288f0ff339",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      237.609,
+      -156.332,
+      0.0,
+      254.967,
+      -139.528,
+      12.0
+    ],
+    "first_triangle": 4024,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09599",
+    "source_id": "564e379f-53be-42a6-9afb-cb71aefdab68",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      222.766,
+      -276.61,
+      0.0,
+      267.291,
+      -242.747,
+      12.0
+    ],
+    "first_triangle": 4036,
+    "triangle_count": 16
+  },
+  {
+    "name": "building_09737",
+    "source_id": "02106a07-eb3e-46f5-929d-4871fa8b85ce",
+    "height_m": 9.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -28.893,
+      -241.619,
+      0.0,
+      14.391,
+      -213.671,
+      9.0
+    ],
+    "first_triangle": 4052,
+    "triangle_count": 16
+  },
+  {
+    "name": "building_09738",
+    "source_id": "545e2ab2-c400-431b-bf5d-a2de7f72ba2f",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -34.564,
+      -231.483,
+      0.0,
+      -24.24,
+      -212.474,
+      3.0
+    ],
+    "first_triangle": 4068,
+    "triangle_count": 20
+  },
+  {
+    "name": "building_09739",
+    "source_id": "e1d9fe8a-10e1-4f74-a804-419f165d0fe1",
+    "height_m": 6.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      15.622,
+      -246.105,
+      0.0,
+      35.937,
+      -225.944,
+      6.0
+    ],
+    "first_triangle": 4088,
+    "triangle_count": 148
+  },
+  {
+    "name": "building_09741",
+    "source_id": "955bf2d9-811b-46c9-8b04-85df8211f3fa",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      45.645,
+      -295.399,
+      0.0,
+      95.771,
+      -230.553,
+      12.0
+    ],
+    "first_triangle": 4236,
+    "triangle_count": 96
+  },
+  {
+    "name": "building_09757",
+    "source_id": "a1ec7ac7-0109-4347-a1bb-80772596344f",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      178.715,
+      -246.779,
+      0.0,
+      204.469,
+      -233.465,
+      12.0
+    ],
+    "first_triangle": 4332,
+    "triangle_count": 20
+  },
+  {
+    "name": "building_09758",
+    "source_id": "de509f90-c432-4aa4-87ea-94b5b3472e7e",
+    "height_m": 15.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      212.805,
+      -228.734,
+      0.0,
+      253.394,
+      -205.228,
+      15.0
+    ],
+    "first_triangle": 4352,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09759",
+    "source_id": "e02dedf2-6432-4d19-873d-3a68aa27217a",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      204.782,
+      -205.029,
+      0.0,
+      218.103,
+      -188.867,
+      12.0
+    ],
+    "first_triangle": 4364,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09760",
+    "source_id": "aba4b49c-234c-422b-b21b-846b5805e89a",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      224.753,
+      -182.265,
+      0.0,
+      235.389,
+      -172.14,
+      12.0
+    ],
+    "first_triangle": 4376,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09761",
+    "source_id": "6b589507-63ac-4b2a-a602-c6a572a49d4d",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      212.592,
+      -166.313,
+      0.0,
+      236.873,
+      -135.319,
+      12.0
+    ],
+    "first_triangle": 4388,
+    "triangle_count": 28
+  },
+  {
+    "name": "building_09762",
+    "source_id": "c7bf27aa-6080-4725-9284-671c59d4cd29",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      202.702,
+      -172.716,
+      0.0,
+      214.903,
+      -159.999,
+      12.0
+    ],
+    "first_triangle": 4416,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09763",
+    "source_id": "19c6c4c0-34b7-49cc-bdf8-f67296257f19",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      200.028,
+      -155.081,
+      0.0,
+      212.945,
+      -143.25,
+      12.0
+    ],
+    "first_triangle": 4428,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09764",
+    "source_id": "c2ce4ef0-0fda-4cea-b20d-946d5cc14b8d",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      186.223,
+      -219.252,
+      0.0,
+      214.53,
+      -196.71,
+      12.0
+    ],
+    "first_triangle": 4440,
+    "triangle_count": 16
+  },
+  {
+    "name": "building_09765",
+    "source_id": "d6039146-42f7-48aa-978e-245acdd61f64",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      115.147,
+      -268.47,
+      0.0,
+      140.235,
+      -248.952,
+      12.0
+    ],
+    "first_triangle": 4456,
+    "triangle_count": 28
+  },
+  {
+    "name": "building_09766",
+    "source_id": "695235f6-2319-4255-af98-e478206aa572",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      108.708,
+      -210.835,
+      0.0,
+      121.414,
+      -185.058,
+      3.0
+    ],
+    "first_triangle": 4484,
+    "triangle_count": 28
+  },
+  {
+    "name": "building_09767",
+    "source_id": "225a6ad5-80f7-469e-838f-77a6c5be5454",
+    "height_m": 6.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      83.68,
+      -162.016,
+      0.0,
+      153.141,
+      -108.602,
+      6.0
+    ],
+    "first_triangle": 4512,
+    "triangle_count": 52
+  },
+  {
+    "name": "building_09768",
+    "source_id": "0bbb3fcf-3f56-4329-93a2-226d2cef1870",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      93.843,
+      -120.177,
+      0.0,
+      163.193,
+      -102.387,
+      12.0
+    ],
+    "first_triangle": 4564,
+    "triangle_count": 60
+  },
+  {
+    "name": "building_09769",
+    "source_id": "4aa25207-a55c-4c97-83a4-b000fc4227c2",
+    "height_m": 33.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      95.497,
+      -100.449,
+      0.0,
+      132.998,
+      -75.059,
+      33.0
+    ],
+    "first_triangle": 4624,
+    "triangle_count": 72
+  },
+  {
+    "name": "building_09770",
+    "source_id": "29c1ae07-156c-4e71-8963-807dac03a1af",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      78.846,
+      -48.374,
+      0.0,
+      123.784,
+      -11.93,
+      12.0
+    ],
+    "first_triangle": 4696,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09771",
+    "source_id": "65774ad6-58d2-42c5-9eb3-53956a4f05d8",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      117.023,
+      -65.133,
+      0.0,
+      181.316,
+      -38.803,
+      12.0
+    ],
+    "first_triangle": 4708,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09772",
+    "source_id": "3a7abcd2-d74d-494c-80c0-e899c5ce8a0a",
+    "height_m": 33.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      128.184,
+      -110.595,
+      0.0,
+      171.73,
+      -81.418,
+      33.0
+    ],
+    "first_triangle": 4720,
+    "triangle_count": 72
+  },
+  {
+    "name": "building_09773",
+    "source_id": "95b85019-c090-41d4-8d49-2a2a7918aa09",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      194.901,
+      -123.079,
+      0.0,
+      201.581,
+      -116.643,
+      12.0
+    ],
+    "first_triangle": 4792,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09774",
+    "source_id": "87605d97-04f7-4369-8a7d-8165d6991427",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      205.083,
+      -134.399,
+      0.0,
+      226.639,
+      -109.487,
+      12.0
+    ],
+    "first_triangle": 4804,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09775",
+    "source_id": "6817ae81-2272-4f5a-b44d-f8037f4f7332",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      223.39,
+      -130.766,
+      0.0,
+      240.041,
+      -111.381,
+      12.0
+    ],
+    "first_triangle": 4816,
+    "triangle_count": 16
+  },
+  {
+    "name": "building_09776",
+    "source_id": "73b355c5-8114-4ac0-806f-6f571489bf05",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      211.35,
+      -113.596,
+      0.0,
+      229.414,
+      -101.079,
+      12.0
+    ],
+    "first_triangle": 4832,
+    "triangle_count": 16
+  },
+  {
+    "name": "building_09777",
+    "source_id": "6fc0e301-4b87-46fc-a6c1-6453e31ba09e",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      179.207,
+      -68.202,
+      0.0,
+      202.327,
+      -10.887,
+      12.0
+    ],
+    "first_triangle": 4848,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09778",
+    "source_id": "64bf8d51-0243-4fe3-972e-9627ea90eaf3",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      193.436,
+      -13.402,
+      0.0,
+      215.727,
+      41.276,
+      12.0
+    ],
+    "first_triangle": 4860,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09779",
+    "source_id": "b8aaec22-d182-414b-814e-289f9eb101f2",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      212.507,
+      107.065,
+      0.0,
+      246.697,
+      133.861,
+      12.0
+    ],
+    "first_triangle": 4872,
+    "triangle_count": 112
+  },
+  {
+    "name": "building_09780",
+    "source_id": "afa8faec-7847-47fa-a162-bbb047f65ff0",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      198.167,
+      82.252,
+      0.0,
+      245.244,
+      117.378,
+      12.0
+    ],
+    "first_triangle": 4984,
+    "triangle_count": 92
+  },
+  {
+    "name": "building_09781",
+    "source_id": "db26ff5b-189b-4686-8efe-c4bb4f5dd36a",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      204.706,
+      98.369,
+      0.0,
+      225.828,
+      108.394,
+      3.0
+    ],
+    "first_triangle": 5076,
+    "triangle_count": 40
+  },
+  {
+    "name": "building_09782",
+    "source_id": "c1d8eae5-6b38-42d0-99a9-ec6645de6d2e",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      209.934,
+      111.662,
+      0.0,
+      214.818,
+      119.582,
+      3.0
+    ],
+    "first_triangle": 5116,
+    "triangle_count": 16
+  },
+  {
+    "name": "building_09783",
+    "source_id": "23dc7b6d-c4fd-4443-92ba-c0b0c19c3718",
+    "height_m": 24.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      175.542,
+      91.689,
+      0.0,
+      197.178,
+      116.679,
+      24.0
+    ],
+    "first_triangle": 5132,
+    "triangle_count": 24
+  },
+  {
+    "name": "building_09784",
+    "source_id": "0755378d-3b4f-4ae7-b3ff-2fcb58feee80",
+    "height_m": 24.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      162.786,
+      95.067,
+      0.0,
+      177.994,
+      112.691,
+      24.0
+    ],
+    "first_triangle": 5156,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09785",
+    "source_id": "50b2a931-918c-4754-a5c7-0f30d0d45e6e",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      96.213,
+      40.423,
+      0.0,
+      214.304,
+      78.196,
+      12.0
+    ],
+    "first_triangle": 5168,
+    "triangle_count": 44
+  },
+  {
+    "name": "building_09786",
+    "source_id": "1f11c9d1-f24f-49d9-9ed8-fec7fef9bbc8",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      144.128,
+      37.398,
+      0.0,
+      158.74,
+      48.896,
+      12.0
+    ],
+    "first_triangle": 5212,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09787",
+    "source_id": "50dff351-7bea-4f6f-bcb1-1330f3e7f736",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      82.428,
+      58.146,
+      0.0,
+      102.035,
+      92.784,
+      3.0
+    ],
+    "first_triangle": 5224,
+    "triangle_count": 52
+  },
+  {
+    "name": "building_09788",
+    "source_id": "f57e520f-d4f9-48a8-93f6-f398a5cbe8e9",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      48.207,
+      67.007,
+      0.0,
+      96.384,
+      97.315,
+      12.0
+    ],
+    "first_triangle": 5276,
+    "triangle_count": 80
+  },
+  {
+    "name": "building_09789",
+    "source_id": "be3835d7-03f3-464f-8618-4fa37e362f03",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      19.325,
+      100.073,
+      0.0,
+      37.884,
+      113.166,
+      3.0
+    ],
+    "first_triangle": 5356,
+    "triangle_count": 16
+  },
+  {
+    "name": "building_09790",
+    "source_id": "d9fe52ce-9c2a-493d-bc8a-cdf331bfc607",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      37.187,
+      98.29,
+      0.0,
+      44.07,
+      108.459,
+      3.0
+    ],
+    "first_triangle": 5372,
+    "triangle_count": 20
+  },
+  {
+    "name": "building_09791",
+    "source_id": "fbce621c-c5af-492d-ab00-428b0ad003b4",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      35.906,
+      32.38,
+      0.0,
+      91.026,
+      67.783,
+      12.0
+    ],
+    "first_triangle": 5392,
+    "triangle_count": 124
+  },
+  {
+    "name": "building_09792",
+    "source_id": "f0a38b56-bf00-4d3f-8e90-c30ea1064739",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      61.771,
+      10.081,
+      0.0,
+      80.783,
+      17.514,
+      3.0
+    ],
+    "first_triangle": 5516,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09793",
+    "source_id": "4aa92aed-8608-4fd6-b448-6fb2b16b21c7",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      83.881,
+      13.958,
+      0.0,
+      105.941,
+      64.393,
+      12.0
+    ],
+    "first_triangle": 5528,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09794",
+    "source_id": "9b8e1723-e79c-4ae2-b6d9-9285296a6f29",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      15.481,
+      -144.858,
+      0.0,
+      82.59,
+      -89.981,
+      12.0
+    ],
+    "first_triangle": 5540,
+    "triangle_count": 112
+  },
+  {
+    "name": "building_09795",
+    "source_id": "3367f122-757e-44f3-87ae-0a397190fc2d",
+    "height_m": 6.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      25.249,
+      -81.917,
+      0.0,
+      79.623,
+      -57.547,
+      6.0
+    ],
+    "first_triangle": 5652,
+    "triangle_count": 44
+  },
+  {
+    "name": "building_09796",
+    "source_id": "a394720b-4559-4629-80eb-ed10717f6a86",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      42.859,
+      -22.254,
+      0.0,
+      51.861,
+      -15.242,
+      12.0
+    ],
+    "first_triangle": 5696,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09797",
+    "source_id": "396ebb05-f52d-42cc-a718-520808a7157a",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      38.015,
+      -29.587,
+      0.0,
+      41.154,
+      -26.253,
+      3.0
+    ],
+    "first_triangle": 5708,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09798",
+    "source_id": "c9449044-ab50-4391-90fa-ea99809cadb6",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -0.636,
+      -22.42,
+      0.0,
+      7.993,
+      -16.295,
+      3.0
+    ],
+    "first_triangle": 5720,
+    "triangle_count": 32
+  },
+  {
+    "name": "building_09799",
+    "source_id": "08848855-a01a-4051-b889-7d183846d716",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -9.668,
+      -20.449,
+      0.0,
+      0.777,
+      -12.761,
+      3.0
+    ],
+    "first_triangle": 5752,
+    "triangle_count": 16
+  },
+  {
+    "name": "building_09800",
+    "source_id": "f8c3c328-6ecd-43b1-924b-73685588cd7e",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -41.547,
+      -62.421,
+      0.0,
+      -30.073,
+      -53.215,
+      12.0
+    ],
+    "first_triangle": 5768,
+    "triangle_count": 28
+  },
+  {
+    "name": "building_09801",
+    "source_id": "098e0dae-ac25-4948-9422-71179b1cc68d",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -12.927,
+      41.729,
+      0.0,
+      -7.498,
+      45.207,
+      12.0
+    ],
+    "first_triangle": 5796,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09802",
+    "source_id": "9b4fa0ff-6cf9-4cc8-9001-579ccd0a3a26",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -0.656,
+      6.37,
+      0.0,
+      12.715,
+      14.8,
+      12.0
+    ],
+    "first_triangle": 5808,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09803",
+    "source_id": "5cddf3a7-9472-433e-858d-a1ee9d2756ed",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -2.291,
+      8.197,
+      0.0,
+      37.561,
+      52.994,
+      12.0
+    ],
+    "first_triangle": 5820,
+    "triangle_count": 100
+  },
+  {
+    "name": "building_09804",
+    "source_id": "9b28e554-c64a-4f32-83dd-3f1f85740966",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      12.292,
+      52.507,
+      0.0,
+      14.936,
+      54.911,
+      3.0
+    ],
+    "first_triangle": 5920,
+    "triangle_count": 16
+  },
+  {
+    "name": "building_09805",
+    "source_id": "b8efb72e-f261-45c2-919b-5b3faf842191",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      4.239,
+      57.082,
+      0.0,
+      13.977,
+      84.698,
+      3.0
+    ],
+    "first_triangle": 5936,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09806",
+    "source_id": "aa105308-81de-4153-a3b7-16c4595e83c6",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      13.513,
+      57.724,
+      0.0,
+      35.653,
+      94.911,
+      12.0
+    ],
+    "first_triangle": 5948,
+    "triangle_count": 52
+  },
+  {
+    "name": "building_09807",
+    "source_id": "b3a5a7c3-254e-4da9-825f-aeefbd92d3dd",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      9.214,
+      96.406,
+      0.0,
+      20.617,
+      111.472,
+      12.0
+    ],
+    "first_triangle": 6000,
+    "triangle_count": 40
+  },
+  {
+    "name": "building_09808",
+    "source_id": "5d5db59d-81fb-4d71-99ab-170dd1f29d35",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -39.67,
+      51.023,
+      0.0,
+      12.705,
+      102.942,
+      12.0
+    ],
+    "first_triangle": 6040,
+    "triangle_count": 112
+  },
+  {
+    "name": "building_09809",
+    "source_id": "bcb067ee-3285-46be-998f-da8188c46c66",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      -30.769,
+      114.861,
+      0.0,
+      -22.585,
+      124.587,
+      3.0
+    ],
+    "first_triangle": 6152,
+    "triangle_count": 20
+  },
+  {
+    "name": "building_09810",
+    "source_id": "0778a352-4031-46c3-a547-bdba6b252c07",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -38.731,
+      148.193,
+      0.0,
+      7.548,
+      191.073,
+      12.0
+    ],
+    "first_triangle": 6172,
+    "triangle_count": 96
+  },
+  {
+    "name": "building_09811",
+    "source_id": "e9b831c9-1499-434e-a0bb-e5fcb43dd5fa",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -42.909,
+      169.849,
+      0.0,
+      -34.876,
+      180.561,
+      12.0
+    ],
+    "first_triangle": 6268,
+    "triangle_count": 28
+  },
+  {
+    "name": "building_09812",
+    "source_id": "ab731bdd-95b1-447d-be42-bec4afdb557f",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      -79.187,
+      170.957,
+      0.0,
+      43.575,
+      274.918,
+      12.0
+    ],
+    "first_triangle": 6296,
+    "triangle_count": 316
+  },
+  {
+    "name": "building_09813",
+    "source_id": "e02f1bb1-a5d5-4360-8655-196abd799c70",
+    "height_m": 9.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      5.409,
+      155.349,
+      0.0,
+      9.567,
+      158.993,
+      9.0
+    ],
+    "first_triangle": 6612,
+    "triangle_count": 20
+  },
+  {
+    "name": "building_09814",
+    "source_id": "29713016-74c1-48cb-b450-9aa161ffb606",
+    "height_m": 9.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      7.326,
+      143.23,
+      0.0,
+      36.178,
+      164.698,
+      9.0
+    ],
+    "first_triangle": 6632,
+    "triangle_count": 32
+  },
+  {
+    "name": "building_09815",
+    "source_id": "7a2ae4c4-9c83-4075-b6e3-33897176b72e",
+    "height_m": 9.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      34.039,
+      140.084,
+      0.0,
+      45.755,
+      159.769,
+      9.0
+    ],
+    "first_triangle": 6664,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09816",
+    "source_id": "77766e66-ea0f-43e7-a338-c8bcbd127276",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      6.297,
+      130.359,
+      0.0,
+      64.485,
+      188.382,
+      3.0
+    ],
+    "first_triangle": 6676,
+    "triangle_count": 188
+  },
+  {
+    "name": "building_09817",
+    "source_id": "a7518544-3a04-496a-9064-22dbfb2c5c9d",
+    "height_m": 6.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      38.782,
+      157.941,
+      0.0,
+      46.613,
+      162.992,
+      6.0
+    ],
+    "first_triangle": 6864,
+    "triangle_count": 16
+  },
+  {
+    "name": "building_09818",
+    "source_id": "2df89fe2-e2a4-4bc2-a58e-e52b45b472e8",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      39.639,
+      159.979,
+      0.0,
+      49.63,
+      172.153,
+      3.0
+    ],
+    "first_triangle": 6880,
+    "triangle_count": 32
+  },
+  {
+    "name": "building_09819",
+    "source_id": "58929100-d310-4b57-9cbb-d0a9414809eb",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      43.868,
+      169.982,
+      0.0,
+      52.365,
+      179.354,
+      3.0
+    ],
+    "first_triangle": 6912,
+    "triangle_count": 16
+  },
+  {
+    "name": "building_09820",
+    "source_id": "a50b9fa0-f3fe-442c-9691-021fc211d82f",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      51.941,
+      187.108,
+      0.0,
+      57.562,
+      191.251,
+      3.0
+    ],
+    "first_triangle": 6928,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09821",
+    "source_id": "2300b2db-4c73-4bcc-ab7d-f480304187c6",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      48.328,
+      151.971,
+      0.0,
+      65.171,
+      175.643,
+      3.0
+    ],
+    "first_triangle": 6940,
+    "triangle_count": 32
+  },
+  {
+    "name": "building_09822",
+    "source_id": "ff46f1bc-da02-4596-a556-fc2a6204c1c8",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      43.494,
+      131.189,
+      0.0,
+      70.085,
+      154.939,
+      3.0
+    ],
+    "first_triangle": 6972,
+    "triangle_count": 28
+  },
+  {
+    "name": "building_09823",
+    "source_id": "fd242580-b3d0-4444-b227-56902d631ef3",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      65.443,
+      130.935,
+      0.0,
+      69.974,
+      135.355,
+      3.0
+    ],
+    "first_triangle": 7000,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09824",
+    "source_id": "db88f751-1e5a-4f42-8099-20d42bb9dfe5",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      84.294,
+      166.726,
+      0.0,
+      87.14,
+      170.215,
+      3.0
+    ],
+    "first_triangle": 7012,
+    "triangle_count": 20
+  },
+  {
+    "name": "building_09825",
+    "source_id": "adea5d1f-f1cf-4e7c-bd5d-9045b3b660a6",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      59.459,
+      149.135,
+      0.0,
+      75.807,
+      173.472,
+      3.0
+    ],
+    "first_triangle": 7032,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09826",
+    "source_id": "7d2e07d3-2203-454d-8725-548add052113",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      53.495,
+      170.137,
+      0.0,
+      79.329,
+      182.079,
+      3.0
+    ],
+    "first_triangle": 7044,
+    "triangle_count": 28
+  },
+  {
+    "name": "building_09827",
+    "source_id": "1c563a55-ebaa-49ce-8e2a-be8008394e92",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      83.476,
+      210.293,
+      0.0,
+      86.534,
+      220.263,
+      12.0
+    ],
+    "first_triangle": 7072,
+    "triangle_count": 20
+  },
+  {
+    "name": "building_09828",
+    "source_id": "38a5b82c-75c0-4c22-b05c-c635594db13c",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      40.113,
+      223.021,
+      0.0,
+      68.087,
+      236.446,
+      3.0
+    ],
+    "first_triangle": 7092,
+    "triangle_count": 44
+  },
+  {
+    "name": "building_09829",
+    "source_id": "fd20f652-ac87-4e0e-8ec7-4fb77f7c2c75",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      32.717,
+      184.593,
+      0.0,
+      85.798,
+      228.947,
+      12.0
+    ],
+    "first_triangle": 7136,
+    "triangle_count": 140
+  },
+  {
+    "name": "building_09830",
+    "source_id": "977d05eb-4b3c-4b39-9d73-10704809c34e",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      41.133,
+      246.826,
+      0.0,
+      47.48,
+      252.564,
+      3.0
+    ],
+    "first_triangle": 7276,
+    "triangle_count": 16
+  },
+  {
+    "name": "building_09890",
+    "source_id": "9da32214-d795-471a-a3c6-70dfdb6678a2",
+    "height_m": 18.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      206.702,
+      245.709,
+      0.0,
+      247.27,
+      278.575,
+      18.0
+    ],
+    "first_triangle": 7292,
+    "triangle_count": 60
+  },
+  {
+    "name": "building_09898",
+    "source_id": "6ed351a9-608e-4ecc-835f-4f1379926cd5",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      157.084,
+      189.302,
+      0.0,
+      186.096,
+      216.486,
+      12.0
+    ],
+    "first_triangle": 7352,
+    "triangle_count": 44
+  },
+  {
+    "name": "building_09899",
+    "source_id": "f2e5b695-c6a2-48d7-bde9-67bfe29c8709",
+    "height_m": 36.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      115.526,
+      242.219,
+      0.0,
+      164.117,
+      267.209,
+      36.0
+    ],
+    "first_triangle": 7396,
+    "triangle_count": 48
+  },
+  {
+    "name": "building_09900",
+    "source_id": "aab57c75-16dc-4b42-acc2-d2bb6aafbd83",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      105.496,
+      196.015,
+      0.0,
+      161.09,
+      235.151,
+      12.0
+    ],
+    "first_triangle": 7444,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09901",
+    "source_id": "d5f6c50d-9c0c-478c-a6a8-0f2d604dfe67",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      121.027,
+      168.1,
+      0.0,
+      142.905,
+      185.114,
+      12.0
+    ],
+    "first_triangle": 7456,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09902",
+    "source_id": "6efb5959-86e4-47ca-a868-4ca2a1382f3b",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      96.565,
+      176.108,
+      0.0,
+      120.855,
+      202.65,
+      12.0
+    ],
+    "first_triangle": 7468,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09903",
+    "source_id": "4aa37816-9946-45c4-8879-36ef589c1306",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      103.872,
+      155.671,
+      0.0,
+      111.45,
+      166.637,
+      3.0
+    ],
+    "first_triangle": 7480,
+    "triangle_count": 16
+  },
+  {
+    "name": "building_09904",
+    "source_id": "ae5f0cfb-660b-4457-b6ec-85a70a5d0a18",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      89.502,
+      122.638,
+      0.0,
+      127.173,
+      158.595,
+      12.0
+    ],
+    "first_triangle": 7496,
+    "triangle_count": 148
+  },
+  {
+    "name": "building_09905",
+    "source_id": "ef19c4fd-1bad-47cd-9496-2d4f295b6823",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      122.238,
+      128.542,
+      0.0,
+      135.327,
+      141.625,
+      3.0
+    ],
+    "first_triangle": 7644,
+    "triangle_count": 36
+  },
+  {
+    "name": "building_09906",
+    "source_id": "be7e1e50-862c-479b-8130-a05e6e6b2c14",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      150.686,
+      164.334,
+      0.0,
+      163.603,
+      177.15,
+      12.0
+    ],
+    "first_triangle": 7680,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09907",
+    "source_id": "c2cc5214-d30a-4cce-8517-eca208145df0",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      161.454,
+      162.129,
+      0.0,
+      170.788,
+      173.761,
+      12.0
+    ],
+    "first_triangle": 7692,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09908",
+    "source_id": "d329b3c9-3dfa-47da-95ca-21e19f83242d",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      145.6,
+      108.216,
+      0.0,
+      171.333,
+      148.449,
+      12.0
+    ],
+    "first_triangle": 7704,
+    "triangle_count": 168
+  },
+  {
+    "name": "building_09909",
+    "source_id": "2bb3f70a-5ca2-489e-910c-c75ed65aa50d",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      186.38,
+      120.003,
+      0.0,
+      204.292,
+      139.111,
+      12.0
+    ],
+    "first_triangle": 7872,
+    "triangle_count": 32
+  },
+  {
+    "name": "building_09910",
+    "source_id": "1f3e9025-84f0-4160-88c7-aee46ded8867",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      192.687,
+      151.363,
+      0.0,
+      205.533,
+      164.29,
+      3.0
+    ],
+    "first_triangle": 7904,
+    "triangle_count": 16
+  },
+  {
+    "name": "building_09911",
+    "source_id": "308bdf58-bf5a-4cc8-82db-10938d153c08",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      190.729,
+      154.021,
+      0.0,
+      199.498,
+      167.347,
+      3.0
+    ],
+    "first_triangle": 7920,
+    "triangle_count": 32
+  },
+  {
+    "name": "building_09912",
+    "source_id": "83511975-b6d3-4ff0-b969-ca15174ec97f",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      185.774,
+      166.428,
+      0.0,
+      209.044,
+      201.332,
+      3.0
+    ],
+    "first_triangle": 7952,
+    "triangle_count": 52
+  },
+  {
+    "name": "building_09913",
+    "source_id": "b44b7663-a2f8-461d-a458-9c7a6ece4463",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      168.507,
+      159.249,
+      0.0,
+      180.89,
+      171.877,
+      12.0
+    ],
+    "first_triangle": 8004,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09914",
+    "source_id": "61638e8b-63c2-4d21-a522-717ffab8a1ad",
+    "height_m": 21.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      198.367,
+      222.203,
+      0.0,
+      241.427,
+      250.317,
+      21.0
+    ],
+    "first_triangle": 8016,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09915",
+    "source_id": "4dfd1cf7-df5f-48e9-84f9-ac55bef15894",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      229.076,
+      172.244,
+      0.0,
+      239.248,
+      191.585,
+      3.0
+    ],
+    "first_triangle": 8028,
+    "triangle_count": 32
+  },
+  {
+    "name": "building_09916",
+    "source_id": "8e09bd58-33f2-48f8-a93f-e6f682d0ba37",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      198.691,
+      161.354,
+      0.0,
+      238.189,
+      200.059,
+      12.0
+    ],
+    "first_triangle": 8060,
+    "triangle_count": 108
+  },
+  {
+    "name": "building_09917",
+    "source_id": "ab0795f8-f66b-46bc-9eaf-9a9cda06e0a5",
+    "height_m": 3.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      230.974,
+      149.469,
+      0.0,
+      233.436,
+      151.718,
+      3.0
+    ],
+    "first_triangle": 8168,
+    "triangle_count": 12
+  },
+  {
+    "name": "building_09918",
+    "source_id": "8c89d2d9-1566-42df-872c-495cddb4b351",
+    "height_m": 12,
+    "height_method": "default_estimate",
+    "world_bounds": [
+      232.982,
+      146.733,
+      0.0,
+      261.601,
+      198.464,
+      12.0
+    ],
+    "first_triangle": 8180,
+    "triangle_count": 88
+  },
+  {
+    "name": "building_09920",
+    "source_id": "f7a3ae0c-9fbc-4d46-8b85-77fa67806a84",
+    "height_m": 15.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      247.986,
+      247.947,
+      0.0,
+      282.499,
+      269.636,
+      15.0
+    ],
+    "first_triangle": 8268,
+    "triangle_count": 32
+  },
+  {
+    "name": "building_09922",
+    "source_id": "148276c7-7456-408b-8ad7-655f07090057",
+    "height_m": 21.0,
+    "height_method": "floors_estimate",
+    "world_bounds": [
+      238.37,
+      213.541,
+      0.0,
+      276.505,
+      239.273,
+      21.0
+    ],
+    "first_triangle": 8300,
+    "triangle_count": 28
+  }
+]

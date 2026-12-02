@@ -1,0 +1,96 @@
+{
+  "schema_version": "0.3",
+  "message_id": "MSG-INTEROP-CROSSROAD-RCN-001",
+  "issued_at": "2026-11-03T08:00:00Z",
+  "source": "UPPER",
+  "tasks": [
+    {
+      "task_id": "T1",
+      "task_type": "T-RCN",
+      "priority": 1,
+      "target": {
+        "area": [
+          [
+            -203.45,
+            -36.992
+          ],
+          [
+            -141.45,
+            -36.992
+          ],
+          [
+            -141.45,
+            25.008
+          ],
+          [
+            -203.45,
+            25.008
+          ]
+        ]
+      },
+      "window": {
+        "start_s": 0,
+        "end_s": 220
+      },
+      "required_capabilities": {
+        "RCN": 1
+      },
+      "min_units": 4,
+      "max_units": 4,
+      "params": {
+        "duration_s": 120,
+        "search_deadline_s": 120,
+        "cell": 4,
+        "sensor_radius_m": {
+          "ground": 7,
+          "air": 9
+        },
+        "coverage_target": 0.99,
+        "tracking_target": {
+          "target_id": "RCN-OBS-1",
+          "start": [
+            -164.45,
+            -13.992
+          ],
+          "goal": [
+            -52.45,
+            -13.992
+          ],
+          "move_after_s": 6,
+          "speed_mps": 3,
+          "track_outside_s": 25
+        },
+        "platform_mix": {
+          "mode": "quota",
+          "classes": [
+            "UGV",
+            "QUAV"
+          ],
+          "counts": {
+            "UGV": 1,
+            "QUAV": 3
+          }
+        },
+        "search_points": [
+          [
+            -187.95,
+            -21.492
+          ],
+          [
+            -156.95,
+            -21.492
+          ],
+          [
+            -187.95,
+            9.508
+          ],
+          [
+            -156.95,
+            9.508
+          ]
+        ]
+      },
+      "description": "四台空地平台从统一出发阵地前往小十字路口建筑群，分头扫描。发现目标后上报位置并跟踪驶离目标，完成区外跟踪和覆盖后回传。"
+    }
+  ]
+}

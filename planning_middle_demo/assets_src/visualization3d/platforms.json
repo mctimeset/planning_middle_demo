@@ -1,0 +1,107 @@
+{
+  "schema": "demo-platform-models/v1",
+  "dimension_source": "planning_middle_demo/scenarios/sdf_initial_state.json#fleet",
+  "purpose": "Original demonstration models for UGV/TANK/PLANE/QUAV presentation. Models are not manufacturer replicas or physical calibration.",
+  "platforms": {
+    "UGV": {
+      "label": "轮式无人车",
+      "shape": "wheeled",
+      "size_m": [
+        2.5,
+        2.1,
+        1.16
+      ],
+      "anchor": "ground_contact",
+      "body_color": "#386a94",
+      "accent_color": "#e8a23a",
+      "detail_profile": "reference_detailed_v2",
+      "features": [
+        "four all-terrain wheels",
+        "tire tread blocks",
+        "alloy hubs and bolts",
+        "beveled chassis",
+        "payload rails",
+        "lidar and stereo camera",
+        "lights and bumpers"
+      ],
+      "dimension_source": "config/platform_planning_profiles.json#UGV.envelope"
+    },
+    "TANK": {
+      "label": "坦克",
+      "shape": "main_battle_tank",
+      "size_m": [
+        9.7,
+        3.7,
+        3.09
+      ],
+      "dimension_source": "config/platform_planning_profiles.json#MBT.envelope",
+      "planning_profile_id": "MBT",
+      "anchor": "ground_contact",
+      "body_color": "#8a713f",
+      "accent_color": "#f3d793",
+      "detail_profile": "reference_detailed_v2",
+      "features": [
+        "continuous track belts",
+        "140 track grousers",
+        "road wheels and end wheels",
+        "suspension axles",
+        "separate compact hull and turret",
+        "barrel included in the overall length envelope",
+        "engine deck vents and lights"
+      ]
+    },
+    "PLANE": {
+      "label": "固定翼无人机",
+      "shape": "fixed_wing",
+      "size_m": [
+        2.5,
+        4.8,
+        4.1
+      ],
+      "anchor": "body_center",
+      "body_color": "#d4dce0",
+      "accent_color": "#249b9a",
+      "detail_profile": "reference_detailed_v2",
+      "features": [
+        "lofted fuselage",
+        "airfoil wings",
+        "cockpit canopy",
+        "horizontal and vertical tail",
+        "aileron seams",
+        "propeller and spinner"
+      ],
+      "planning_profile_id": "FWUAV",
+      "dimension_source": "config/platform_planning_profiles.json#FWUAV.envelope"
+    },
+    "QUAV": {
+      "label": "四旋翼无人机",
+      "shape": "quadrotor",
+      "size_m": [
+        0.79,
+        0.65,
+        0.15
+      ],
+      "dimension_source": "config/platform_planning_profiles.json#QUAV.envelope",
+      "planning_profile_id": "QUAV",
+      "anchor": "body_center",
+      "body_color": "#aab2b7",
+      "accent_color": "#e5a444",
+      "detail_profile": "reference_detailed_v2",
+      "features": [
+        "four folding-style arms and hinge joints",
+        "four vertical motors",
+        "four two-bladed propellers",
+        "front camera and gimbal",
+        "landing struts and skids",
+        "battery lid and vents",
+        "forward vision sensors and navigation lights"
+      ]
+    }
+  },
+  "numeric_precision": {
+    "display_decimal_places": 2,
+    "internal_values": {
+      "platforms/QUAV/size_m/2": "0.145"
+    }
+  }
+}

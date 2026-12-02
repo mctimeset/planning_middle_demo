@@ -1,0 +1,159 @@
+{
+  "schema_version": "0.3",
+  "message_id": "MSG-INTEROP-SEC-001",
+  "issued_at": "2026-10-30T08:00:00Z",
+  "source": "UPPER",
+  "tasks": [
+    {
+      "task_id": "T1",
+      "task_type": "T-SEC",
+      "priority": 1,
+      "target": {
+        "defense_area": [
+          [
+            -215.005,
+            25.996
+          ],
+          [
+            -155.005,
+            25.996
+          ],
+          [
+            -155.005,
+            -34.004
+          ],
+          [
+            -215.005,
+            -34.004
+          ]
+        ]
+      },
+      "window": {
+        "start_s": 0,
+        "end_s": 600
+      },
+      "required_capabilities": {
+        "HLD": 1
+      },
+      "min_units": 6,
+      "max_units": 6,
+      "params": {
+        "hold_duration_s": 180,
+        "control_objective": "deny_entry",
+        "control_level": "block",
+        "engagement_authority": "on_order",
+        "roles": {
+          "boundary": 2,
+          "gate": 2,
+          "intercept": 1,
+          "reserve": 0,
+          "air": 1
+        },
+        "air_altitude_m": 60,
+        "air_orbit_radius_m": 55,
+        "air_orbit_period_s": 90,
+        "air_speed_mps": 14,
+        "gates": [
+          {
+            "gate_id": "G-A",
+            "point": [
+              -185.005,
+              25.996
+            ],
+            "width": 14,
+            "direction": [
+              0,
+              -1
+            ]
+          },
+          {
+            "gate_id": "G-B",
+            "point": [
+              -155.005,
+              -4.004
+            ],
+            "width": 14,
+            "direction": [
+              -1,
+              0
+            ]
+          }
+        ],
+        "sensor_radius_m": 40,
+        "standoff_m": 14,
+        "intercept_post": [
+          -185.005,
+          -4.004
+        ],
+        "max_leak_rate": 0.0,
+        "assembly_point": [
+          -92.505,
+          121.996
+        ],
+        "assembly_radius_m": 30,
+        "intruders": [
+          {
+            "target_id": "IN-1",
+            "start": [
+              -185.005,
+              50.996
+            ],
+            "goal": [
+              -185.005,
+              10.996
+            ],
+            "speed_mps": 2.5,
+            "t_start_s": 45,
+            "authorized": false,
+            "compliance": false
+          },
+          {
+            "target_id": "IN-2",
+            "start": [
+              -130.005,
+              -4.004
+            ],
+            "goal": [
+              -160.005,
+              -4.004
+            ],
+            "speed_mps": 2.0,
+            "t_start_s": 70,
+            "authorized": false,
+            "compliance": true
+          },
+          {
+            "target_id": "AU-1",
+            "start": [
+              -185.005,
+              50.996
+            ],
+            "goal": [
+              -185.005,
+              5.996
+            ],
+            "speed_mps": 2.5,
+            "t_start_s": 100,
+            "authorized": true,
+            "compliance": false
+          }
+        ],
+        "platform_mix": {
+          "mode": "quota",
+          "classes": [
+            "UGV",
+            "TANK",
+            "QUAV"
+          ],
+          "counts": {
+            "UGV": 3,
+            "TANK": 2,
+            "QUAV": 1
+          }
+        },
+        "air_unit": "QUAV-51"
+      },
+      "description": "小十字路口街区封控：60×60 米，2 段占位 + 2 个门哨 + 机动拦截"
+    }
+  ]
+}

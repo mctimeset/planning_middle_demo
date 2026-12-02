@@ -1,0 +1,464 @@
+{
+  "models": {
+    "UGV": {
+      "path": "models/ugv.glb",
+      "label": "轮式无人车",
+      "shape": "wheeled",
+      "size_m": [
+        2.011,
+        1.85,
+        0.875
+      ],
+      "anchor": "ground_contact",
+      "body_color": "#386a94",
+      "accent_color": "#e8a23a",
+      "detail_profile": "reference_detailed_v2",
+      "features": [
+        "four all-terrain wheels",
+        "tire tread blocks",
+        "alloy hubs and bolts",
+        "beveled chassis",
+        "payload rails",
+        "lidar and stereo camera",
+        "lights and bumpers"
+      ],
+      "bytes": 379528,
+      "meshes": [
+        {
+          "name": "body",
+          "vertices": 122,
+          "triangles": 160
+        },
+        {
+          "name": "accent",
+          "vertices": 72,
+          "triangles": 24
+        },
+        {
+          "name": "rubber",
+          "vertices": 5896,
+          "triangles": 3456
+        },
+        {
+          "name": "alloy",
+          "vertices": 2154,
+          "triangles": 2064
+        },
+        {
+          "name": "dark_metal",
+          "vertices": 2286,
+          "triangles": 1812
+        },
+        {
+          "name": "optics",
+          "vertices": 326,
+          "triangles": 320
+        },
+        {
+          "name": "lights",
+          "vertices": 196,
+          "triangles": 192
+        },
+        {
+          "name": "tail_lights",
+          "vertices": 196,
+          "triangles": 192
+        },
+        {
+          "name": "panels",
+          "vertices": 82,
+          "triangles": 80
+        }
+      ],
+      "gltf_bounds": [
+        -1.0054999589920044,
+        0.0,
+        -0.925000011920929,
+        1.0054999589920044,
+        0.875,
+        0.925000011920929
+      ]
+    },
+    "TANK": {
+      "path": "models/tank.glb",
+      "label": "坦克",
+      "shape": "main_battle_tank",
+      "size_m": [
+        11.0,
+        3.5,
+        3.0
+      ],
+      "dimension_source": "planning_middle_demo/config/platform_planning_profiles.json#MBT.envelope",
+      "planning_profile_id": "MBT",
+      "anchor": "ground_contact",
+      "body_color": "#8a713f",
+      "accent_color": "#f3d793",
+      "detail_profile": "reference_detailed_v2",
+      "features": [
+        "continuous track belts",
+        "140 track grousers",
+        "road wheels and end wheels",
+        "suspension axles",
+        "separate compact hull and turret",
+        "barrel included in the overall length envelope",
+        "engine deck vents and lights"
+      ],
+      "bytes": 958408,
+      "meshes": [
+        {
+          "name": "body",
+          "vertices": 194,
+          "triangles": 184
+        },
+        {
+          "name": "dark_metal",
+          "vertices": 620,
+          "triangles": 376
+        },
+        {
+          "name": "optics",
+          "vertices": 36,
+          "triangles": 12
+        },
+        {
+          "name": "lights",
+          "vertices": 164,
+          "triangles": 160
+        },
+        {
+          "name": "panels",
+          "vertices": 36,
+          "triangles": 12
+        },
+        {
+          "name": "running_-1_rubber",
+          "vertices": 9108,
+          "triangles": 5712
+        },
+        {
+          "name": "running_-1_alloy",
+          "vertices": 2004,
+          "triangles": 1920
+        },
+        {
+          "name": "running_-1_dark_metal",
+          "vertices": 3108,
+          "triangles": 1416
+        },
+        {
+          "name": "running_1_rubber",
+          "vertices": 9108,
+          "triangles": 5712
+        },
+        {
+          "name": "running_1_alloy",
+          "vertices": 2004,
+          "triangles": 1920
+        },
+        {
+          "name": "running_1_dark_metal",
+          "vertices": 3108,
+          "triangles": 1416
+        },
+        {
+          "name": "turret",
+          "vertices": 102,
+          "triangles": 120
+        },
+        {
+          "name": "barrel",
+          "vertices": 226,
+          "triangles": 320
+        }
+      ],
+      "gltf_bounds": [
+        -5.5,
+        0.0,
+        -1.75,
+        5.5,
+        3.0,
+        1.75
+      ],
+      "planning_profile": {
+        "platform_id": "MBT",
+        "platform_name": "坦克",
+        "platform_type": "tracked_manned",
+        "planning": {
+          "planning_speed_mps": 15,
+          "max_acceleration_mps2": 1.2,
+          "max_deceleration_mps2": 2.0,
+          "mission_time_budget_s": 23040,
+          "mission_path_budget_m": 230400,
+          "min_turn_radius_ref_m": 38.198,
+          "can_stop_on_route": true,
+          "min_altitude_agl_m": null,
+          "max_altitude_agl_m": null,
+          "max_climb_mps": null,
+          "max_descent_mps": null
+        },
+        "turning_rule": {
+          "radius_floor_m": 10,
+          "speed_exponent": 1,
+          "min_continuous_speed_mps": 0
+        },
+        "envelope": {
+          "length_m": 11.0,
+          "width_m": 3.5,
+          "height_m": 3.0,
+          "horizontal_margin_m": 1.0,
+          "vertical_margin_m": 0.25,
+          "footprint_radius_m": 6.772
+        }
+      }
+    },
+    "PLANE": {
+      "path": "models/plane.glb",
+      "label": "固定翼无人机",
+      "shape": "fixed_wing",
+      "size_m": [
+        11.0,
+        20.7,
+        4.1
+      ],
+      "anchor": "body_center",
+      "body_color": "#d4dce0",
+      "accent_color": "#249b9a",
+      "detail_profile": "reference_detailed_v2",
+      "features": [
+        "lofted fuselage",
+        "airfoil wings",
+        "cockpit canopy",
+        "horizontal and vertical tail",
+        "aileron seams",
+        "propeller and spinner"
+      ],
+      "planning_profile_id": "FWUAV",
+      "dimension_source": "planning_middle_demo/config/platform_planning_profiles.json#FWUAV.envelope",
+      "bytes": 98460,
+      "meshes": [
+        {
+          "name": "body",
+          "vertices": 290,
+          "triangles": 448
+        },
+        {
+          "name": "accent",
+          "vertices": 758,
+          "triangles": 812
+        },
+        {
+          "name": "alloy",
+          "vertices": 306,
+          "triangles": 328
+        },
+        {
+          "name": "dark_metal",
+          "vertices": 140,
+          "triangles": 88
+        },
+        {
+          "name": "optics",
+          "vertices": 162,
+          "triangles": 192
+        },
+        {
+          "name": "panels",
+          "vertices": 772,
+          "triangles": 1024
+        }
+      ],
+      "gltf_bounds": [
+        -5.5,
+        -2.049999952316284,
+        -10.350000381469727,
+        5.5,
+        2.049999952316284,
+        10.350000381469727
+      ],
+      "planning_profile": {
+        "platform_id": "FWUAV",
+        "platform_name": "固定翼无人机",
+        "platform_type": "fixed_wing_uav",
+        "planning": {
+          "planning_speed_mps": 60,
+          "max_acceleration_mps2": 1.0,
+          "max_deceleration_mps2": 1.0,
+          "mission_time_budget_s": 57600,
+          "mission_path_budget_m": 2800000,
+          "min_turn_radius_ref_m": 100,
+          "can_stop_on_route": false,
+          "min_altitude_agl_m": 300,
+          "max_altitude_agl_m": 5000,
+          "max_climb_mps": 4,
+          "max_descent_mps": 3
+        },
+        "turning_rule": {
+          "radius_floor_m": 56.25,
+          "speed_exponent": 2,
+          "min_continuous_speed_mps": 45
+        },
+        "envelope": {
+          "length_m": 11.0,
+          "width_m": 20.7,
+          "height_m": 4.1,
+          "horizontal_margin_m": 15.0,
+          "vertical_margin_m": 5.0,
+          "footprint_radius_m": 26.721
+        }
+      }
+    },
+    "QUAV": {
+      "path": "models/quav.glb",
+      "label": "四旋翼无人机",
+      "shape": "quadrotor",
+      "size_m": [
+        0.6,
+        0.6,
+        0.35
+      ],
+      "dimension_source": "planning_middle_demo/config/platform_planning_profiles.json#QUAV.envelope",
+      "planning_profile_id": "QUAV",
+      "anchor": "body_center",
+      "body_color": "#aab2b7",
+      "accent_color": "#e5a444",
+      "detail_profile": "reference_detailed_v2",
+      "features": [
+        "four folding-style arms and hinge joints",
+        "four vertical motors",
+        "four two-bladed propellers",
+        "front camera and gimbal",
+        "landing struts and skids",
+        "battery lid and vents",
+        "forward vision sensors and navigation lights"
+      ],
+      "bytes": 210768,
+      "meshes": [
+        {
+          "name": "body",
+          "vertices": 530,
+          "triangles": 464
+        },
+        {
+          "name": "accent",
+          "vertices": 144,
+          "triangles": 48
+        },
+        {
+          "name": "rubber",
+          "vertices": 164,
+          "triangles": 160
+        },
+        {
+          "name": "alloy",
+          "vertices": 956,
+          "triangles": 888
+        },
+        {
+          "name": "dark_metal",
+          "vertices": 1554,
+          "triangles": 1076
+        },
+        {
+          "name": "optics",
+          "vertices": 456,
+          "triangles": 448
+        },
+        {
+          "name": "lights",
+          "vertices": 164,
+          "triangles": 160
+        },
+        {
+          "name": "tail_lights",
+          "vertices": 164,
+          "triangles": 160
+        },
+        {
+          "name": "panels",
+          "vertices": 82,
+          "triangles": 80
+        },
+        {
+          "name": "motor_1",
+          "vertices": 194,
+          "triangles": 256
+        },
+        {
+          "name": "rotor_1",
+          "vertices": 150,
+          "triangles": 160
+        },
+        {
+          "name": "motor_2",
+          "vertices": 194,
+          "triangles": 256
+        },
+        {
+          "name": "rotor_2",
+          "vertices": 150,
+          "triangles": 160
+        },
+        {
+          "name": "motor_3",
+          "vertices": 194,
+          "triangles": 256
+        },
+        {
+          "name": "rotor_3",
+          "vertices": 150,
+          "triangles": 160
+        },
+        {
+          "name": "motor_4",
+          "vertices": 194,
+          "triangles": 256
+        },
+        {
+          "name": "rotor_4",
+          "vertices": 150,
+          "triangles": 160
+        }
+      ],
+      "gltf_bounds": [
+        -0.30000001192092896,
+        -0.17499999701976776,
+        -0.30000001192092896,
+        0.30000001192092896,
+        0.17499999701976776,
+        0.30000001192092896
+      ],
+      "planning_profile": {
+        "platform_id": "QUAV",
+        "platform_name": "四旋翼无人机",
+        "platform_type": "quadrotor_uav",
+        "planning": {
+          "planning_speed_mps": 20,
+          "max_acceleration_mps2": 3.0,
+          "max_deceleration_mps2": 4.0,
+          "mission_time_budget_s": 1800,
+          "mission_path_budget_m": 14400,
+          "min_turn_radius_ref_m": 32.0,
+          "can_stop_on_route": true,
+          "min_altitude_agl_m": 10,
+          "max_altitude_agl_m": 120,
+          "max_climb_mps": 3,
+          "max_descent_mps": 2
+        },
+        "turning_rule": {
+          "radius_floor_m": 0,
+          "speed_exponent": 2,
+          "min_continuous_speed_mps": 0
+        },
+        "envelope": {
+          "length_m": 0.6,
+          "width_m": 0.6,
+          "height_m": 0.35,
+          "horizontal_margin_m": 2.0,
+          "vertical_margin_m": 0.25,
+          "footprint_radius_m": 2.425
+        }
+      }
+    }
+  },
+  "purpose": "Original demonstration models for UGV/TANK/PLANE/QUAV presentation. Models are not manufacturer replicas or physical calibration."
+}

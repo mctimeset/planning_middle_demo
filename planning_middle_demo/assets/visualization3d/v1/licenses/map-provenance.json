@@ -1,0 +1,130 @@
+{
+  "provenance": {
+    "source_package_sha256": "6d492f44cde92ac6a528b85b30993844dcaf53e713d1b6557114a72c451a3d87",
+    "center_wgs84": {
+      "longitude": 121.52024019926489,
+      "latitude": 25.041797198069958
+    },
+    "axes": "X east, Y north, Z up; units metres; flat ground Z=0",
+    "local_crs_wkt": "PROJCRS[\"unknown\",BASEGEOGCRS[\"unknown\",DATUM[\"World Geodetic System 1984\",ELLIPSOID[\"WGS 84\",6378137,298.257223563,LENGTHUNIT[\"metre\",1]],ID[\"EPSG\",6326]],PRIMEM[\"Greenwich\",0,ANGLEUNIT[\"degree\",0.0174532925199433],ID[\"EPSG\",8901]]],CONVERSION[\"unknown\",METHOD[\"Azimuthal Equidistant\",ID[\"EPSG\",1125]],PARAMETER[\"Latitude of natural origin\",25.04179719807,ANGLEUNIT[\"degree\",0.0174532925199433],ID[\"EPSG\",8801]],PARAMETER[\"Longitude of natural origin\",121.520240199265,ANGLEUNIT[\"degree\",0.0174532925199433],ID[\"EPSG\",8802]],PARAMETER[\"False easting\",0,LENGTHUNIT[\"metre\",1],ID[\"EPSG\",8806]],PARAMETER[\"False northing\",0,LENGTHUNIT[\"metre\",1],ID[\"EPSG\",8807]]],CS[Cartesian,2],AXIS[\"(E)\",east,ORDER[1],LENGTHUNIT[\"metre\",1,ID[\"EPSG\",9001]]],AXIS[\"(N)\",north,ORDER[2],LENGTHUNIT[\"metre\",1,ID[\"EPSG\",9001]]]]",
+    "sources": [
+      {
+        "source": "https://explore.overturemaps.org/",
+        "bboxString": "121.50248203314061,25.02006266558331,121.53887696250888,25.035829923545137",
+        "bbox": {
+          "west": 121.50248203314061,
+          "south": 25.02006266558331,
+          "east": 121.53887696250888,
+          "north": 25.035829923545137
+        },
+        "release": "2026-11-18.0",
+        "layers": [
+          "bathymetry",
+          "building",
+          "building_part",
+          "division",
+          "division_boundary",
+          "infrastructure",
+          "land",
+          "land_cover",
+          "land_use",
+          "place",
+          "segment",
+          "water"
+        ],
+        "generatedAt": "2026-11-19T02:48:45.875Z",
+        "viewUrl": "https://explore.overturemaps.org/?utm_source=chatgpt.com&mode=explore&feature=transportation.segment.198ab01c-39b2-488f-8b9a-1aa5171ef0a6#15.14/25.027947/121.520679"
+      },
+      {
+        "source": "https://explore.overturemaps.org/",
+        "bboxString": "121.50201409231408,25.034071949958772,121.53840902168236,25.049837407555174",
+        "bbox": {
+          "west": 121.50201409231408,
+          "south": 25.034071949958772,
+          "east": 121.53840902168236,
+          "north": 25.049837407555174
+        },
+        "release": "2026-11-18.0",
+        "layers": [
+          "bathymetry",
+          "building",
+          "building_part",
+          "division",
+          "division_boundary",
+          "infrastructure",
+          "land",
+          "land_cover",
+          "land_use",
+          "place",
+          "segment",
+          "water"
+        ],
+        "generatedAt": "2026-11-19T02:48:00.495Z",
+        "viewUrl": "https://explore.overturemaps.org/?utm_source=chatgpt.com&mode=explore&feature=transportation.segment.198ab01c-39b2-488f-8b9a-1aa5171ef0a6#15.14/25.041955/121.520212"
+      },
+      {
+        "source": "https://explore.overturemaps.org/",
+        "bboxString": "121.5016034360209,25.047768033986358,121.53799836538911,25.063531730556605",
+        "bbox": {
+          "west": 121.5016034360209,
+          "south": 25.047768033986358,
+          "east": 121.53799836538911,
+          "north": 25.063531730556605
+        },
+        "release": "2026-11-18.0",
+        "layers": [
+          "bathymetry",
+          "building",
+          "building_part",
+          "division",
+          "division_boundary",
+          "infrastructure",
+          "land",
+          "land_cover",
+          "land_use",
+          "place",
+          "segment",
+          "water"
+        ],
+        "generatedAt": "2026-11-19T02:46:41.611Z",
+        "viewUrl": "https://explore.overturemaps.org/?utm_source=chatgpt.com&mode=explore&feature=transportation.segment.198ab01c-39b2-488f-8b9a-1aa5171ef0a6#15.14/25.05565/121.519801"
+      }
+    ],
+    "source_bounds": [
+      -1881.0773509800965,
+      -2407.743432541428,
+      1881.0773509800965,
+      2407.743432541428
+    ],
+    "height_estimates": {
+      "default_estimate": 9746,
+      "parents_with_parts": 1300,
+      "source_height": 2038,
+      "floors_estimate": 6693,
+      "flattened_bridge_sections": 329,
+      "road_features": 10504,
+      "building_triangles": 483720
+    },
+    "rule": "Actual SDF/OBJ bottom footprint; same simple polygons for planning/display; water ground-only; flat Z=0"
+  },
+  "feature_source_records": 31959,
+  "observed_dataset_licenses": [
+    {
+      "dataset": "ESA WorldCover",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "dataset": "OpenStreetMap",
+      "license": "ODbL-1.0"
+    },
+    {
+      "dataset": "TomTom",
+      "license": "ODbL-1.0"
+    },
+    {
+      "dataset": "doi:10.5281/zenodo.8174931",
+      "license": "CC-BY-4.0"
+    }
+  ],
+  "note": "Copied feature source metadata; original records remain in the independent map project."
+}

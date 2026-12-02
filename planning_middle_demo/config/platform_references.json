@@ -1,0 +1,4485 @@
+{
+  "format": "platform-reference-catalog/v2",
+  "review_date": "2026-12-01",
+  "source_document": "platform_parameter_reference.json",
+  "gazebo_parsed_note": "2026-10-26 从公开 Gazebo 世界/模型静态解析补充（见 outputs/gazebo_assets_2026-10-26/README.md 与 source_manifest.json）。解析值是 SDF 显式声明的质量/碰撞盒/速度限幅/传感器频率，不是厂家整机实测，也未在 Gazebo 运行验证；只作接口讨论参考，不参与规划决策。",
+  "purpose": "四类平台基准资料；规划与碰撞代理配置见同源platform_planning_profiles.json",
+  "unknown_policy": "null 表示未知；不能当作 0、无限或已具备能力",
+  "profiles": {
+    "UGV": {
+      "reference": "THeMIS",
+      "platform_id": "UGV",
+      "parameters": {
+        "vehicle_mass": {
+          "record_index": 1,
+          "parameter_id": "UGV.basic_parameters.vehicle_mass",
+          "name": "整车质量",
+          "value": 1815,
+          "unit": "kg",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "当前网页通用底盘；具体测试载荷未列",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "Weight 1815 kg；载荷状态未注明",
+          "method": null,
+          "remarks": "现行官网通用底盘。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "UGV01.basic_parameters.vehicle_mass",
+          "parameter_class": "B",
+          "source_id": [
+            "S01"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 1
+        },
+        "length": {
+          "record_index": 2,
+          "parameter_id": "UGV.basic_parameters.length",
+          "name": "整车长度",
+          "value": 2.5,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "当前网页通用底盘；具体测试载荷未列",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "2.50 m",
+          "method": null,
+          "remarks": "现行官网通用底盘。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "UGV01.basic_parameters.length",
+          "parameter_class": "B",
+          "source_id": [
+            "S01"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [
+            "envelope.length_m"
+          ],
+          "record_no": 2
+        },
+        "width": {
+          "record_index": 3,
+          "parameter_id": "UGV.basic_parameters.width",
+          "name": "整车宽度",
+          "value": 2.1,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "当前网页通用底盘；具体测试载荷未列",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "2.10 m",
+          "method": null,
+          "remarks": "现行官网通用底盘。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "UGV01.basic_parameters.width",
+          "parameter_class": "B",
+          "source_id": [
+            "S01"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [
+            "envelope.width_m"
+          ],
+          "record_no": 3
+        },
+        "height": {
+          "record_index": 4,
+          "parameter_id": "UGV.basic_parameters.height",
+          "name": "整车高度",
+          "value": 1.16,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "当前网页通用底盘；具体测试载荷未列",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "1.16 m",
+          "method": null,
+          "remarks": "现行官网通用底盘。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "UGV01.basic_parameters.height",
+          "parameter_class": "B",
+          "source_id": [
+            "S01"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [
+            "envelope.height_m"
+          ],
+          "record_no": 4
+        },
+        "ground_clearance": {
+          "record_index": 5,
+          "parameter_id": "UGV.basic_parameters.ground_clearance",
+          "name": "离地间隙",
+          "value": 0.4,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "当前网页通用底盘；具体测试载荷未列",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "40 cm",
+          "method": null,
+          "remarks": "现行官网通用底盘。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "UGV01.basic_parameters.ground_clearance",
+          "parameter_class": "B",
+          "source_id": [
+            "S01"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 5
+        },
+        "power_type": {
+          "record_index": 13,
+          "parameter_id": "UGV.basic_parameters.power_type",
+          "name": "动力类型",
+          "value": "柴油机／发电机与电驱混合动力",
+          "unit": null,
+          "value_type": "string",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "本次核对的基准构型原始资料",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": null,
+          "method": null,
+          "remarks": "现行官网通用底盘。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "UGV01.basic_parameters.power_type",
+          "parameter_class": "C",
+          "source_id": [
+            "S01"
+          ],
+          "constraint_eligibility": "descriptive",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 6
+        },
+        "engine_power": {
+          "record_index": 15,
+          "parameter_id": "UGV.basic_parameters.engine_power",
+          "name": "发动机或电机功率",
+          "value": null,
+          "unit": "kW",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            },
+            {
+              "source_id": "S02",
+              "locator": "印刷页7；PDF第4页右半页",
+              "reference_model": "THeMIS 2024目录配置"
+            },
+            {
+              "source_id": "S04",
+              "locator": "正文EMAV性能段",
+              "reference_model": "EMAV 2019评估平台"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "发动机机械功率与驱动电机额定／峰值功率均未列",
+          "evidence_role": "missing",
+          "source_parameter_id": "UGV01.basic_parameters.engine_power",
+          "parameter_class": "B",
+          "source_id": [
+            "S01",
+            "S02",
+            "S04"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 7
+        },
+        "rated_payload": {
+          "record_index": 7,
+          "parameter_id": "UGV.basic_parameters.rated_payload",
+          "name": "额定有效载荷",
+          "value": 750,
+          "unit": "kg",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "当前网页通用底盘；具体测试载荷未列",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "Rated payload weight 750 kg",
+          "method": null,
+          "remarks": "现行官网通用底盘。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "UGV01.basic_parameters.rated_payload",
+          "parameter_class": "B",
+          "source_id": [
+            "S01"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 8
+        },
+        "maximum_payload": {
+          "record_index": 18,
+          "parameter_id": "UGV.basic_parameters.maximum_payload",
+          "name": "最大允许载荷",
+          "value": null,
+          "unit": "kg",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            },
+            {
+              "source_id": "S02",
+              "locator": "印刷页7；PDF第4页右半页",
+              "reference_model": "THeMIS 2024目录配置"
+            },
+            {
+              "source_id": "S04",
+              "locator": "正文EMAV性能段",
+              "reference_model": "EMAV 2019评估平台"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "当前网页仅列额定750 kg；2024旧版最大1200 kg未移入当前版本",
+          "evidence_role": "missing",
+          "source_parameter_id": "UGV01.basic_parameters.maximum_payload",
+          "parameter_class": "B",
+          "source_id": [
+            "S01",
+            "S02",
+            "S04"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 9
+        },
+        "max_driving_range": {
+          "record_index": 17,
+          "parameter_id": "UGV.basic_parameters.max_driving_range",
+          "name": "最大续航里程",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            },
+            {
+              "source_id": "S02",
+              "locator": "印刷页7；PDF第4页右半页",
+              "reference_model": "THeMIS 2024目录配置"
+            },
+            {
+              "source_id": "S04",
+              "locator": "正文EMAV性能段",
+              "reference_model": "EMAV 2019评估平台"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "公布工作时间及控制距离，未给行驶里程；不以最高速度乘最长工作时间补填",
+          "evidence_role": "missing",
+          "source_parameter_id": "UGV01.basic_parameters.max_driving_range",
+          "parameter_class": "B",
+          "source_id": [
+            "S01",
+            "S02",
+            "S04"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 10
+        },
+        "hybrid_endurance": {
+          "record_index": 10,
+          "parameter_id": "UGV.basic_parameters.hybrid_endurance",
+          "name": "混合动力最长工作时间",
+          "value": 54000,
+          "unit": "s",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "当前网页通用底盘；具体测试载荷未列",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "up to 15 h",
+          "method": null,
+          "remarks": "现行官网通用底盘。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "UGV01.basic_parameters.hybrid_endurance",
+          "parameter_class": "B",
+          "source_id": [
+            "S01"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 11
+        },
+        "electric_endurance": {
+          "record_index": 11,
+          "parameter_id": "UGV.basic_parameters.electric_endurance",
+          "name": "纯电最长工作时间",
+          "value": 5400,
+          "unit": "s",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "当前网页通用底盘；具体测试载荷未列",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "up to 1.5 h",
+          "method": null,
+          "remarks": "现行官网通用底盘。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "UGV01.basic_parameters.electric_endurance",
+          "parameter_class": "B",
+          "source_id": [
+            "S01"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 12
+        },
+        "los_control_range": {
+          "record_index": 12,
+          "parameter_id": "UGV.basic_parameters.los_control_range",
+          "name": "视距控制距离上限",
+          "value": 1500,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "当前网页通用底盘；具体测试载荷未列",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "up to 1.5 km",
+          "method": null,
+          "remarks": "视距链路条件；行驶里程独立保留。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "UGV01.basic_parameters.los_control_range",
+          "parameter_class": "B",
+          "source_id": [
+            "S01"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 13
+        }
+      },
+      "kinematic_parameters": {
+        "max_forward_speed": {
+          "record_index": 24,
+          "parameter_id": "UGV.kinematic_parameters.max_forward_speed",
+          "name": "最大前进速度",
+          "value": 5.56,
+          "unit": "m/s",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "自行行驶；路面和载荷试验条件未列",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "20 km/h",
+          "method": null,
+          "remarks": "自行行驶；采用官网最大速度。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "UGV01.kinematic_parameters.max_forward_speed",
+          "parameter_class": "A",
+          "source_id": [
+            "S01"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 14
+        },
+        "max_reverse_speed": {
+          "record_index": 31,
+          "parameter_id": "UGV.kinematic_parameters.max_reverse_speed",
+          "name": "最大倒车速度",
+          "value": null,
+          "unit": "m/s",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            },
+            {
+              "source_id": "S02",
+              "locator": "印刷页7；PDF第4页右半页",
+              "reference_model": "THeMIS 2024目录配置"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "未列倒车上限，不以最大前进速度替代",
+          "evidence_role": "missing",
+          "source_parameter_id": "UGV01.kinematic_parameters.max_reverse_speed",
+          "parameter_class": "A",
+          "source_id": [
+            "S01",
+            "S02"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 15
+        },
+        "typical_speed": {
+          "record_index": 32,
+          "parameter_id": "UGV.kinematic_parameters.typical_speed",
+          "name": "典型行驶速度",
+          "value": null,
+          "unit": "m/s",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            },
+            {
+              "source_id": "S02",
+              "locator": "印刷页7；PDF第4页右半页",
+              "reference_model": "THeMIS 2024目录配置"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "未公布代表路面与载荷的典型速度",
+          "evidence_role": "missing",
+          "source_parameter_id": "UGV01.kinematic_parameters.typical_speed",
+          "parameter_class": "A",
+          "source_id": [
+            "S01",
+            "S02"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 16
+        },
+        "min_turn_radius": {
+          "record_index": 33,
+          "parameter_id": "UGV.kinematic_parameters.min_turn_radius",
+          "name": "行进最小转弯半径",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            },
+            {
+              "source_id": "S02",
+              "locator": "印刷页7；PDF第4页右半页",
+              "reference_model": "THeMIS 2024目录配置"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "需速度、差速控制与附着条件；不能将原地0 m直接用于行进",
+          "evidence_role": "missing",
+          "source_parameter_id": "UGV01.kinematic_parameters.moving_min_turn_radius",
+          "parameter_class": "A",
+          "source_id": [
+            "S01",
+            "S02"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [
+            "planning.min_turn_radius_ref_m"
+          ],
+          "record_no": 17
+        },
+        "turn_diameter": {
+          "record_index": 34,
+          "parameter_id": "UGV.kinematic_parameters.turn_diameter",
+          "name": "行进转弯直径",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            },
+            {
+              "source_id": "S02",
+              "locator": "印刷页7；PDF第4页右半页",
+              "reference_model": "THeMIS 2024目录配置"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "行进最小转弯半径未公开",
+          "evidence_role": "missing",
+          "source_parameter_id": "UGV01.kinematic_parameters.moving_turn_diameter",
+          "parameter_class": "A",
+          "source_id": [
+            "S01",
+            "S02"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 18
+        },
+        "pivot_turn": {
+          "record_index": 27,
+          "parameter_id": "UGV.kinematic_parameters.pivot_turn",
+          "name": "原地转向能力",
+          "value": true,
+          "unit": null,
+          "value_type": "boolean",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "原地转向；由零转弯半径归纳",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "Turning radius 0 m",
+          "method": null,
+          "remarks": "现行官网通用底盘。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "UGV01.kinematic_parameters.pivot_turn",
+          "parameter_class": "A",
+          "source_id": [
+            "S01"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 19
+        },
+        "pivot_center_radius": {
+          "record_index": 25,
+          "parameter_id": "UGV.kinematic_parameters.pivot_center_radius",
+          "name": "原地转向中心轨迹半径",
+          "value": 0,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "原地转向；车体中心无平移",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "Turning radius 0 m",
+          "method": null,
+          "remarks": "原地旋转的中心轨迹；车体扫掠空间另列。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "UGV01.kinematic_parameters.pivot_center_radius",
+          "parameter_class": "A",
+          "source_id": [
+            "S01"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 20
+        },
+        "max_grade_angle": {
+          "record_index": 28,
+          "parameter_id": "UGV.kinematic_parameters.max_grade_angle",
+          "name": "最大爬坡角度",
+          "value": 30.96,
+          "unit": "deg",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "纵坡；附着、载荷条件未列",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "60%",
+          "method": null,
+          "remarks": "由60%纵坡换算为角度。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "UGV01.kinematic_parameters.max_grade",
+          "parameter_class": "A",
+          "source_id": [
+            "S01"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 21
+        },
+        "max_side_slope": {
+          "record_index": 29,
+          "parameter_id": "UGV.kinematic_parameters.max_side_slope",
+          "name": "最大侧倾坡度",
+          "value": 16.7,
+          "unit": "deg",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "横坡；附着、载荷条件未列",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "30%",
+          "method": null,
+          "remarks": "由30%侧坡换算为角度。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "UGV01.kinematic_parameters.max_side_slope",
+          "parameter_class": "A",
+          "source_id": [
+            "S01"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 22
+        },
+        "max_obstacle_height": {
+          "record_index": 35,
+          "parameter_id": "UGV.kinematic_parameters.max_obstacle_height",
+          "name": "最大越障高度",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            },
+            {
+              "source_id": "S02",
+              "locator": "印刷页7；PDF第4页右半页",
+              "reference_model": "THeMIS 2024目录配置"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "台阶通过高度未公开",
+          "evidence_role": "missing",
+          "source_parameter_id": "UGV01.kinematic_parameters.vertical_obstacle",
+          "parameter_class": "A",
+          "source_id": [
+            "S01",
+            "S02"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 23
+        },
+        "max_trench_width": {
+          "record_index": 30,
+          "parameter_id": "UGV.kinematic_parameters.max_trench_width",
+          "name": "最大越壕宽度",
+          "value": 0.9,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "地形通过；状态未列",
+          "source_refs": [
+            {
+              "source_id": "S01",
+              "locator": "TECHNICAL DATA FOR THEMIS UGV",
+              "reference_model": "THeMIS当前网页配置"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "90 cm",
+          "method": null,
+          "remarks": "现行官网通用底盘。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "UGV01.kinematic_parameters.gap_crossing",
+          "parameter_class": "A",
+          "source_id": [
+            "S01"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 24
+        }
+      },
+      "gazebo_parsed": {
+        "model": "gz-sim DiffDrive 示例 vehicle_blue（差速轮式）",
+        "source_url": "https://github.com/gazebosim/gz-sim/blob/d540cfd3aa204bc2a75f164478f2f09e01bd3bbb/examples/worlds/diff_drive.sdf",
+        "mass_kg": {
+          "value": 6.14,
+          "status": "sdf_declared",
+          "scope": "显式 link 质量合计，非整机包络"
+        },
+        "chassis_box_m": {
+          "value": [
+            2.01,
+            1,
+            0.57
+          ],
+          "status": "sdf_collision_box",
+          "scope": "底盘碰撞盒尺寸"
+        },
+        "wheel_radius_m": {
+          "value": 0.3,
+          "status": "sdf_collision_sphere",
+          "scope": "轮碰撞半径"
+        },
+        "wheel_base_m": {
+          "value": 1.25,
+          "status": "sdf_declared",
+          "scope": "左右轮距"
+        },
+        "cmd_linear_limit_mps": {
+          "value": 0.5,
+          "status": "plugin_declared",
+          "scope": "DiffDrive 线速度命令限幅 ±0.5 m/s"
+        },
+        "cmd_angular_limit_radps": {
+          "value": 1,
+          "status": "plugin_declared",
+          "scope": "DiffDrive 角速度命令限幅 ±1 rad/s"
+        }
+      },
+      "gazebo_parsed_scope": "保留的原始模型解析记录；当前基准参数由本条parameters给出。"
+    },
+    "TANK": {
+      "reference": "M1A2 SEPv3",
+      "platform_id": "MBT",
+      "parameters": {
+        "combat_mass": {
+          "record_index": 37,
+          "parameter_id": "MBT.basic_parameters.combat_mass",
+          "name": "战斗全重",
+          "value": 66768.8,
+          "unit": "kg",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "交叉验证值",
+          "status": "available",
+          "applicability": "手册SEPv3基线；具体附加套件未逐项列明",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页59（PDF第61页）SPECIFICATIONS",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": "中",
+          "original_statement": "73.6 tons（美军手册）；澳军SEPv3为67 mt",
+          "method": "73.6 × 907.18474 kg/short ton",
+          "remarks": "版本与配置按原始来源逐项记录。",
+          "null_reason": null,
+          "evidence_role": "cross_validated",
+          "source_parameter_id": "MBT01.basic_parameters.combat_mass",
+          "parameter_class": "B",
+          "source_id": [
+            "S06",
+            "S09"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 39
+        },
+        "overall_length": {
+          "record_index": 41,
+          "parameter_id": "MBT.basic_parameters.overall_length",
+          "name": "整车全长",
+          "value": 9.7,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "参考融合值",
+          "status": "available",
+          "applicability": "澳大利亚SEPv3出口配置；长度含炮口径／高度基准未细列",
+          "source_refs": [
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": "中",
+          "original_statement": "9.7 m",
+          "method": "同代次出口构型逐项引用；不取不同版本均值",
+          "remarks": "澳大利亚SEPv3构型参考。",
+          "null_reason": null,
+          "evidence_role": "cross_configuration_reference",
+          "source_parameter_id": "MBT01.basic_parameters.overall_length",
+          "parameter_class": "B",
+          "source_id": [
+            "S09"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [
+            "envelope.length_m"
+          ],
+          "record_no": 40
+        },
+        "width": {
+          "record_index": 42,
+          "parameter_id": "MBT.basic_parameters.width",
+          "name": "整车宽度",
+          "value": 3.7,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "参考融合值",
+          "status": "available",
+          "applicability": "澳大利亚SEPv3出口配置；长度含炮口径／高度基准未细列",
+          "source_refs": [
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": "中",
+          "original_statement": "3.7 m",
+          "method": "同代次出口构型逐项引用；不取不同版本均值",
+          "remarks": "澳大利亚SEPv3构型参考。",
+          "null_reason": null,
+          "evidence_role": "cross_configuration_reference",
+          "source_parameter_id": "MBT01.basic_parameters.width",
+          "parameter_class": "B",
+          "source_id": [
+            "S09"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [
+            "envelope.width_m"
+          ],
+          "record_no": 41
+        },
+        "height": {
+          "record_index": 43,
+          "parameter_id": "MBT.basic_parameters.height",
+          "name": "整车全高",
+          "value": 3.09,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "参考融合值",
+          "status": "available",
+          "applicability": "澳大利亚SEPv3出口配置；长度含炮口径／高度基准未细列",
+          "source_refs": [
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": "中",
+          "original_statement": "3.09 m",
+          "method": "同代次出口构型逐项引用；不取不同版本均值",
+          "remarks": "澳大利亚SEPv3构型参考。",
+          "null_reason": null,
+          "evidence_role": "cross_configuration_reference",
+          "source_parameter_id": "MBT01.basic_parameters.height",
+          "parameter_class": "B",
+          "source_id": [
+            "S09"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [
+            "envelope.height_m"
+          ],
+          "record_no": 42
+        },
+        "hull_length": {
+          "record_index": 38,
+          "parameter_id": "MBT.basic_parameters.hull_length",
+          "name": "车体长度",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页58–59（PDF第60–61页）Abrams Main Battle Tank",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S08",
+              "locator": "PDF第2页",
+              "reference_model": "旧M1A2 未注明SEP版本"
+            },
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "同族卡片为火炮朝前全长；澳军网页为整车全长，均不改称车体长度",
+          "evidence_role": "missing",
+          "source_parameter_id": "MBT01.basic_parameters.hull_length",
+          "parameter_class": "B",
+          "source_id": [
+            "S06",
+            "S08",
+            "S09"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 43
+        },
+        "crew": {
+          "record_index": 44,
+          "parameter_id": "MBT.basic_parameters.crew",
+          "name": "乘员数量",
+          "value": 4,
+          "unit": "person",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "车长、炮手、装填手、驾驶员",
+          "source_refs": [
+            {
+              "source_id": "S08",
+              "locator": "PDF第2页",
+              "reference_model": "旧M1A2 未注明SEP版本"
+            },
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": null,
+          "method": null,
+          "remarks": "版本与配置按原始来源逐项记录。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "MBT01.basic_parameters.crew",
+          "parameter_class": "C",
+          "source_id": [
+            "S08",
+            "S09"
+          ],
+          "constraint_eligibility": "descriptive",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 44
+        },
+        "engine_type": {
+          "record_index": 45,
+          "parameter_id": "MBT.basic_parameters.engine_type",
+          "name": "发动机类型",
+          "value": "1500 hp级燃气轮机",
+          "unit": null,
+          "value_type": "string",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "本次核对的基准构型原始资料",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页58–59（PDF第60–61页）Abrams Main Battle Tank",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S07",
+              "locator": "M1A2 ABRAMS SEPV3；MOBILITY／SURVIVABILITY",
+              "reference_model": "M1A2 SEPv3"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": null,
+          "method": null,
+          "remarks": "版本与配置按原始来源逐项记录。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "MBT01.basic_parameters.engine_type",
+          "parameter_class": "C",
+          "source_id": [
+            "S06",
+            "S07"
+          ],
+          "constraint_eligibility": "descriptive",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 45
+        },
+        "engine_power": {
+          "record_index": 46,
+          "parameter_id": "MBT.basic_parameters.engine_power",
+          "name": "发动机额定功率",
+          "value": 1118.55,
+          "unit": "kW",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "交叉验证值",
+          "status": "available",
+          "applicability": "本次核对的基准构型原始资料",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页58–59（PDF第60–61页）Abrams Main Battle Tank",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S07",
+              "locator": "M1A2 ABRAMS SEPV3；MOBILITY／SURVIVABILITY",
+              "reference_model": "M1A2 SEPv3"
+            },
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "1500 horsepower；澳军标shaft horsepower",
+          "method": "1500 mechanical hp × 0.7456998716 kW/hp",
+          "remarks": "版本与配置按原始来源逐项记录。",
+          "null_reason": null,
+          "evidence_role": "cross_validated",
+          "source_parameter_id": "MBT01.basic_parameters.engine_power",
+          "parameter_class": "B",
+          "source_id": [
+            "S06",
+            "S07",
+            "S09"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 46
+        },
+        "specific_power": {
+          "record_index": 47,
+          "parameter_id": "MBT.basic_parameters.specific_power",
+          "name": "单位功率",
+          "value": 16.75,
+          "unit": "kW/t",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "工程估算值",
+          "status": "available",
+          "applicability": "按73.6短吨质量与1500机械马力计算",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页58–59（PDF第60–61页）Abrams Main Battle Tank",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S07",
+              "locator": "M1A2 ABRAMS SEPV3；MOBILITY／SURVIVABILITY",
+              "reference_model": "M1A2 SEPv3"
+            },
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": "中",
+          "original_statement": null,
+          "method": "额定功率kW ÷ 战斗质量t",
+          "remarks": "版本与配置按原始来源逐项记录。",
+          "null_reason": null,
+          "evidence_role": "conditional_or_derived_estimate",
+          "estimate": {
+            "reference_models": [
+              "Abrams系列／M1A2 SEPv3质量条目",
+              "M1A2 SEPv3",
+              "澳大利亚M1A2 SEPv3出口构型"
+            ],
+            "method": "额定功率kW ÷ 战斗质量t",
+            "assumptions": "按73.6短吨质量与1500机械马力计算",
+            "confidence": "中"
+          },
+          "source_parameter_id": "MBT01.basic_parameters.specific_power",
+          "parameter_class": "B",
+          "source_id": [
+            "S06",
+            "S07",
+            "S09"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 47
+        },
+        "published_cross_country_speed": {
+          "record_index": 49,
+          "parameter_id": "MBT.basic_parameters.published_cross_country_speed",
+          "name": "公布越野速度",
+          "value": 13.41,
+          "unit": "m/s",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "系列性能值；地形与统计口径未列",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页59（PDF第61页）SPECIFICATIONS",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S08",
+              "locator": "PDF第2页",
+              "reference_model": "旧M1A2 未注明SEP版本"
+            }
+          ],
+          "confidence": "中",
+          "original_statement": "30 mph x-country",
+          "method": null,
+          "remarks": "系列公布越野能力；典型行驶速度独立保留。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "MBT01.basic_parameters.published_cross_country_speed",
+          "parameter_class": "B",
+          "source_id": [
+            "S06",
+            "S08"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 48
+        },
+        "ground_pressure": {
+          "record_index": 52,
+          "parameter_id": "MBT.basic_parameters.ground_pressure",
+          "name": "单位接地压力",
+          "value": null,
+          "unit": "kPa",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页58–59（PDF第60–61页）Abrams Main Battle Tank",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S07",
+              "locator": "M1A2 ABRAMS SEPV3；MOBILITY／SURVIVABILITY",
+              "reference_model": "M1A2 SEPv3"
+            },
+            {
+              "source_id": "S08",
+              "locator": "PDF第2页",
+              "reference_model": "旧M1A2 未注明SEP版本"
+            },
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "旧M1A2的15.4 psi对应旧质量；SEPv3履带接地几何与载荷分布未明确",
+          "evidence_role": "missing",
+          "source_parameter_id": "MBT01.basic_parameters.ground_pressure",
+          "parameter_class": "B",
+          "source_id": [
+            "S06",
+            "S07",
+            "S08",
+            "S09"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 49
+        },
+        "operational_range": {
+          "record_index": 55,
+          "parameter_id": "MBT.basic_parameters.operational_range",
+          "name": "行驶里程公布值",
+          "value": 400000,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": ">",
+          "data_type": "参考融合值",
+          "status": "available",
+          "applicability": "澳大利亚SEPv3；油量、路面与载荷试验条件未列",
+          "source_refs": [
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": "中",
+          "original_statement": "More than 400 km",
+          "method": "同代次出口构型引用下界",
+          "remarks": "澳大利亚SEPv3构型参考。",
+          "null_reason": null,
+          "evidence_role": "cross_configuration_reference",
+          "source_parameter_id": "MBT01.basic_parameters.operational_range",
+          "parameter_class": "B",
+          "source_id": [
+            "S09"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 50
+        },
+        "main_gun_caliber": {
+          "record_index": 59,
+          "parameter_id": "MBT.basic_parameters.main_gun_caliber",
+          "name": "主武器口径",
+          "value": 120,
+          "unit": "mm",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "120 mm滑膛主炮",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页59（PDF第61页）SPECIFICATIONS",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S07",
+              "locator": "M1A2 ABRAMS SEPV3；MOBILITY／SURVIVABILITY",
+              "reference_model": "M1A2 SEPv3"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": null,
+          "method": null,
+          "remarks": "版本与配置按原始来源逐项记录。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "MBT01.basic_parameters.main_gun_caliber",
+          "parameter_class": "C",
+          "source_id": [
+            "S06",
+            "S07"
+          ],
+          "constraint_eligibility": "descriptive",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 51
+        },
+        "aps": {
+          "record_index": 62,
+          "parameter_id": "MBT.basic_parameters.aps",
+          "name": "主动防护系统配置",
+          "value": "Trophy主动防护系统",
+          "unit": null,
+          "value_type": "string",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "当前厂商SEPv3配置说明；手册列APS交付节点",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页58–59（PDF第60–61页）Abrams Main Battle Tank",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S07",
+              "locator": "M1A2 ABRAMS SEPV3；MOBILITY／SURVIVABILITY",
+              "reference_model": "M1A2 SEPv3"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": null,
+          "method": null,
+          "remarks": "版本与配置按原始来源逐项记录。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "MBT01.basic_parameters.aps",
+          "parameter_class": "C",
+          "source_id": [
+            "S06",
+            "S07"
+          ],
+          "constraint_eligibility": "descriptive",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 52
+        }
+      },
+      "kinematic_parameters": {
+        "max_forward_speed": {
+          "record_index": 63,
+          "parameter_id": "MBT.kinematic_parameters.max_forward_speed",
+          "name": "最大前进速度",
+          "value": 18.78,
+          "unit": "m/s",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "系列公布速度；公路／受调速限制",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页59（PDF第61页）SPECIFICATIONS",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S08",
+              "locator": "PDF第2页",
+              "reference_model": "旧M1A2 未注明SEP版本"
+            }
+          ],
+          "confidence": "中",
+          "original_statement": "42 mph",
+          "method": null,
+          "remarks": "Abrams系列公路值；保留系列配置口径。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "MBT01.kinematic_parameters.max_forward_speed",
+          "parameter_class": "A",
+          "source_id": [
+            "S06",
+            "S08"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 53
+        },
+        "typical_speed": {
+          "record_index": 68,
+          "parameter_id": "MBT.kinematic_parameters.typical_speed",
+          "name": "典型行驶速度",
+          "value": null,
+          "unit": "m/s",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页58–59（PDF第60–61页）Abrams Main Battle Tank",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S07",
+              "locator": "M1A2 ABRAMS SEPV3；MOBILITY／SURVIVABILITY",
+              "reference_model": "M1A2 SEPv3"
+            },
+            {
+              "source_id": "S08",
+              "locator": "PDF第2页",
+              "reference_model": "旧M1A2 未注明SEP版本"
+            },
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "30 mph是公布越野性能；未给典型任务平均速度",
+          "evidence_role": "missing",
+          "source_parameter_id": "MBT01.kinematic_parameters.typical_speed",
+          "parameter_class": "A",
+          "source_id": [
+            "S06",
+            "S07",
+            "S08",
+            "S09"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 54
+        },
+        "max_reverse_speed": {
+          "record_index": 67,
+          "parameter_id": "MBT.kinematic_parameters.max_reverse_speed",
+          "name": "最大倒车速度",
+          "value": null,
+          "unit": "m/s",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页58–59（PDF第60–61页）Abrams Main Battle Tank",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S07",
+              "locator": "M1A2 ABRAMS SEPV3；MOBILITY／SURVIVABILITY",
+              "reference_model": "M1A2 SEPv3"
+            },
+            {
+              "source_id": "S08",
+              "locator": "PDF第2页",
+              "reference_model": "旧M1A2 未注明SEP版本"
+            },
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "未查得该基准构型的公开上限",
+          "evidence_role": "missing",
+          "source_parameter_id": "MBT01.kinematic_parameters.max_reverse_speed",
+          "parameter_class": "A",
+          "source_id": [
+            "S06",
+            "S07",
+            "S08",
+            "S09"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 55
+        },
+        "min_turn_radius": {
+          "record_index": 69,
+          "parameter_id": "MBT.kinematic_parameters.min_turn_radius",
+          "name": "行进最小转弯半径",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页58–59（PDF第60–61页）Abrams Main Battle Tank",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S07",
+              "locator": "M1A2 ABRAMS SEPV3；MOBILITY／SURVIVABILITY",
+              "reference_model": "M1A2 SEPv3"
+            },
+            {
+              "source_id": "S08",
+              "locator": "PDF第2页",
+              "reference_model": "旧M1A2 未注明SEP版本"
+            },
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "缺速度、挡位与路面条件对应表",
+          "evidence_role": "missing",
+          "source_parameter_id": "MBT01.kinematic_parameters.moving_min_turn_radius",
+          "parameter_class": "A",
+          "source_id": [
+            "S06",
+            "S07",
+            "S08",
+            "S09"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [
+            "planning.min_turn_radius_ref_m"
+          ],
+          "record_no": 56
+        },
+        "turn_diameter": {
+          "record_index": 70,
+          "parameter_id": "MBT.kinematic_parameters.turn_diameter",
+          "name": "行进转弯直径",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页58–59（PDF第60–61页）Abrams Main Battle Tank",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S07",
+              "locator": "M1A2 ABRAMS SEPV3；MOBILITY／SURVIVABILITY",
+              "reference_model": "M1A2 SEPv3"
+            },
+            {
+              "source_id": "S08",
+              "locator": "PDF第2页",
+              "reference_model": "旧M1A2 未注明SEP版本"
+            },
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "缺行进最小转弯半径",
+          "evidence_role": "missing",
+          "source_parameter_id": "MBT01.kinematic_parameters.moving_turn_diameter",
+          "parameter_class": "A",
+          "source_id": [
+            "S06",
+            "S07",
+            "S08",
+            "S09"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 57
+        },
+        "pivot_turn": {
+          "record_index": 71,
+          "parameter_id": "MBT.kinematic_parameters.pivot_turn",
+          "name": "原地转向能力",
+          "value": null,
+          "unit": null,
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页58–59（PDF第60–61页）Abrams Main Battle Tank",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S07",
+              "locator": "M1A2 ABRAMS SEPV3；MOBILITY／SURVIVABILITY",
+              "reference_model": "M1A2 SEPv3"
+            },
+            {
+              "source_id": "S08",
+              "locator": "PDF第2页",
+              "reference_model": "旧M1A2 未注明SEP版本"
+            },
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "本次已核对的Abrams原始资料未明确neutral steer状态；90式的超信地旋回保持为参考型号数据",
+          "evidence_role": "missing",
+          "source_parameter_id": "MBT01.kinematic_parameters.pivot_turn",
+          "parameter_class": "A",
+          "source_id": [
+            "S06",
+            "S07",
+            "S08",
+            "S09"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 58
+        },
+        "pivot_center_radius": {
+          "record_index": 72,
+          "parameter_id": "MBT.kinematic_parameters.pivot_center_radius",
+          "name": "原地转向中心轨迹半径",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页58–59（PDF第60–61页）Abrams Main Battle Tank",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S07",
+              "locator": "M1A2 ABRAMS SEPV3；MOBILITY／SURVIVABILITY",
+              "reference_model": "M1A2 SEPv3"
+            },
+            {
+              "source_id": "S08",
+              "locator": "PDF第2页",
+              "reference_model": "旧M1A2 未注明SEP版本"
+            },
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "原地转向状态尚未由本次原始资料确认",
+          "evidence_role": "missing",
+          "source_parameter_id": "MBT01.kinematic_parameters.pivot_center_radius",
+          "parameter_class": "A",
+          "source_id": [
+            "S06",
+            "S07",
+            "S08",
+            "S09"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 59
+        },
+        "max_grade_angle": {
+          "record_index": 73,
+          "parameter_id": "MBT.kinematic_parameters.max_grade_angle",
+          "name": "最大爬坡角度上限",
+          "value": null,
+          "unit": "deg",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页58–59（PDF第60–61页）Abrams Main Battle Tank",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S07",
+              "locator": "M1A2 ABRAMS SEPV3；MOBILITY／SURVIVABILITY",
+              "reference_model": "M1A2 SEPv3"
+            },
+            {
+              "source_id": "S08",
+              "locator": "PDF第2页",
+              "reference_model": "旧M1A2 未注明SEP版本"
+            },
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "60%坡行驶是同族已公布能力点，不能据此确定SEPv3极限",
+          "evidence_role": "missing",
+          "source_parameter_id": "MBT01.kinematic_parameters.max_grade_limit",
+          "parameter_class": "A",
+          "source_id": [
+            "S06",
+            "S07",
+            "S08",
+            "S09"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 60
+        },
+        "reference_grade_angle": {
+          "record_index": 64,
+          "parameter_id": "MBT.kinematic_parameters.reference_grade_angle",
+          "name": "纵向爬坡能力参考",
+          "value": 30.96,
+          "unit": "deg",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "参考融合值",
+          "status": "available",
+          "applicability": "旧M1A2在60%纵坡给4.1 mph；最大坡度未定",
+          "source_refs": [
+            {
+              "source_id": "S08",
+              "locator": "PDF第2页",
+              "reference_model": "旧M1A2 未注明SEP版本"
+            }
+          ],
+          "confidence": "低",
+          "original_statement": "60% slope",
+          "method": null,
+          "remarks": "旧M1A2在60%纵坡的行驶能力点；极限坡度另列。",
+          "null_reason": null,
+          "evidence_role": "cross_configuration_reference",
+          "source_parameter_id": "MBT01.kinematic_parameters.grade_capability",
+          "parameter_class": "B",
+          "source_id": [
+            "S08"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 61
+        },
+        "max_side_slope": {
+          "record_index": 74,
+          "parameter_id": "MBT.kinematic_parameters.max_side_slope",
+          "name": "最大侧倾坡度",
+          "value": null,
+          "unit": "deg",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S06",
+              "locator": "印刷页58–59（PDF第60–61页）Abrams Main Battle Tank",
+              "reference_model": "Abrams系列／M1A2 SEPv3质量条目"
+            },
+            {
+              "source_id": "S07",
+              "locator": "M1A2 ABRAMS SEPV3；MOBILITY／SURVIVABILITY",
+              "reference_model": "M1A2 SEPv3"
+            },
+            {
+              "source_id": "S08",
+              "locator": "PDF第2页",
+              "reference_model": "旧M1A2 未注明SEP版本"
+            },
+            {
+              "source_id": "S09",
+              "locator": "General Characteristics；Performance",
+              "reference_model": "澳大利亚M1A2 SEPv3出口构型"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "未查得该基准构型的公开上限",
+          "evidence_role": "missing",
+          "source_parameter_id": "MBT01.kinematic_parameters.max_side_slope",
+          "parameter_class": "A",
+          "source_id": [
+            "S06",
+            "S07",
+            "S08",
+            "S09"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 62
+        },
+        "max_obstacle_height": {
+          "record_index": 65,
+          "parameter_id": "MBT.kinematic_parameters.max_obstacle_height",
+          "name": "最大越障高度参考",
+          "value": 1.07,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "参考融合值",
+          "status": "available",
+          "applicability": "旧M1A2构型；同族构型参考融合",
+          "source_refs": [
+            {
+              "source_id": "S08",
+              "locator": "PDF第2页",
+              "reference_model": "旧M1A2 未注明SEP版本"
+            }
+          ],
+          "confidence": "低",
+          "original_statement": "42 in",
+          "method": null,
+          "remarks": "旧M1A2同族参考；原配置条件保留。",
+          "null_reason": null,
+          "evidence_role": "cross_configuration_reference",
+          "source_parameter_id": "MBT01.kinematic_parameters.vertical_obstacle",
+          "parameter_class": "A",
+          "source_id": [
+            "S08"
+          ],
+          "constraint_eligibility": "configuration_required",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 63
+        },
+        "max_trench_width": {
+          "record_index": 66,
+          "parameter_id": "MBT.kinematic_parameters.max_trench_width",
+          "name": "最大越壕宽度参考",
+          "value": 2.74,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "参考融合值",
+          "status": "available",
+          "applicability": "旧M1A2构型；同族构型参考融合",
+          "source_refs": [
+            {
+              "source_id": "S08",
+              "locator": "PDF第2页",
+              "reference_model": "旧M1A2 未注明SEP版本"
+            }
+          ],
+          "confidence": "低",
+          "original_statement": "9 ft",
+          "method": null,
+          "remarks": "旧M1A2同族参考；原配置条件保留。",
+          "null_reason": null,
+          "evidence_role": "cross_configuration_reference",
+          "source_parameter_id": "MBT01.kinematic_parameters.trench_crossing",
+          "parameter_class": "A",
+          "source_id": [
+            "S08"
+          ],
+          "constraint_eligibility": "configuration_required",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 64
+        }
+      },
+      "gazebo_parsed": {
+        "model": "gz-sim TrackedVehicle 示例 simple_tracked（履带）",
+        "source_url": "https://github.com/gazebosim/gz-sim/blob/d540cfd3aa204bc2a75f164478f2f09e01bd3bbb/examples/worlds/tracked_vehicle_simple.sdf",
+        "mass_kg": {
+          "value": 28.26,
+          "status": "sdf_declared",
+          "scope": "显式 link 质量合计，非整机包络"
+        },
+        "chassis_box_m": {
+          "value": [
+            0.5,
+            0.24,
+            0.14
+          ],
+          "status": "sdf_collision_box",
+          "scope": "底盘碰撞盒尺寸"
+        },
+        "track_center_distance_m": {
+          "value": 0.4,
+          "status": "sdf_declared",
+          "scope": "左右履带中心距"
+        },
+        "track_cmd_limit_mps": {
+          "value": 1,
+          "status": "plugin_declared",
+          "scope": "TrackController 速度范围 ±1 m/s；不等于实测车速"
+        },
+        "note": "履带速度上限≠实测车速；不能替代真实重型平台、土壤与悬挂性能"
+      },
+      "gazebo_parsed_scope": "保留的原始模型解析记录；当前基准参数由本条parameters给出。"
+    },
+    "PLANE": {
+      "reference": "Integrator",
+      "platform_id": "FWUAV",
+      "parameters": {
+        "max_takeoff_mass": {
+          "record_index": 75,
+          "parameter_id": "FWUAV.basic_parameters.max_takeoff_mass",
+          "name": "最大起飞重量",
+          "value": 79,
+          "unit": "kg",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "DU102226卡片；不同性能最大值的联合载荷／油量条件未列",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "175 lb /79 kg",
+          "method": null,
+          "remarks": "DU102226；轨道发射/SkyHook配置。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "FW01.basic_parameters.max_takeoff_mass",
+          "parameter_class": "B",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 78
+        },
+        "empty_mass": {
+          "record_index": 90,
+          "parameter_id": "FWUAV.basic_parameters.empty_mass",
+          "name": "空机重量",
+          "value": null,
+          "unit": "kg",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "卡片未定义空机质量及包含设备",
+          "evidence_role": "missing",
+          "source_parameter_id": "FW01.basic_parameters.empty_mass",
+          "parameter_class": "B",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 79
+        },
+        "max_payload": {
+          "record_index": 76,
+          "parameter_id": "FWUAV.basic_parameters.max_payload",
+          "name": "最大有效载荷",
+          "value": 22.7,
+          "unit": "kg",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "DU102226卡片；不同性能最大值的联合载荷／油量条件未列",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "50 lb /22.7 kg",
+          "method": null,
+          "remarks": "DU102226；轨道发射/SkyHook配置。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "FW01.basic_parameters.max_payload",
+          "parameter_class": "B",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 80
+        },
+        "length": {
+          "record_index": 77,
+          "parameter_id": "FWUAV.basic_parameters.length",
+          "name": "机长",
+          "value": 2.5,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "DU102226卡片；不同性能最大值的联合载荷／油量条件未列",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "8.2 ft /2.5 m",
+          "method": null,
+          "remarks": "DU102226；轨道发射/SkyHook配置。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "FW01.basic_parameters.length",
+          "parameter_class": "B",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [
+            "envelope.length_m"
+          ],
+          "record_no": 81
+        },
+        "wingspan": {
+          "record_index": 78,
+          "parameter_id": "FWUAV.basic_parameters.wingspan",
+          "name": "翼展",
+          "value": 4.8,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "DU102226卡片；不同性能最大值的联合载荷／油量条件未列",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "15.7 ft /4.8 m",
+          "method": null,
+          "remarks": "DU102226；轨道发射/SkyHook配置。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "FW01.basic_parameters.wingspan",
+          "parameter_class": "B",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [
+            "envelope.width_m"
+          ],
+          "record_no": 82
+        },
+        "height": {
+          "record_index": 91,
+          "parameter_id": "FWUAV.basic_parameters.height",
+          "name": "机高",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "卡片未列机高",
+          "evidence_role": "missing",
+          "source_parameter_id": "FW01.basic_parameters.height",
+          "parameter_class": "B",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [
+            "envelope.height_m"
+          ],
+          "record_no": 83
+        },
+        "engine_type": {
+          "record_index": 85,
+          "parameter_id": "FWUAV.basic_parameters.engine_type",
+          "name": "动力系统类型",
+          "value": "使用JP-5／JP-8燃料的电喷发动机",
+          "unit": null,
+          "value_type": "string",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "本次核对的基准构型原始资料",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": null,
+          "method": null,
+          "remarks": "DU102226；轨道发射/SkyHook配置。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "FW01.basic_parameters.engine_type",
+          "parameter_class": "C",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "descriptive",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 84
+        },
+        "engine_power": {
+          "record_index": 92,
+          "parameter_id": "FWUAV.basic_parameters.engine_power",
+          "name": "动力系统功率",
+          "value": null,
+          "unit": "kW",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "500 W是任务载荷供电，不替代发动机轴功率",
+          "evidence_role": "missing",
+          "source_parameter_id": "FW01.basic_parameters.engine_power",
+          "parameter_class": "B",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 85
+        },
+        "payload_power": {
+          "record_index": 84,
+          "parameter_id": "FWUAV.basic_parameters.payload_power",
+          "name": "任务载荷供电功率",
+          "value": 0.5,
+          "unit": "kW",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "DU102226卡片；不同性能最大值的联合载荷／油量条件未列",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "500 W for payload",
+          "method": null,
+          "remarks": "任务载荷供电；动力轴功率独立保留。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "FW01.basic_parameters.payload_power",
+          "parameter_class": "B",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 86
+        },
+        "max_range": {
+          "record_index": 81,
+          "parameter_id": "FWUAV.basic_parameters.max_range",
+          "name": "最大点到点航程",
+          "value": 3704000,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "DU102226卡片；不同性能最大值的联合载荷／油量条件未列",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "up to 2000 NM point to point",
+          "method": null,
+          "remarks": "DU102226；轨道发射/SkyHook配置。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "FW01.basic_parameters.max_range",
+          "parameter_class": "B",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 87
+        },
+        "endurance": {
+          "record_index": 82,
+          "parameter_id": "FWUAV.basic_parameters.endurance",
+          "name": "最大续航时间",
+          "value": 99000,
+          "unit": "s",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "DU102226卡片；不同性能最大值的联合载荷／油量条件未列",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "27.5 h",
+          "method": null,
+          "remarks": "DU102226；轨道发射/SkyHook配置。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "FW01.basic_parameters.endurance",
+          "parameter_class": "B",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 88
+        },
+        "mission_payload": {
+          "record_index": 86,
+          "parameter_id": "FWUAV.basic_parameters.mission_payload",
+          "name": "任务载荷类型",
+          "value": "光电／红外、海上搜索、SAR、电子侦察、通信中继、打击模块（可选）",
+          "unit": null,
+          "value_type": "string",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "本次核对的基准构型原始资料",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            },
+            {
+              "source_id": "S15",
+              "locator": "正文第1–4段",
+              "reference_model": null
+            }
+          ],
+          "confidence": "高",
+          "original_statement": null,
+          "method": null,
+          "remarks": "DU102226；轨道发射/SkyHook配置。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "FW01.basic_parameters.mission_payload",
+          "parameter_class": "C",
+          "source_id": [
+            "S14",
+            "S15"
+          ],
+          "constraint_eligibility": "descriptive",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 89
+        }
+      },
+      "kinematic_parameters": {
+        "max_horizontal_speed": {
+          "record_index": 93,
+          "parameter_id": "FWUAV.kinematic_parameters.max_horizontal_speed",
+          "name": "最大飞行速度公布下界",
+          "value": 46.3,
+          "unit": "m/s",
+          "value_type": "number",
+          "comparison_operator": ">",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "产品卡规格；高度基准未细列，按升限条目保存",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "90+ knots /46.3 m/s",
+          "method": null,
+          "remarks": "公布最大速度下界；规划速度上限待配置。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "FW01.kinematic_parameters.max_horizontal_speed",
+          "parameter_class": "A",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "pending_limit",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 90
+        },
+        "cruise_speed": {
+          "record_index": 94,
+          "parameter_id": "FWUAV.kinematic_parameters.cruise_speed",
+          "name": "典型巡航速度",
+          "value": 28.3,
+          "unit": "m/s",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "产品卡规格；高度基准未细列，按升限条目保存",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "55 knots /28.3 m/s",
+          "method": null,
+          "remarks": "产品卡典型巡航状态。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "FW01.kinematic_parameters.cruise_speed",
+          "parameter_class": "A",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 91
+        },
+        "min_safe_speed": {
+          "record_index": 96,
+          "parameter_id": "FWUAV.kinematic_parameters.min_safe_speed",
+          "name": "最小安全飞行速度",
+          "value": null,
+          "unit": "m/s",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            },
+            {
+              "source_id": "S17",
+              "locator": "Configurations：Mk.4.7 Fixed Wing",
+              "reference_model": "Aerosonde Mk.4.7 Fixed Wing"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "缺失速速度、载荷、倾角及安全裕度条件；Aerosonde低速端不直接移植",
+          "evidence_role": "missing",
+          "source_parameter_id": "FW01.kinematic_parameters.min_safe_speed",
+          "parameter_class": "A",
+          "source_id": [
+            "S14",
+            "S17"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 92
+        },
+        "min_turn_radius": {
+          "record_index": 97,
+          "parameter_id": "FWUAV.kinematic_parameters.min_turn_radius",
+          "name": "最小转弯半径",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            },
+            {
+              "source_id": "S17",
+              "locator": "Configurations：Mk.4.7 Fixed Wing",
+              "reference_model": "Aerosonde Mk.4.7 Fixed Wing"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "未公开允许倾角和对应最低安全速度；定常转弯计算作为补充参数另列",
+          "evidence_role": "missing",
+          "source_parameter_id": "FW01.kinematic_parameters.min_turn_radius",
+          "parameter_class": "A",
+          "source_id": [
+            "S14",
+            "S17"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [
+            "planning.min_turn_radius_ref_m"
+          ],
+          "record_no": 93
+        },
+        "max_climb_rate": {
+          "record_index": 98,
+          "parameter_id": "FWUAV.kinematic_parameters.max_climb_rate",
+          "name": "最大爬升率",
+          "value": null,
+          "unit": "m/s",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            },
+            {
+              "source_id": "S17",
+              "locator": "Configurations：Mk.4.7 Fixed Wing",
+              "reference_model": "Aerosonde Mk.4.7 Fixed Wing"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "产品卡未给载荷和高度对应爬升性能",
+          "evidence_role": "missing",
+          "source_parameter_id": "FW01.kinematic_parameters.max_climb_rate",
+          "parameter_class": "A",
+          "source_id": [
+            "S14",
+            "S17"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [
+            "planning.max_climb_mps"
+          ],
+          "record_no": 94
+        },
+        "max_descent_rate": {
+          "record_index": 99,
+          "parameter_id": "FWUAV.kinematic_parameters.max_descent_rate",
+          "name": "最大下降率",
+          "value": null,
+          "unit": "m/s",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            },
+            {
+              "source_id": "S17",
+              "locator": "Configurations：Mk.4.7 Fixed Wing",
+              "reference_model": "Aerosonde Mk.4.7 Fixed Wing"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "产品卡未列最大下降性能",
+          "evidence_role": "missing",
+          "source_parameter_id": "FW01.kinematic_parameters.max_descent_rate",
+          "parameter_class": "A",
+          "source_id": [
+            "S14",
+            "S17"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [
+            "planning.max_descent_mps"
+          ],
+          "record_no": 95
+        },
+        "max_climb_angle": {
+          "record_index": 100,
+          "parameter_id": "FWUAV.kinematic_parameters.max_climb_angle",
+          "name": "最大爬升角度",
+          "value": null,
+          "unit": "deg",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            },
+            {
+              "source_id": "S17",
+              "locator": "Configurations：Mk.4.7 Fixed Wing",
+              "reference_model": "Aerosonde Mk.4.7 Fixed Wing"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "缺最大爬升率及对应真空速",
+          "evidence_role": "missing",
+          "source_parameter_id": "FW01.kinematic_parameters.max_climb_angle",
+          "parameter_class": "A",
+          "source_id": [
+            "S14",
+            "S17"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 96
+        },
+        "max_descent_angle": {
+          "record_index": 101,
+          "parameter_id": "FWUAV.kinematic_parameters.max_descent_angle",
+          "name": "最大下降角度",
+          "value": null,
+          "unit": "deg",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            },
+            {
+              "source_id": "S17",
+              "locator": "Configurations：Mk.4.7 Fixed Wing",
+              "reference_model": "Aerosonde Mk.4.7 Fixed Wing"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "缺最大下降率及对应真空速",
+          "evidence_role": "missing",
+          "source_parameter_id": "FW01.kinematic_parameters.max_descent_angle",
+          "parameter_class": "A",
+          "source_id": [
+            "S14",
+            "S17"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 97
+        },
+        "min_flight_altitude": {
+          "record_index": 102,
+          "parameter_id": "FWUAV.kinematic_parameters.min_flight_altitude",
+          "name": "最低飞行高度",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对地高度AGL；",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            },
+            {
+              "source_id": "S17",
+              "locator": "Configurations：Mk.4.7 Fixed Wing",
+              "reference_model": "Aerosonde Mk.4.7 Fixed Wing"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "取决于地形、导航与运行条件；未列固定性能下限",
+          "evidence_role": "missing",
+          "height_reference": "AGL",
+          "source_parameter_id": "FW01.kinematic_parameters.min_flight_altitude",
+          "parameter_class": "A",
+          "source_id": [
+            "S14",
+            "S17"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [
+            "planning.min_altitude_agl_m"
+          ],
+          "record_no": 98
+        },
+        "max_altitude": {
+          "record_index": 95,
+          "parameter_id": "FWUAV.kinematic_parameters.max_altitude",
+          "name": "最大飞行高度公布下界",
+          "value": 5944,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": ">",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "产品卡规格；高度基准未细列，按升限条目保存",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": ">19500 ft /5944 m",
+          "method": null,
+          "remarks": "公布升限下界；高度基准与规划上限待配置。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "height_reference": "unspecified_in_source",
+          "source_parameter_id": "FW01.kinematic_parameters.max_altitude",
+          "parameter_class": "A",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "pending_limit",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 99
+        },
+        "launch_method": {
+          "record_index": 107,
+          "parameter_id": "FWUAV.kinematic_parameters.launch_method",
+          "name": "起飞方式",
+          "value": "轨道发射",
+          "unit": null,
+          "value_type": "string",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "连续前进固定翼；无起飞滑跑",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": null,
+          "method": null,
+          "remarks": "DU102226；轨道发射/SkyHook配置。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "FW01.kinematic_parameters.launch_method",
+          "parameter_class": "A",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 100
+        },
+        "recovery_method": {
+          "record_index": 108,
+          "parameter_id": "FWUAV.kinematic_parameters.recovery_method",
+          "name": "降落或回收方式",
+          "value": "SkyHook回收",
+          "unit": null,
+          "value_type": "string",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "固定翼进场拦截回收；无落地滑跑",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": null,
+          "method": null,
+          "remarks": "DU102226；轨道发射/SkyHook配置。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "FW01.kinematic_parameters.recovery_method",
+          "parameter_class": "A",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 101
+        },
+        "launch_speed": {
+          "record_index": 103,
+          "parameter_id": "FWUAV.kinematic_parameters.launch_speed",
+          "name": "起飞参考速度",
+          "value": null,
+          "unit": "m/s",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            },
+            {
+              "source_id": "S17",
+              "locator": "Configurations：Mk.4.7 Fixed Wing",
+              "reference_model": "Aerosonde Mk.4.7 Fixed Wing"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "轨道离轨速度未公开；不以巡航速度替代",
+          "evidence_role": "missing",
+          "source_parameter_id": "FW01.kinematic_parameters.launch_speed",
+          "parameter_class": "A",
+          "source_id": [
+            "S14",
+            "S17"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 102
+        },
+        "recovery_speed": {
+          "record_index": 104,
+          "parameter_id": "FWUAV.kinematic_parameters.recovery_speed",
+          "name": "回收参考速度",
+          "value": null,
+          "unit": "m/s",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            },
+            {
+              "source_id": "S17",
+              "locator": "Configurations：Mk.4.7 Fixed Wing",
+              "reference_model": "Aerosonde Mk.4.7 Fixed Wing"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "SkyHook拦截速度未公开",
+          "evidence_role": "missing",
+          "source_parameter_id": "FW01.kinematic_parameters.recovery_speed",
+          "parameter_class": "A",
+          "source_id": [
+            "S14",
+            "S17"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 103
+        },
+        "takeoff_ground_roll": {
+          "record_index": 109,
+          "parameter_id": "FWUAV.kinematic_parameters.takeoff_ground_roll",
+          "name": "起飞滑跑距离",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "not_applicable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "轨道发射配置；滑跑项不适用。",
+          "null_reason": "轨道发射不采用地面滑跑距离；发射区域净空单列未公开",
+          "evidence_role": "not_applicable",
+          "source_parameter_id": "FW01.kinematic_parameters.takeoff_ground_roll",
+          "parameter_class": "A",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "not_applicable",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 104
+        },
+        "landing_ground_roll": {
+          "record_index": 110,
+          "parameter_id": "FWUAV.kinematic_parameters.landing_ground_roll",
+          "name": "降落滑跑距离",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "not_applicable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "SkyHook回收配置；滑跑项不适用。",
+          "null_reason": "SkyHook回收不采用着陆滑跑距离；回收区域净空单列未公开",
+          "evidence_role": "not_applicable",
+          "source_parameter_id": "FW01.kinematic_parameters.landing_ground_roll",
+          "parameter_class": "A",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "not_applicable",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 105
+        },
+        "launch_acceleration_distance": {
+          "record_index": 111,
+          "parameter_id": "FWUAV.kinematic_parameters.launch_acceleration_distance",
+          "name": "起飞发射加速距离",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "轨道发射的加速行程与离轨条件未列；与不适用的跑道滑跑距离分开",
+          "evidence_role": "missing",
+          "source_parameter_id": "FW01.kinematic_parameters.launch_acceleration_distance",
+          "parameter_class": "A",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 106
+        },
+        "recovery_approach_distance": {
+          "record_index": 112,
+          "parameter_id": "FWUAV.kinematic_parameters.recovery_approach_distance",
+          "name": "回收进场距离",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "SkyHook进场及拦截距离未列；与不适用的着陆滑跑距离分开",
+          "evidence_role": "missing",
+          "source_parameter_id": "FW01.kinematic_parameters.recovery_approach_distance",
+          "parameter_class": "A",
+          "source_id": [
+            "S14"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 107
+        },
+        "launch_site_length": {
+          "record_index": 105,
+          "parameter_id": "FWUAV.kinematic_parameters.launch_site_length",
+          "name": "发射区域长度",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            },
+            {
+              "source_id": "S17",
+              "locator": "Configurations：Mk.4.7 Fixed Wing",
+              "reference_model": "Aerosonde Mk.4.7 Fixed Wing"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "缺发射装置外廓及离轨净空要求",
+          "evidence_role": "missing",
+          "source_parameter_id": "FW01.kinematic_parameters.launch_site_length",
+          "parameter_class": "B",
+          "source_id": [
+            "S14",
+            "S17"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 108
+        },
+        "recovery_site_length": {
+          "record_index": 106,
+          "parameter_id": "FWUAV.kinematic_parameters.recovery_site_length",
+          "name": "回收区域长度",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S14",
+              "locator": "PDF第1–2页；第2页SPECIFICATIONS",
+              "reference_model": "Integrator DU102226"
+            },
+            {
+              "source_id": "S17",
+              "locator": "Configurations：Mk.4.7 Fixed Wing",
+              "reference_model": "Aerosonde Mk.4.7 Fixed Wing"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "缺SkyHook净空区域和进场通道要求",
+          "evidence_role": "missing",
+          "source_parameter_id": "FW01.kinematic_parameters.recovery_site_length",
+          "parameter_class": "B",
+          "source_id": [
+            "S14",
+            "S17"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 109
+        }
+      },
+      "gazebo_parsed": null,
+      "gazebo_parsed_scope": "保留的原始模型解析记录；当前基准参数由本条parameters给出。"
+    },
+    "QUAV": {
+      "reference": "Skydio X10D",
+      "platform_id": "QUAV",
+      "parameters": {
+        "max_takeoff_mass": {
+          "record_index": 116,
+          "parameter_id": "QUAV.basic_parameters.max_takeoff_mass",
+          "name": "最大起飞重量",
+          "value": 2.49,
+          "unit": "kg",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "产品卡重量上限",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "2.49 kg",
+          "method": null,
+          "remarks": "Connect MH；标准电池及选定任务包。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.basic_parameters.max_takeoff_mass",
+          "parameter_class": "B",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 121
+        },
+        "equipped_mass": {
+          "record_index": 117,
+          "parameter_id": "QUAV.basic_parameters.equipped_mass",
+          "name": "含电池整机重量",
+          "value": 2.14,
+          "unit": "kg",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "Connect MH；含电池；传感器与附件的逐项质量包含范围未列",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "Connect MH 2.14 kg",
+          "method": null,
+          "remarks": "Connect MH；标准电池及选定任务包。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.basic_parameters.equipped_mass",
+          "parameter_class": "B",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 122
+        },
+        "empty_mass": {
+          "record_index": 135,
+          "parameter_id": "QUAV.basic_parameters.empty_mass",
+          "name": "空机重量",
+          "value": null,
+          "unit": "kg",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "含电池重量与MTOW均公布；空机质量包含范围未定义",
+          "evidence_role": "missing",
+          "source_parameter_id": "QR01.basic_parameters.empty_mass",
+          "parameter_class": "B",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 123
+        },
+        "length": {
+          "record_index": 118,
+          "parameter_id": "QUAV.basic_parameters.length",
+          "name": "展开机体长度",
+          "value": 0.79,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "展开，含螺旋桨",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "79.0 cm",
+          "method": null,
+          "remarks": "展开、含桨外廓。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.basic_parameters.length",
+          "parameter_class": "B",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [
+            "envelope.length_m"
+          ],
+          "record_no": 124
+        },
+        "width": {
+          "record_index": 119,
+          "parameter_id": "QUAV.basic_parameters.width",
+          "name": "展开机体宽度",
+          "value": 0.65,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "展开，含螺旋桨",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "65.0 cm",
+          "method": null,
+          "remarks": "展开、含桨外廓。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.basic_parameters.width",
+          "parameter_class": "B",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [
+            "envelope.width_m"
+          ],
+          "record_no": 125
+        },
+        "height": {
+          "record_index": 120,
+          "parameter_id": "QUAV.basic_parameters.height",
+          "name": "展开机体高度",
+          "value": 0.15,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "展开，含螺旋桨",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "14.5 cm",
+          "method": null,
+          "remarks": "展开、含桨外廓。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.basic_parameters.height",
+          "parameter_class": "B",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [
+            "envelope.height_m"
+          ],
+          "record_no": 126
+        },
+        "power_type": {
+          "record_index": 131,
+          "parameter_id": "QUAV.basic_parameters.power_type",
+          "name": "动力系统类型",
+          "value": "四电机驱动四旋翼；可充电飞行电池",
+          "unit": null,
+          "value_type": "string",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "本次核对的基准构型原始资料",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": null,
+          "method": null,
+          "remarks": "Connect MH；标准电池及选定任务包。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.basic_parameters.power_type",
+          "parameter_class": "C",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "descriptive",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 127
+        },
+        "max_payload": {
+          "record_index": 136,
+          "parameter_id": "QUAV.basic_parameters.max_payload",
+          "name": "最大允许任务载荷",
+          "value": null,
+          "unit": "kg",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "MTOW与含电池质量差为质量余量，缺附件安装、功率与重心限制，未替代载荷上限",
+          "evidence_role": "missing",
+          "source_parameter_id": "QR01.basic_parameters.max_payload",
+          "parameter_class": "B",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 128
+        },
+        "battery_capacity": {
+          "record_index": 121,
+          "parameter_id": "QUAV.basic_parameters.battery_capacity",
+          "name": "电池容量",
+          "value": 8.42,
+          "unit": "Ah",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "飞行电池；不使用控制器9600 mAh值",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "8419 mAh",
+          "method": null,
+          "remarks": "Connect MH；标准电池及选定任务包。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.basic_parameters.battery_capacity",
+          "parameter_class": "B",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 129
+        },
+        "battery_voltage": {
+          "record_index": 122,
+          "parameter_id": "QUAV.basic_parameters.battery_voltage",
+          "name": "电池标称电压",
+          "value": 18.55,
+          "unit": "V",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "飞行电池",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "18.55 V",
+          "method": null,
+          "remarks": "Connect MH；标准电池及选定任务包。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.basic_parameters.battery_voltage",
+          "parameter_class": "B",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 130
+        },
+        "battery_energy": {
+          "record_index": 123,
+          "parameter_id": "QUAV.basic_parameters.battery_energy",
+          "name": "电池标称能量",
+          "value": 156.17,
+          "unit": "Wh",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "飞行电池",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "156.17 Wh",
+          "method": null,
+          "remarks": "Connect MH；标准电池及选定任务包。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.basic_parameters.battery_energy",
+          "parameter_class": "B",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 131
+        },
+        "max_flight_time": {
+          "record_index": 127,
+          "parameter_id": "QUAV.basic_parameters.max_flight_time",
+          "name": "最大续航时间",
+          "value": 2400,
+          "unit": "s",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "厂商脚注：理想实验室条件",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "40 min",
+          "method": null,
+          "remarks": "Connect MH；标准电池及选定任务包。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.basic_parameters.max_flight_time",
+          "parameter_class": "B",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 132
+        },
+        "max_hover_time": {
+          "record_index": 128,
+          "parameter_id": "QUAV.basic_parameters.max_hover_time",
+          "name": "最大悬停时间",
+          "value": 2100,
+          "unit": "s",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "产品表未另列悬停测试条件",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "35 min",
+          "method": null,
+          "remarks": "Connect MH；标准电池及选定任务包。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.basic_parameters.max_hover_time",
+          "parameter_class": "B",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 133
+        },
+        "max_flight_distance": {
+          "record_index": 138,
+          "parameter_id": "QUAV.basic_parameters.max_flight_distance",
+          "name": "最大飞行距离",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "公开链路距离与续航时间；未给指定速度、风况与返航裕度的航程",
+          "evidence_role": "missing",
+          "source_parameter_id": "QR01.basic_parameters.max_flight_distance",
+          "parameter_class": "B",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 134
+        },
+        "control_range": {
+          "record_index": 130,
+          "parameter_id": "QUAV.basic_parameters.control_range",
+          "name": "通信及控制距离",
+          "value": 10000,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "无干扰、视距条件；MH链路",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "Connect MH 10 km",
+          "method": null,
+          "remarks": "Connect MH、视距且无干扰；飞行距离独立保留。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.basic_parameters.control_range",
+          "parameter_class": "B",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 135
+        },
+        "mission_payload": {
+          "record_index": 133,
+          "parameter_id": "QUAV.basic_parameters.mission_payload",
+          "name": "任务载荷类型",
+          "value": "VT300-Z／VT300-L光电及热成像传感器包；按选装配置记录",
+          "unit": null,
+          "value_type": "string",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "本次核对的基准构型原始资料",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": null,
+          "method": null,
+          "remarks": "Connect MH；标准电池及选定任务包。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.basic_parameters.mission_payload",
+          "parameter_class": "C",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "descriptive",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 136
+        }
+      },
+      "kinematic_parameters": {
+        "max_horizontal_speed": {
+          "record_index": 139,
+          "parameter_id": "QUAV.kinematic_parameters.max_horizontal_speed",
+          "name": "最大水平飞行速度",
+          "value": 20,
+          "unit": "m/s",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "海平面",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "20 m/s",
+          "method": null,
+          "remarks": "海平面条件；启用避障时采用独立速度字段。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.kinematic_parameters.max_horizontal_speed",
+          "parameter_class": "A",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 137
+        },
+        "max_speed_avoidance": {
+          "record_index": 140,
+          "parameter_id": "QUAV.kinematic_parameters.max_speed_avoidance",
+          "name": "启用避障最大水平速度",
+          "value": 16,
+          "unit": "m/s",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "避障启用",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "16 m/s",
+          "method": null,
+          "remarks": "启用避障时的水平速度上限。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.kinematic_parameters.max_speed_avoidance",
+          "parameter_class": "A",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 138
+        },
+        "cruise_speed": {
+          "record_index": 150,
+          "parameter_id": "QUAV.kinematic_parameters.cruise_speed",
+          "name": "典型巡航速度",
+          "value": null,
+          "unit": "m/s",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "未公布统一典型状态；水平速度与避障限速分列",
+          "evidence_role": "missing",
+          "source_parameter_id": "QR01.kinematic_parameters.cruise_speed",
+          "parameter_class": "A",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 139
+        },
+        "max_climb_rate": {
+          "record_index": 141,
+          "parameter_id": "QUAV.kinematic_parameters.max_climb_rate",
+          "name": "最大爬升速度",
+          "value": 6,
+          "unit": "m/s",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "垂直上升",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "6 m/s",
+          "method": null,
+          "remarks": "爬升运动状态。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.kinematic_parameters.max_climb_speed",
+          "parameter_class": "A",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [
+            "planning.max_climb_mps"
+          ],
+          "record_no": 140
+        },
+        "max_descent_rate": {
+          "record_index": 142,
+          "parameter_id": "QUAV.kinematic_parameters.max_descent_rate",
+          "name": "最大垂直下降速度",
+          "value": 4,
+          "unit": "m/s",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "垂直下降",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "4 m/s",
+          "method": null,
+          "remarks": "垂直下降状态。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.kinematic_parameters.max_vertical_descent_speed",
+          "parameter_class": "A",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [
+            "planning.max_descent_mps"
+          ],
+          "record_no": 141
+        },
+        "max_nonvertical_descent_rate": {
+          "record_index": 143,
+          "parameter_id": "QUAV.kinematic_parameters.max_nonvertical_descent_rate",
+          "name": "最大非垂直下降速度",
+          "value": 6,
+          "unit": "m/s",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "非垂直下降；不能并入垂直下降上限",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "6 m/s",
+          "method": null,
+          "remarks": "非垂直下降状态。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.kinematic_parameters.max_nonvertical_descent_speed",
+          "parameter_class": "A",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 142
+        },
+        "max_yaw_rate": {
+          "record_index": 145,
+          "parameter_id": "QUAV.kinematic_parameters.max_yaw_rate",
+          "name": "最大偏航角速度",
+          "value": 100,
+          "unit": "deg/s",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "偏航；平移速度条件未列",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "100 deg/s",
+          "method": null,
+          "remarks": "Connect MH；标准电池及选定任务包。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.kinematic_parameters.max_yaw_rate",
+          "parameter_class": "A",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 143
+        },
+        "hover": {
+          "record_index": 146,
+          "parameter_id": "QUAV.kinematic_parameters.hover",
+          "name": "悬停能力",
+          "value": true,
+          "unit": null,
+          "value_type": "boolean",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "定点悬停",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "Max hover time 35 min",
+          "method": null,
+          "remarks": "Connect MH；标准电池及选定任务包。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.kinematic_parameters.hover",
+          "parameter_class": "A",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 144
+        },
+        "in_place_yaw": {
+          "record_index": 147,
+          "parameter_id": "QUAV.kinematic_parameters.in_place_yaw",
+          "name": "原地偏航能力",
+          "value": true,
+          "unit": null,
+          "value_type": "boolean",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "悬停时改变航向",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "偏航角速度与悬停状态",
+          "method": null,
+          "remarks": "Connect MH；标准电池及选定任务包。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.kinematic_parameters.in_place_yaw",
+          "parameter_class": "A",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 145
+        },
+        "vtol_takeoff": {
+          "record_index": 148,
+          "parameter_id": "QUAV.kinematic_parameters.vtol_takeoff",
+          "name": "垂直起飞能力",
+          "value": true,
+          "unit": null,
+          "value_type": "boolean",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "垂直起飞",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "四旋翼垂直升降构型",
+          "method": null,
+          "remarks": "Connect MH；标准电池及选定任务包。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.kinematic_parameters.vtol_takeoff",
+          "parameter_class": "A",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 146
+        },
+        "vtol_landing": {
+          "record_index": 149,
+          "parameter_id": "QUAV.kinematic_parameters.vtol_landing",
+          "name": "垂直降落能力",
+          "value": true,
+          "unit": null,
+          "value_type": "boolean",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "垂直降落",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "四旋翼垂直升降构型",
+          "method": null,
+          "remarks": "Connect MH；标准电池及选定任务包。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "source_parameter_id": "QR01.kinematic_parameters.vtol_landing",
+          "parameter_class": "A",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "condition_bound",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 147
+        },
+        "min_flight_altitude": {
+          "record_index": 151,
+          "parameter_id": "QUAV.kinematic_parameters.min_flight_altitude",
+          "name": "最低飞行高度",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对地高度AGL；",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "最低对地飞行高度取决于环境和运行状态；地面起降状态与空中航段分开",
+          "evidence_role": "missing",
+          "height_reference": "AGL",
+          "source_parameter_id": "QR01.kinematic_parameters.min_flight_altitude",
+          "parameter_class": "A",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [
+            "planning.min_altitude_agl_m"
+          ],
+          "record_no": 148
+        },
+        "max_altitude": {
+          "record_index": 144,
+          "parameter_id": "QUAV.kinematic_parameters.max_altitude",
+          "name": "最大飞行高度／升限",
+          "value": 4572,
+          "unit": "m",
+          "value_type": "number",
+          "comparison_operator": "=",
+          "data_type": "官方公布值",
+          "status": "available",
+          "applicability": "密度高度；无其他外加载荷；不改写为距地4572 m",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": "高",
+          "original_statement": "4572 m density altitude",
+          "method": null,
+          "remarks": "密度高度；无其他外加载荷；AGL上限另配。",
+          "null_reason": null,
+          "evidence_role": "baseline_published",
+          "height_reference": "density_altitude",
+          "source_parameter_id": "QR01.kinematic_parameters.max_altitude",
+          "parameter_class": "A",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "height_reference_required",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 149
+        },
+        "fixed_min_turn_radius": {
+          "record_index": 154,
+          "parameter_id": "QUAV.kinematic_parameters.fixed_min_turn_radius",
+          "name": "固定最小转弯半径约束",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "not_applicable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "采用平移、悬停与偏航状态；平滑半径另列。",
+          "null_reason": "可悬停并原地偏航；二维平移不采用固定翼式常数半径约束",
+          "evidence_role": "not_applicable",
+          "source_parameter_id": "QR01.kinematic_parameters.fixed_min_turn_radius",
+          "parameter_class": "A",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "not_applicable",
+          "origin": "research_report",
+          "legacy_paths": [
+            "planning.min_turn_radius_ref_m"
+          ],
+          "record_no": 150
+        },
+        "trajectory_smoothing_radius": {
+          "record_index": 155,
+          "parameter_id": "QUAV.kinematic_parameters.trajectory_smoothing_radius",
+          "name": "可选轨迹平滑半径",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "作为规划器可配置量；需速度和加速度条件，未设固定硬约束",
+          "evidence_role": "missing",
+          "source_parameter_id": "QR01.kinematic_parameters.trajectory_smoothing_radius",
+          "parameter_class": "B",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "auxiliary",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 151
+        },
+        "takeoff_landing_area_length": {
+          "record_index": 152,
+          "parameter_id": "QUAV.kinematic_parameters.takeoff_landing_area_length",
+          "name": "起降区域长度",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "厂商技术表未列场地安全间隔；补充几何估算另列",
+          "evidence_role": "missing",
+          "source_parameter_id": "QR01.kinematic_parameters.launch_area_length",
+          "parameter_class": "A",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 152
+        },
+        "takeoff_landing_area_width": {
+          "record_index": 153,
+          "parameter_id": "QUAV.kinematic_parameters.takeoff_landing_area_width",
+          "name": "起降区域宽度",
+          "value": null,
+          "unit": "m",
+          "value_type": "null",
+          "comparison_operator": null,
+          "data_type": null,
+          "status": "unavailable",
+          "applicability": "对应基准构型；已核对资料未列此项",
+          "source_refs": [
+            {
+              "source_id": "S21",
+              "locator": "Aircraft；VT300-Z／VT300-L；Battery",
+              "reference_model": "Skydio X10D Connect MH／SL"
+            }
+          ],
+          "confidence": null,
+          "original_statement": null,
+          "method": null,
+          "remarks": "未公开；保留null。",
+          "null_reason": "厂商技术表未列场地安全间隔；补充几何估算另列",
+          "evidence_role": "missing",
+          "source_parameter_id": "QR01.kinematic_parameters.launch_area_width",
+          "parameter_class": "A",
+          "source_id": [
+            "S21"
+          ],
+          "constraint_eligibility": "pending_value",
+          "origin": "research_report",
+          "legacy_paths": [],
+          "record_no": 153
+        }
+      },
+      "gazebo_parsed": null,
+      "gazebo_parsed_scope": "保留的原始模型解析记录；当前基准参数由本条parameters给出。"
+    }
+  },
+  "numeric_precision": {
+    "display_decimal_places": 2,
+    "internal_values": {
+      "profiles/UGV/kinematic_parameters/max_forward_speed/value": "5.555555556",
+      "profiles/UGV/kinematic_parameters/max_grade_angle/value": "30.963756532",
+      "profiles/UGV/kinematic_parameters/max_side_slope/value": "16.699244234",
+      "profiles/UGV/gazebo_parsed/mass_kg/value": "6.14395",
+      "profiles/UGV/gazebo_parsed/chassis_box_m/value/0": "2.01142",
+      "profiles/UGV/gazebo_parsed/chassis_box_m/value/2": "0.568726",
+      "profiles/TANK/parameters/combat_mass/value": "66768.796864",
+      "profiles/TANK/parameters/engine_power/value": "1118.549807373",
+      "profiles/TANK/parameters/specific_power/value": "16.752582942",
+      "profiles/TANK/parameters/published_cross_country_speed/value": "13.4112",
+      "profiles/TANK/kinematic_parameters/max_forward_speed/value": "18.77568",
+      "profiles/TANK/kinematic_parameters/reference_grade_angle/value": "30.963756532",
+      "profiles/TANK/kinematic_parameters/max_obstacle_height/value": "1.0668",
+      "profiles/TANK/kinematic_parameters/max_trench_width/value": "2.7432",
+      "profiles/TANK/gazebo_parsed/chassis_box_m/value/0": "0.50017",
+      "profiles/TANK/gazebo_parsed/chassis_box_m/value/1": "0.24093",
+      "profiles/TANK/gazebo_parsed/chassis_box_m/value/2": "0.139",
+      "profiles/QUAV/parameters/height/value": "0.145",
+      "profiles/QUAV/parameters/battery_capacity/value": "8.419"
+    }
+  }
+}

@@ -1,0 +1,151 @@
+{
+  "models": {
+    "UGV": {
+      "path": "models/ugv.glb",
+      "label": "轮式无人车",
+      "shape": "wheeled",
+      "size_m": [
+        2.011,
+        1.85,
+        0.875
+      ],
+      "anchor": "ground_contact",
+      "body_color": "#386a94",
+      "accent_color": "#e8a23a",
+      "bytes": 11144,
+      "meshes": [
+        {
+          "name": "body",
+          "vertices": 16,
+          "triangles": 24
+        },
+        {
+          "name": "forward_mark",
+          "vertices": 8,
+          "triangles": 12
+        },
+        {
+          "name": "running_gear",
+          "vertices": 156,
+          "triangles": 288
+        }
+      ],
+      "gltf_bounds": [
+        -1.0054999589920044,
+        0.0,
+        -0.925000011920929,
+        1.0054999589920044,
+        0.875,
+        0.925000011920929
+      ]
+    },
+    "TANK": {
+      "path": "models/tank.glb",
+      "label": "履带无人车",
+      "shape": "tracked",
+      "size_m": [
+        2.011,
+        1.85,
+        0.875
+      ],
+      "anchor": "ground_contact",
+      "body_color": "#8a713f",
+      "accent_color": "#f3d793",
+      "bytes": 4612,
+      "meshes": [
+        {
+          "name": "body",
+          "vertices": 16,
+          "triangles": 24
+        },
+        {
+          "name": "forward_mark",
+          "vertices": 8,
+          "triangles": 12
+        },
+        {
+          "name": "running_gear",
+          "vertices": 16,
+          "triangles": 24
+        }
+      ],
+      "gltf_bounds": [
+        -1.0054999589920044,
+        0.0,
+        -0.925000011920929,
+        1.0054999589920044,
+        0.875,
+        0.925000011920929
+      ]
+    },
+    "PLANE": {
+      "path": "models/plane.glb",
+      "label": "固定翼无人机",
+      "shape": "fixed_wing",
+      "size_m": [
+        1.0,
+        2.0,
+        0.2
+      ],
+      "anchor": "body_center",
+      "body_color": "#249b9a",
+      "accent_color": "#f5f5ef",
+      "bytes": 3556,
+      "meshes": [
+        {
+          "name": "body",
+          "vertices": 20,
+          "triangles": 28
+        },
+        {
+          "name": "forward_mark",
+          "vertices": 16,
+          "triangles": 24
+        }
+      ],
+      "gltf_bounds": [
+        -0.5,
+        -0.10000000149011612,
+        -1.0,
+        0.5,
+        0.10000000149011612,
+        1.0
+      ]
+    },
+    "WING": {
+      "path": "models/wing.glb",
+      "label": "飞翼无人机",
+      "shape": "flying_wing",
+      "size_m": [
+        1.0,
+        2.0,
+        0.2
+      ],
+      "anchor": "body_center",
+      "body_color": "#8461bd",
+      "accent_color": "#f5f5ef",
+      "bytes": 3224,
+      "meshes": [
+        {
+          "name": "body",
+          "vertices": 20,
+          "triangles": 28
+        },
+        {
+          "name": "forward_mark",
+          "vertices": 8,
+          "triangles": 12
+        }
+      ],
+      "gltf_bounds": [
+        -0.5,
+        -0.10000000149011612,
+        -1.0,
+        0.5,
+        0.10000000149011612,
+        1.0
+      ]
+    }
+  },
+  "purpose": "Procedural demonstration silhouettes, not measured physical models; no collision or kinematics changes."
+}

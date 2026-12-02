@@ -1,0 +1,189 @@
+# -*- coding: utf-8 -*-
+"""Load the project's canonical platform planning profiles."""
+
+import json
+import math
+from copy import deepcopy
+from functools import lru_cache
+from pathlib import Path
+
+
+PROFILE_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "config"
+    / "platform_planning_profiles.json"
+)
+
+# The fixed-wing class maps to the document's FWUAV profile.
+# The retired flying-wing class has no mapping and is no longer accepted.
+CLASS_PROFILE_IDS = {
+    "UGV": "UGV",
+    "TANK": "MBT",
+    "PLANE": "FWUAV",
+    "QUAV": "QUAV",
+}
+
+
+def _restore_precision(payload):
+    for pointer, precise in payload.pop('numeric_precision', {}).get('internal_values', {}).items():
+        keys=pointer.split('/');node=payload
+        for key in keys[:-1]:node=node[int(key)] if isinstance(node,list) else node[key]
+        node[int(keys[-1]) if isinstance(node,list) else keys[-1]]=float(precise)
+    return payload
+
+
+@lru_cache(maxsize=1)
+def _references_by_id():
+    payload=_restore_precision(json.loads((PROFILE_PATH.parent/'platform_parameter_reference.json').read_text(encoding='utf8')))
+    return {p['platform_id']:p for p in payload['platforms']}
+
+
+@lru_cache(maxsize=1)
+def _profiles_by_id():
+    payload = _restore_precision(json.loads(PROFILE_PATH.read_text(encoding="utf-8")))
+    return {
+        item["platform_id"]: item
+        for item in payload["platforms"]
+    }
+
+
+def profile_for(platform_class):
+    """Return a copy of the canonical profile for a project platform class."""
+    class_name = str(platform_class or "").upper()
+    profile_id = CLASS_PROFILE_IDS.get(class_name, class_name)
+    try:
+        profile = _profiles_by_id()[profile_id]
+    except KeyError as error:
+        raise ValueError("未知平台类别或参数画像: %s" % platform_class) from error
+    result=deepcopy(profile)
+    reference=_references_by_id()[profile_id]
+    for key in ('basic_parameters','kinematic_parameters','supplementary_parameters'):
+        result[key]=deepcopy(reference[key])
+    # The completed planning table supplies previously empty motion fields.
+    mappings={
+        'max_reverse_speed':'planning.max_reverse_speed_mps','typical_speed':'planning.planning_speed_mps',
+        'cruise_speed':'planning.planning_speed_mps','min_turn_radius':'planning.min_turn_radius_ref_m',
+        'fixed_min_turn_radius':'turning_rule.radius_floor_m','trajectory_smoothing_radius':'planning.min_turn_radius_ref_m',
+        'pivot_turn':'planning.can_pivot','pivot_center_radius':None,
+        'max_grade_angle':'terrain.max_grade_deg','max_side_slope':'terrain.max_side_slope_deg',
+        'max_obstacle_height':'terrain.max_obstacle_height_m','max_trench_width':'terrain.max_trench_width_m',
+        'min_safe_speed':'turning_rule.min_continuous_speed_mps','min_flight_altitude':'planning.min_altitude_agl_m',
+        'max_climb_rate':'planning.max_climb_mps','max_descent_rate':'planning.max_descent_mps',
+        'max_climb_angle':'flight.max_climb_angle_deg','max_descent_angle':'flight.max_descent_angle_deg',
+        **{k:'launch_recovery.'+k+suffix for k,suffix in (
+            ('launch_speed','_mps'),('recovery_speed','_mps'),('takeoff_ground_roll','_m'),('landing_ground_roll','_m'),
+            ('launch_acceleration_distance','_m'),('recovery_approach_distance','_m'),('launch_site_length','_m'),
+            ('recovery_site_length','_m'),('takeoff_landing_area_length','_m'),('takeoff_landing_area_width','_m'))}}
+    for key,record in result['kinematic_parameters'].items():
+        if record['value'] is not None or record.get('status')=='not_applicable':continue
+        if key=='turn_diameter':value=result['planning']['min_turn_radius_ref_m']*2
+        elif key=='pivot_center_radius' and result['planning']['can_pivot']:value=0
+        elif key in mappings and mappings[key]:
+            section,name=mappings[key].split('.')
+            if name not in result.get(section,{}):continue
+            value=result[section][name]
+        else:continue
+        record.update(value=value,status='available')
+    e=result['envelope']
+    e['footprint_radius_m']=math.hypot(e['length_m'],e['width_m'])/2+e['horizontal_margin_m']
+    return result
+
+
+def physical_for(platform_class):
+    profile=profile_for(platform_class)
+    return dict(model=profile['model'],platform_id=profile['platform_id'],
+        **{section:{k:record['value'] for k,record in profile[section].items()}
+           for section in ('basic_parameters','kinematic_parameters','supplementary_parameters')})
+
+
+def editor_profiles():
+    """One server-owned four-class catalog, shared by new/live/replay editors."""
+    from .message import PHYSICAL_PROFILE_DEFAULTS, CLASS_BASE_PROFILE
+    result={}
+    for kind in CLASS_PROFILE_IDS:
+        profile=profile_for(kind);reference=_references_by_id()[CLASS_PROFILE_IDS[kind]]
+        result[kind]=dict(model=profile['model'],name=profile['platform_name'],
+            motion=motion_spec_for(kind),envelope=profile['envelope'],
+            speed_mps=profile['planning']['planning_speed_mps'],
+            endurance_s=profile['planning']['mission_time_budget_s'],
+            payload=CLASS_BASE_PROFILE[kind]['payload'],
+            sensor=deepcopy(PHYSICAL_PROFILE_DEFAULTS[kind]['sensor_spec']),
+            configuration_note=profile['model_configuration_note'],
+            parameters=[dict(key=section+'.'+key,name=r['name'],value=r['value'],unit=r.get('unit'),
+                             status=r['status'],value_type=r.get('value_type'))
+                        for section in ('basic_parameters','kinematic_parameters','supplementary_parameters')
+                        for key,r in profile[section].items()])
+    summary=_restore_precision(json.loads((PROFILE_PATH.parent/'platform_planning_summary.json').read_text(encoding='utf8')))
+    for kind,entry in result.items():
+        profile=profile_for(kind)
+        for field in summary['fields']:
+            section,key=field['key'].split('.')
+            if section in profile and key in profile[section]:
+                entry['parameters'].append(dict(key='planning_summary.'+field['key'],name=field['name'],unit=field['unit'],value=profile[section][key],status='available',value_type='boolean' if type(profile[section][key]) is bool else 'number'))
+    return result
+
+
+def planning_for(platform_class):
+    return dict(profile_for(platform_class)["planning"])
+
+
+def turning_rule_for(platform_class):
+    return dict(profile_for(platform_class)["turning_rule"])
+
+
+def envelope_for(platform_class):
+    return dict(profile_for(platform_class)["envelope"])
+
+
+def motion_spec_for(platform_class):
+    """Project the canonical document into the existing 4.2 motion fields."""
+    profile = profile_for(platform_class)
+    planning = profile["planning"]
+    turning = profile["turning_rule"]
+    planning_speed = float(planning["planning_speed_mps"])
+    reference_radius = float(planning["min_turn_radius_ref_m"])
+    radius_floor = float(turning["radius_floor_m"])
+    min_continuous = float(turning.get("min_continuous_speed_mps") or 0.0)
+    speed_exponent = float(turning["speed_exponent"])
+    planning_radius = max(radius_floor, reference_radius)
+    yaw_rates = [planning_speed / planning_radius]
+    if min_continuous > 0:
+        continuous_radius = max(
+            radius_floor,
+            reference_radius
+            * pow(min_continuous / planning_speed, speed_exponent),
+        )
+        yaw_rates.append(min_continuous / continuous_radius)
+    result = {
+        "max_speed_mps": float(planning.get('max_speed_mps', planning_speed)),
+        "min_speed_mps": min_continuous,
+        "max_accel_mps2": float(planning["max_acceleration_mps2"]),
+        "max_deceleration_mps2": float(planning["max_deceleration_mps2"]),
+        "max_yaw_rate_rad_s": min(max(yaw_rates), float(planning["max_yaw_rate_rad_s"])),
+        "min_turn_radius_m": reference_radius,
+        "radius_floor_m": radius_floor,
+        "speed_exponent": speed_exponent,
+        "max_climb_rate_mps": float(planning.get("max_climb_mps") or 0.0),
+        "max_descent_rate_mps": float(planning.get("max_descent_mps") or 0.0),
+        "min_altitude_agl_m": (
+            None
+            if planning.get("min_altitude_agl_m") is None
+            else float(planning["min_altitude_agl_m"])
+        ),
+        "max_altitude_m": (
+            0.0
+            if planning.get("max_altitude_agl_m") is None
+            else float(planning["max_altitude_agl_m"])
+        ),
+        "mission_time_budget_s": float(planning["mission_time_budget_s"]),
+        "mission_path_budget_m": float(planning["mission_path_budget_m"]),
+        "can_stop_on_route": bool(planning["can_stop_on_route"]),
+        "envelope": dict(profile["envelope"]),
+    }
+    result.update(max_reverse_speed_mps=planning['max_reverse_speed_mps'],
+                  max_yaw_acceleration_rad_s2=planning['max_yaw_acceleration_rad_s2'],
+                  max_lateral_acceleration_mps2=planning['max_lateral_acceleration_mps2'],
+                  pivot_yaw_rate_rad_s=planning['pivot_yaw_rate_rad_s'],can_pivot=planning['can_pivot'])
+    for section in ('terrain','flight','launch_recovery'):
+        if section in profile:result[section]=deepcopy(profile[section])
+    return result

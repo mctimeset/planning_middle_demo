@@ -1,0 +1,38 @@
+{
+  "protocol": "middle-demo/v2",
+  "objective": "makespan",
+  "H": 35,
+  "K": 8,
+  "max_attempts": 2,
+  "grace_s": 1,
+  "dev_threshold": 4.0,
+  "_meta": {
+    "source": "OSRF citysim simple_city.world（真实 Gazebo 场景）",
+    "source_url": "https://github.com/osrf/citysim/blob/3928b08e2598f5ead2e9b24640fe1bde262a136d/worlds/simple_city.world",
+    "coord_note": "坐标 = (真实米坐标 + offset) × scale，相对位置与道路拓扑为真实值；每个对象的原始米坐标见其 _src_xy_m 字段。_ 前缀字段仅为追溯，不参与规划决策。",
+    "scale": 0.35,
+    "offset_x": 110.0,
+    "offset_y": 137.0,
+    "unit": "场景单位（无量纲）；原始单位为米"
+  },
+  "platforms": [
+    {"robot_no": 1,  "pos": [43.99, 51.22], "_src_xy_m": [15.7, 9.356],     "_src": "salon 附近（市中心）"},
+    {"robot_no": 2,  "pos": [48.39, 43.07], "_src_xy_m": [28.25, -13.93],   "_src": "fast_food 附近"},
+    {"robot_no": 3,  "pos": [38.97, 51.22], "_src_xy_m": [1.35, 9.356],     "_src": "thrift_shop 附近（市中心）"},
+    {"robot_no": 4,  "pos": [29.16, 51.84], "_src_xy_m": [-26.686, 11.119], "_src": "post_office 附近"},
+    {"robot_no": 21, "pos": [27.36, 33.95], "_src_xy_m": [-31.838, -40.0],  "_src": "警察局前出阵地"},
+    {"robot_no": 22, "pos": [31.5, 32.2],   "_src_xy_m": [-20.0, -45.0],    "_src": "桥梁前出阵地"},
+    {"robot_no": 31, "pos": [47.95, 55.0],  "_src_xy_m": [27.003, 20.15],   "_src": "osrf_first_office 附近"},
+    {"robot_no": 32, "pos": [54.25, 47.95], "_src_xy_m": [45.0, 0.0],       "_src": "road_x_3 路口上空"},
+    {"robot_no": 51, "pos": [43.4, 40.07],  "_src_xy_m": [14.0, -22.5],     "_src": "radio_tower 附近"},
+    {"robot_no": 52, "pos": [47.95, 49.7],  "_src_xy_m": [27.003, 5.0],     "_src": "市中心上空"}
+  ],
+  "jobs": [
+    {"job_id": "J1", "type": "patrol",   "pos": [54.25, 47.95], "_src_xy_m": [45.0, 0.0],       "_src_landmark": "road_x_3 × road_y_3 路口（巡逻沿线）"},
+    {"job_id": "J2", "type": "blockade", "pos": [18.77, 32.2],  "_src_xy_m": [-56.37, -45.0],   "_src_landmark": "truss_bridge 桥梁（封控入口）"},
+    {"job_id": "J3", "type": "recon",    "pos": [43.4, 40.07],  "_src_xy_m": [14.0, -22.5],      "_src_landmark": "radio_tower 无线电塔（高空侦察）"},
+    {"job_id": "J4", "type": "assault",  "pos": [27.36, 27.06], "_src_xy_m": [-31.838, -59.696], "_src_landmark": "police_station 警察局（突击目标）"},
+    {"job_id": "J5", "type": "hold",     "pos": [47.95, 55.0],  "_src_xy_m": [27.003, 20.15],    "_src_landmark": "osrf_first_office 办公楼（要点坚守）"},
+    {"job_id": "J6", "type": "patrol",   "pos": [41.46, 51.22], "_src_xy_m": [8.47, 9.356],      "_src_landmark": "law_office 沿街（巡逻沿线）"}
+  ]
+}

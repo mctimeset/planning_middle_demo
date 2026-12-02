@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>运动回放 · __RUN_NAME__</title>
+<style>
+:root{color-scheme:light;--ink:#172b3f;--muted:#64748b;--line:#dce5ee;--blue:#2563eb}
+*{box-sizing:border-box}body{margin:0;background:#f0f4f8;color:var(--ink);font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1580px;margin:auto;padding:24px}header{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:18px}
+h1{font-size:25px;letter-spacing:-.5px;margin:0}h2{font-size:15px;margin:0}p{margin:5px 0}.muted,.note{color:var(--muted);font-size:12px}.run{font:12px Consolas,monospace;overflow-wrap:anywhere}
+a{color:var(--blue)}.badge{display:inline-block;background:#e5edff;color:#244eac;padding:5px 12px;border-radius:18px;font-size:12px}
+.panel{background:white;border:1px solid var(--line);border-radius:14px;box-shadow:0 4px 16px #233e5c04;overflow:hidden}
+.controls{padding:16px 20px;margin-bottom:16px}.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+button,select{font:inherit;border:1px solid #ced8e3;background:#fff;color:var(--ink);border-radius:7px;padding:7px 11px;cursor:pointer}
+button:hover{background:#edf3ff;border-color:#9ab5ee}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #93b4ff;outline-offset:2px}
+button.primary{background:var(--blue);color:white;border-color:var(--blue);min-width:95px}.time{font-size:23px;font-weight:700;font-variant-numeric:tabular-nums;margin-left:auto}.time small{font-size:12px;font-weight:400;color:var(--muted)}
+.scrub{display:flex;gap:12px;align-items:center;margin-top:10px}.scrub input{flex:1;min-width:50px;accent-color:var(--blue);cursor:pointer}.scrub span{font:12px Consolas,monospace;color:var(--muted)}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px}.panel-head{padding:15px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;justify-content:space-between}
+.options{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted)}.options label{cursor:pointer}.map-wrap{position:relative;background:#f9fbfd}svg{display:block;width:100%;height:auto;max-height:66vh;min-height:360px;font-family:inherit}
+svg text{paint-order:stroke;stroke:#f9fbfd;stroke-width:4px;stroke-linejoin:round}svg .worker{cursor:pointer}svg .worker:focus{outline:none}svg .worker:focus .halo{stroke:#172b3f;stroke-width:3}
+.map-foot{padding:10px 18px;border-top:1px solid var(--line);display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:12px}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-right:6px}
+.side{display:flex;flex-direction:column;gap:16px}.side-content{padding:14px 16px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}.stats strong{display:block;font-size:25px;color:var(--blue)}.stats small{font-size:11px;color:var(--muted)}
+.job{padding:9px 0;border-bottom:1px solid #edf1f6;display:flex;justify-content:space-between;gap:8px}.job:last-child{border:0}.job small{color:var(--muted)}.job-state{font-size:12px;white-space:nowrap;color:var(--muted)}.job-state.done{color:#15803d}.job-state.active{color:var(--blue)}
+#focus-title{font-size:17px;font-weight:700}.detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.detail-grid small{display:block;color:var(--muted);font-size:11px}.detail-grid strong{font-size:13px;font-weight:600}.empty{color:var(--muted);padding:6px 0}
+.table-panel{margin-top:16px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap}th{background:#f7f9fc;color:#607286;text-align:left;font-size:11px;font-weight:600}td,th{padding:10px 14px;border-bottom:1px solid #e9eff5}tbody tr{cursor:pointer}tbody tr:hover,tbody tr.selected{background:#edf3ff}.pid{font-weight:700}.mini{font-size:11px;color:var(--muted)}.pill{font-size:11px;padding:3px 7px;border-radius:5px;background:#f0f4f8}
+.events{margin-top:16px}.event-list{display:flex;gap:8px;overflow:auto;padding:14px 18px}.event{min-width:145px;text-align:left;padding:10px 12px;border-color:#e2e8f0;font-size:12px}.event span{display:block;color:var(--muted);font:11px Consolas,monospace;margin-bottom:3px}.event.future{opacity:.45}.event.current{border-color:var(--blue);background:#edf3ff}
+.note{line-height:1.8;margin:14px 2px 0}.model-note{background:#fff8e7;border:1px solid #eddfb5;border-radius:8px;padding:9px 14px;margin-bottom:14px;color:#725b2e;font-size:12px}.hint{color:#245ec0;font-size:12px}.kbd{font:11px Consolas,monospace;border:1px solid var(--line);padding:1px 5px;border-radius:4px;background:white}
+@media(max-width:1000px){.workspace{grid-template-columns:1fr}.side{display:grid;grid-template-columns:1fr 1fr}.side .summary{display:none}}
+@media(max-width:650px){main{padding:12px}header{align-items:flex-start;flex-direction:column}h1{font-size:21px}.side{grid-template-columns:1fr}.time{font-size:19px}.panel-head{flex-wrap:wrap}svg{min-height:280px}.controls{padding:12px}.toolbar{gap:6px}button,select{font-size:12px;padding:7px 9px}}
+</style>
+</head>
+<body><main>
+<header><div><h1>平台运动回放</h1><p class="muted">沿时间轴查看位置、行进方向与作业切换；点击平台可追踪单台。</p><div class="run">__RUN_NAME__</div></div><div><span class="badge" id="motion-label"></span> <a href="report.html">查看运行报告 ↗</a></div></header>
+<div class="model-note" id="model-note">记录范围：虚线结构为五类到位行为（巡逻环/封控岗/侦察区/突击点/坚守岗），由行为状态机驱动；本页按原日志回放。</div>
+<section class="panel controls" aria-label="播放控制">
+<div class="toolbar"><button id="play" class="primary">▶ 播放</button><button id="restart" title="回到起点并播放">↺ 重播</button><button id="prev" aria-label="上一步">−1 步</button><button id="next" aria-label="下一步">+1 步</button>
+<label class="muted">速度 <select id="speed" aria-label="播放速度"><option value="1">0.5×</option><option value="2" selected>1×</option><option value="4">2×</option><option value="8">4×</option></select></label>
+<label class="muted">平台 <select id="worker-select" aria-label="选择平台"><option value="">全部平台</option></select></label><div class="time">t = <span id="clock">0.0</span> <small>/ <span id="duration"></span> 步</small></div></div>
+<div class="scrub"><span>起点 0</span><input id="timeline" type="range" min="0" step="0.05" value="0" aria-label="回放时间"><span id="end-label"></span></div>
+<div class="muted">默认 1× 每秒播放 2 个仿真步。<span class="kbd">空格</span> 播放/暂停 · <span class="kbd">←</span> <span class="kbd">→</span> 逐步查看 · 点击下方事件可跳转</div>
+</section>
+<div class="workspace"><section class="panel"><div class="panel-head"><h2>位置与已行轨迹</h2><div class="options"><label><input id="show-background" type="checkbox" checked>场景底图</label><label><input id="show-landmarks" type="checkbox" checked>地标</label><label><input id="show-trails" type="checkbox" checked>已行轨迹</label><label><input id="show-labels" type="checkbox" checked>平台编号</label><label><input id="show-starts" type="checkbox">初始位置</label></div></div>
+<div class="map-wrap"><svg id="map" viewBox="0 0 1000 650" role="img" aria-label="按时间回放平台运动的二维坐标图"><title>平台运动回放</title><desc>圆环为作业点，带编号的形状为平台；播放后轨迹随时间增长。</desc><defs><clipPath id="scene-clip"><rect x="50" y="48" width="900" height="552"/></clipPath><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#8fa3bc"/></marker></defs><g id="grid"></g><g id="scene-background" clip-path="url(#scene-clip)"></g><g id="jobs-map"></g><g id="behaviors-map"></g><g id="trails-map"></g><g id="targets-map"></g><g id="starts-map"></g><g id="workers-map"></g><g id="effects-map"></g></svg></div>
+<div class="map-foot"><span id="scene-label"></span><span>颜色区分单台平台，编号与下表对应</span><span>■ 轮式车　◆ 履带车　● 四旋翼</span><span>箭头为反馈航向；空心环为作业点</span><span class="hint" style="cursor:pointer" id="behaviors-toggle">行为结构：开</span><span class="hint" id="assault-hud"></span></div></section>
+<aside class="side"><section class="panel summary"><div class="side-content stats"><div><strong id="count-moving">0</strong><small>在途平台</small></div><div><strong id="count-working">0</strong><small>作业中</small></div><div><strong id="count-done">0</strong><small>作业完成</small></div></div></section>
+<section class="panel"><div class="panel-head"><h2>平台追踪</h2><button id="clear-focus" class="mini">显示全部</button></div><div class="side-content" id="focus-content"><div class="empty">点击图上平台或表格行，查看它正在做什么。</div></div></section>
+<section class="panel"><div class="panel-head"><h2>作业状态</h2><span class="mini">随当前时间更新</span></div><div class="side-content" id="jobs-list"></div></section></aside></div>
+<section class="panel table-panel"><div class="panel-head"><h2>平台明细 <span class="mini" id="worker-count"></span></h2><span class="hint">点击一行，突出对应平台与轨迹</span></div><div class="table-wrap"><table><thead><tr><th>平台 / 编号</th><th>类别</th><th>当前状态</th><th>当前 / 最近作业</th><th>当前坐标 (x, y) / 高度 z</th><th>累计路程 ↗</th><th>起终点位移</th><th>电量单位</th><th>位置采样 / 最近 t</th></tr></thead><tbody id="workers-table"></tbody></table></div></section>
+<section class="panel events"><div class="panel-head"><h2>关键事件</h2><span class="mini">下发 → 完成 / 重试 · 点击跳转到该时刻</span></div><div class="event-list" id="event-list"></div></section>
+<p class="note" id="data-note"></p>
+<noscript><p>请启用浏览器 JavaScript 以播放本地回放。本页全部资源均已内嵌。</p></noscript>
+</main>
+<script id="replay-data" type="application/json">__REPLAY_DATA__</script>
+<script>
+'use strict';
+const D=JSON.parse(document.getElementById('replay-data').textContent);
+const $=id=>document.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=v=>v==null?'—':Number(v).toFixed(2), short=w=>w.no==null?w.pid:'#'+String(w.no).padStart(2,'0');
+let time=0,playing=false,selected='',lastFrame=null;
+const terminal=new Set(['succeeded','failed','cancelled']);
+const statusNames={succeeded:'本次指令完成',failed:'本次指令失败',cancelled:'本次指令取消'};
+const allPositions=[...D.workers.flatMap(w=>[w.start,...w.samples.map(s=>[s.x,s.y])]),
+  ...D.jobs.flatMap(j=>[j.pos,...(['patrol','recon'].includes(j.type)?j._behavior?.area||[]:[])])];
+for(const b of D.behaviors||[])if(b.tracking_target)allPositions.push(b.tracking_target.goal);
+// 场景底图的静态占地参与取景，避免建筑被裁到画面外
+for(const o of (D.background?.obstacles||[])) for(const p of o.polygon) allPositions.push(p);
+if(!allPositions.length) allPositions.push([0,0],[1,1]);
+const xs=allPositions.map(p=>p[0]),ys=allPositions.map(p=>p[1]);
+const bounds={x0:Math.min(...xs),x1:Math.max(...xs),y0:Math.min(...ys),y1:Math.max(...ys)};
+const scale=Math.min(840/Math.max(bounds.x1-bounds.x0,10),490/Math.max(bounds.y1-bounds.y0,10));
+const cx=(bounds.x0+bounds.x1)/2,cy=(bounds.y0+bounds.y1)/2;
+const px=x=>500+(x-cx)*scale, py=y=>325-(y-cy)*scale;
+const points=arr=>arr.map(p=>`${px(p[0]).toFixed(2)},${py(p[1]).toFixed(2)}`).join(' ');
+function drawGrid(){
+  const step=Math.pow(10,Math.floor(Math.log10(100/scale)));
+  const spacing=step*(100/scale/step>=5?5:100/scale/step>=2?2:1);
+  let out='';
+  for(let x=Math.ceil((cx-450/scale)/spacing)*spacing;x<=cx+450/scale;x+=spacing){out+=`<line x1="${px(x)}" y1="48" x2="${px(x)}" y2="600" stroke="#e5edf4"/><text x="${px(x)}" y="624" font-size="11" fill="#8293a8" text-anchor="middle">${+x.toFixed(2)}</text>`;}
+  for(let y=Math.ceil((cy-275/scale)/spacing)*spacing;y<=cy+275/scale;y+=spacing){out+=`<line x1="50" y1="${py(y)}" x2="950" y2="${py(y)}" stroke="#e5edf4"/><text x="38" y="${py(y)+4}" font-size="11" fill="#8293a8" text-anchor="end">${+y.toFixed(2)}</text>`;}
+  out+='<text x="975" y="624" font-size="12" fill="#8293a8">x</text><text x="28" y="32" font-size="12" fill="#8293a8">y ↑</text><text x="945" y="30" text-anchor="end" font-size="12" fill="#64748b">平面坐标 · 场景单位</text>';
+  $('grid').innerHTML=out;
+}
+function drawBackground(){
+  const bg=D.background||{roads:[],label:'未提供场景底图'};
+  $('scene-label').textContent=bg.label+' · 底图不参与寻路';
+  if(!$('show-background').checked){$('scene-background').innerHTML='';return;}
+  const paths=[],names=[],blocks=[];
+  // SDF 静态占地：与寻路解析同源，图上所见即规划避开的那几块
+  for(const o of (bg.obstacles||[])){
+    const cx=o.polygon.reduce((s,p)=>s+p[0],0)/o.polygon.length;
+    const cy=o.polygon.reduce((s,p)=>s+p[1],0)/o.polygon.length;
+    blocks.push(`<polygon points="${points(o.polygon)}" fill="#c9d3df" fill-opacity=".75" stroke="#8d9bad" stroke-width="1"><title>${esc(o.label)}（${fmt(o.height_m)} m 高）</title></polygon>`);
+    if(px(cx)>65&&px(cx)<935&&py(cy)>60&&py(cy)<590)
+      names.push(`<text x="${px(cx)}" y="${py(cy)}" text-anchor="middle" fill="#5b6b7d" font-size="10">${esc(o.label)}</text>`);
+  }
+  for(const r of bg.roads){
+    paths.push(`<polyline data-road="${esc(r.name)}" points="${points(r.points)}" fill="none" stroke="#ddd8c9" stroke-opacity=".85" stroke-width="${r.width*scale}" stroke-linecap="round"><title>${esc(r.name)}</title></polyline>`);
+    const a=r.points[0],b=r.points[r.points.length-1],horizontal=Math.abs(b[0]-a[0])>Math.abs(b[1]-a[1]);
+    const x=px((a[0]+b[0])/2),y=py((a[1]+b[1])/2);
+    if(horizontal&&y>60&&y<590)names.push(`<text x="930" y="${y-8}" text-anchor="end" fill="#95886c" font-size="11">${esc(r.name)}</text>`);
+    if(!horizontal&&x>65&&x<935)names.push(`<text x="${x}" y="70" text-anchor="middle" fill="#95886c" font-size="11">${esc(r.name)}</text>`);
+  }
+  $('scene-background').innerHTML=paths.join('')+blocks.join('')+names.join('');
+}
+const BCOLORS={patrol:'#2563eb',blockade:'#dc2626',recon:'#7c3aed',assault:'#ea580c',hold:'#15803d'};
+const BNAMES={patrol:'巡逻环',blockade:'封控圈',recon:'侦察区',assault:'突击阶段',hold:'坚守岗位'};
+let showBehaviors=true;
+function drawBehaviors(){
+  if(!showBehaviors){$('behaviors-map').innerHTML='';return;}
+  let out='';
+  for(const job of D.jobs){
+    const area=['patrol','recon'].includes(job.type)?job._behavior?.area:null;
+    if(!area?.length)continue;
+    const pts=area.map(p=>`${px(p[0])},${py(p[1])}`).join(' ');
+    const isRecon=job.type==='recon', color=isRecon?'#583c91':BCOLORS.patrol;
+    if(isRecon)out+=`<polygon points="${pts}" fill="none" stroke="white" stroke-width="7"/>`;
+    out+=`<polygon points="${pts}" fill="${color}" fill-opacity=".12" stroke="${color}" stroke-width="4"><title>${esc(job.job_id)} · ${isRecon?'侦察区域':'巡逻区域'}</title></polygon>`;
+    if(isRecon)out+=`<text x="${px(area[3][0])}" y="${py(area[3][1])-10}" fill="${color}" font-size="14" font-weight="700">侦察区</text>`;
+  }
+  for(const b of (D.behaviors||[])){
+    const c=BCOLORS[b.type]||'#64748b',name=BNAMES[b.type]||b.type;
+    const title=`<title>${esc(b.job_id+' · '+name)}</title>`;
+    if(b.type==='patrol'&&b.loop){
+      const pts=b.loop.map(p=>`${px(p[0]).toFixed(1)},${py(p[1]).toFixed(1)}`).join(' ');
+      out+=`<g>${title}<polygon points="${pts}" fill="${c}" fill-opacity=".06" stroke="${c}" stroke-width="1.6" stroke-dasharray="5 4" opacity=".7"/></g>`;
+      for(const p of b.loop)out+=`<circle cx="${px(p[0])}" cy="${py(p[1])}" r="3.5" fill="${c}" opacity=".45"><title>${esc(b.job_id)} 检查点</title></circle>`;
+    }else if(b.type==='blockade'){
+      if(b.ring_radius)out+=`<g>${title}<circle cx="${px(b.site[0])}" cy="${py(b.site[1])}" r="${b.ring_radius*scale}" fill="${c}" fill-opacity=".04" stroke="${c}" stroke-width="1.4" stroke-dasharray="3 3" opacity=".6"/></g>`;
+      for(const p of (b.posts||[]))out+=`<circle cx="${px(p[0])}" cy="${py(p[1])}" r="5" fill="none" stroke="${c}" stroke-width="2"><title>${esc(b.job_id)} 封控岗</title></circle>`;
+      if(b.intruder_start)out+=`<circle cx="${px(b.intruder_start[0])}" cy="${py(b.intruder_start[1])}" r="4" fill="${c}" opacity=".5"><title>${esc(b.job_id)} 入侵起点</title></circle>`;
+    }else if(b.type==='recon'){
+      if(b.area_radius)out+=`<g>${title}<circle cx="${px(b.site[0])}" cy="${py(b.site[1])}" r="${b.area_radius*scale}" fill="${c}" fill-opacity=".05" stroke="${c}" stroke-width="1.4" stroke-dasharray="6 4" opacity=".6"/></g>`;
+    }else if(b.type==='assault'){
+      for(const p of (b.staging||[]))out+=`<circle cx="${px(p[0])}" cy="${py(p[1])}" r="5" fill="none" stroke="${c}" stroke-width="1.8" stroke-dasharray="2 2"><title>${esc(b.job_id)} 集结位</title></circle>`;
+      for(const p of (b.objective||[]))out+=`<circle cx="${px(p[0])}" cy="${py(p[1])}" r="4" fill="${c}" opacity=".6"><title>${esc(b.job_id)} 目标位</title></circle>`;
+    }else if(b.type==='hold'){
+      for(const p of (b.posts||[]))out+=`<circle cx="${px(p[0])}" cy="${py(p[1])}" r="5" fill="${c}" fill-opacity=".5" stroke="${c}" stroke-width="1.5"><title>${esc(b.job_id)} 在岗位</title></circle>`;
+      for(const p of (b.standbys||[]))out+=`<circle cx="${px(p[0])}" cy="${py(p[1])}" r="5" fill="none" stroke="${c}" stroke-width="1.5" stroke-dasharray="2 2"><title>${esc(b.job_id)} 待命位</title></circle>`;
+    }
+  }
+  $('behaviors-map').innerHTML=out;
+}
+function stateAt(w,t){
+  let index=-1;
+  for(let i=0;i<w.samples.length&&w.samples[i].t<=t;i++)index=i;
+  const a=index>=0?w.samples[index]:null,b=w.samples[index+1];
+  const state=a?{...a}:{x:w.start[0],y:w.start[1],z:w.start_z||0,yaw:0,battery:w.initial_battery,distance:0,job:null,status:'idle',phase:null};
+  // 只在相邻逐步反馈间做显示插值；瞬移与稀疏反馈保持上一条位置。
+  if(D.motion==='real'&&a&&b&&b.t-a.t<=1&&b.command===a.command&&t>a.t){
+    const f=(t-a.t)/(b.t-a.t);
+    for(const k of ['x','y','z','distance'])state[k]=a[k]+(b[k]-a[k])*f;
+    const delta=Math.atan2(Math.sin(b.yaw-a.yaw),Math.cos(b.yaw-a.yaw));state.yaw=a.yaw+delta*f;
+  }
+  state.index=index;state.sampleTime=a?.t;state.displacement=Math.hypot(state.x-w.start[0],state.y-w.start[1]);
+  const lost=D.events.some(e=>e.kind==='member_lost'&&e.pid===w.pid&&e.sim_s<=t);
+  const returnPhase={return:'返航中',landing:'降落中',returned:'已返回出发点'};
+  state.label=lost?'失联':!a?(w.initial_unknown?'尚无位置记录':'待命 / 无位置反馈'):returnPhase[a.phase]||(terminal.has(a.status)?statusNames[a.status]:a.phase==='work'?'作业中':a.phase==='travel'?'在途':'已接收反馈');
+  state.lost=lost;return state;
+}
+function jobState(j,t){
+  let state='待下发',cls='',crew=[];
+  for(const e of D.events){if(e.sim_s>t)break;if(e.job_id!==j.job_id)continue;
+    if(e.kind==='job_dispatched'){state='执行中';cls='active';crew=e.pids||[];}
+    if(e.kind==='job_succeeded'){state='已完成';cls='done';}
+    if(e.kind==='job_failed'){state='失败';cls='';}
+    if(e.kind==='job_requeued'){state='等待重试';cls='';crew=[];}
+    if(e.kind==='timeout'){state='超时';cls='';}
+  }return {state,cls,crew};
+}
+function shape(w){
+  if(w.shape==='diamond')return '<path d="M0,-9 9,0 0,9 -9,0Z"/>';
+  if(w.shape==='triangle')return '<path d="M10,0 -7,-7 -7,7Z"/>';
+  if(w.shape==='cross')return '<path d="M-6,-6 6,6 M-6,6 6,-6" fill="none" stroke="currentColor" stroke-width="4"/>';
+  return '<rect x="-7" y="-7" width="14" height="14" rx="2"/>';
+}
+// ---- 机动突击齐射：发射效果（演示口径，不是弹道/命中模型）---------------
+// 只读已记录事实：salvo_fired 事件（pids/rounds/hits/damage_level）+ 该时刻
+// 平台位置（stateAt 按 t 取样）+ 行为结构里的目标点 site 与 objective 环。
+// 命中仍按行为层桩判定（占位在环内且有弹），这里只把"谁在何时开火"画出来。
+const ASSAULT_EFFECT={damage:'#ea580c',suppress:'#b45309',seize:'#7c3aed'};
+function assaultStructure(){return (D.behaviors||[]).find(b=>b.type==='assault')||null;}
+function drawEffects(){
+  const g=$('effects-map'),hud=$('assault-hud');if(!g)return;
+  const b=assaultStructure(),site=b&&(b.site||((b.objective||[])[0]));
+  if(!site){g.innerHTML='';if(hud)hud.textContent='';return;}
+  if(!showBehaviors){g.innerHTML='';if(hud)hud.textContent='';return;}
+  const color=ASSAULT_EFFECT[b.effect_kind]||'#ea580c';
+  const tw=Math.max(6,(b.objective&&b.objective.length?Math.hypot(b.objective[0][0]-site[0],b.objective[0][1]-site[1]):8)*scale);
+  const tx=px(site[0]),ty=py(site[1]),out=[];
+  out.push(`<circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="${tw.toFixed(1)}" fill="${color}" fill-opacity=".05" stroke="${color}" stroke-opacity=".5" stroke-dasharray="4 3"><title>突击目标环（objective_radius，桩判定范围）</title></circle>`);
+  // 观察环：侦察指示组的观察位落在这个半径上（params.observe_radius），
+  // 与目标环是两个参数；半径只取记录值，不在前端推算。
+  const obsR=Number(b.observe_radius)||0;
+  if(obsR>0&&b.observation){
+    out.push(`<circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="${(obsR*scale).toFixed(1)}" fill="none" stroke="#4f7f8f" stroke-opacity=".38" stroke-width="1.2" stroke-dasharray="2 6"><title>观察环：params.observe_radius = ${obsR}</title></circle>`);
+    out.push(`<circle cx="${px(b.observation[0]).toFixed(1)}" cy="${py(b.observation[1]).toFixed(1)}" r="3.2" fill="#4f7f8f"><title>侦察指示组观察位</title></circle>`);
+    out.push(`<text x="${tx.toFixed(1)}" y="${(ty+tw+16).toFixed(1)}" text-anchor="middle" font-size="11" fill="#7c6a55">目标环 R=${fmt(tw/scale)} · 观察环 R=${fmt(obsR)}（任务参数）</text>`);
+  }
+  const salvos=D.events.filter(e=>e.kind==='behavior_event'&&e.event&&e.event.kind==='salvo_fired');
+  let count=0,shots=0,level=null;
+  for(const e of salvos){
+    if(e.sim_s>time)continue;
+    count++;
+    const ev=e.event,pids=ev.pids||[],rounds=ev.rounds||1;
+    shots+=pids.length*rounds;
+    if(ev.damage_level!=null)level=ev.damage_level;
+    const age=time-e.sim_s;if(age<0||age>1.6)continue;
+    const fade=Math.max(0,1-age/1.6);
+    for(const pid of pids){
+      const w=D.workers.find(x=>x.pid===pid);if(!w)continue;
+      const s=stateAt(w,e.sim_s),x0=px(s.x),y0=py(s.y);
+      if(age<=.35){
+        const f=Math.max(.12,Math.min(1,age/.35)),xm=x0+(tx-x0)*f,ym=y0+(ty-y0)*f;
+        out.push(`<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${xm.toFixed(1)}" y2="${ym.toFixed(1)}" stroke="${color}" stroke-width="2.6" stroke-opacity="${(.9*fade).toFixed(2)}" stroke-linecap="round"><title>${esc(pid+' 齐射 '+rounds+' 发（示意，非弹道）')}</title></line>`);
+        out.push(`<circle cx="${x0.toFixed(1)}" cy="${y0.toFixed(1)}" r="${(3+6*(1-age/.35)).toFixed(1)}" fill="#fff7ed" fill-opacity="${fade.toFixed(2)}" stroke="${color}" stroke-width="1.5"/>`);
+      }
+      if(age>=.28){
+        const k=Math.min(1,(age-.28)/.9);
+        out.push(`<circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="${(4+14*k).toFixed(1)}" fill="none" stroke="${color}" stroke-width="${(2*(1-k*.6)).toFixed(1)}" stroke-opacity="${(.85*(1-k)).toFixed(2)}"/>`);
+      }
+    }
+    if(age<.9)out.push(`<text x="${(tx+16).toFixed(1)}" y="${(ty-18).toFixed(1)}" font-size="12" font-weight="700" fill="${color}" opacity="${fade.toFixed(2)}">齐射 ${pids.length} 台 · ${rounds} 发/台${ev.damage_level!=null?' · 等级 '+fmt(ev.damage_level):''}</text>`);
+  }
+  g.innerHTML=out.join('');
+  if(hud){
+    const kind=b.effect_kind==='suppress'?'压制':b.effect_kind==='seize'?'夺占':'毁伤';
+    hud.textContent=count
+      ? `突击 · 齐射 ${count} 次 · ${shots} 发${level!=null?' · 累计毁伤 '+fmt(level):''} · ${kind}（桩判定，非弹道）`
+      : `突击 · 等待齐射 · ${kind}（桩判定：占位在环内且有弹即命中，非弹道）`;
+  }
+}
+function draw(){
+  $('clock').textContent=time.toFixed(1);$('timeline').value=time;$('timeline').setAttribute('aria-valuetext',`第 ${time.toFixed(1)} 步`);
+  const states=D.workers.map(w=>stateAt(w,time)),jobStates=D.jobs.map(j=>jobState(j,time));
+  $('count-moving').textContent=states.filter(s=>s.phase==='travel'&&!terminal.has(s.status)&&!s.lost).length;
+  $('count-working').textContent=states.filter(s=>s.phase==='work'&&!terminal.has(s.status)&&!s.lost).length;
+  $('count-done').textContent=jobStates.filter(s=>s.state==='已完成').length;
+  $('jobs-map').innerHTML=D.jobs.map((j,i)=>{const x=px(j.pos[0]),y=py(j.pos[1]),s=jobStates[i];return `<g><title>${esc(j.job_id+' · '+j.label+' · '+s.state+' · '+(j._src_landmark||''))}</title><circle cx="${x}" cy="${y}" r="18" fill="${j.color}" fill-opacity=".08" stroke="${j.color}" stroke-width="2" stroke-dasharray="${s.cls==='done'?'':'4 3'}"/><text x="${x}" y="${y-26}" text-anchor="middle" fill="${j.color}" font-size="13" font-weight="700">${esc(j.job_id)}${s.cls==='done'?' ✓':''}</text>${$('show-landmarks').checked&&j.landmark?`<text x="${x}" y="${y+34}" text-anchor="middle" fill="#736750" font-size="11">${esc(j.landmark)}</text>`:''}</g>`;}).join('');
+  $('jobs-list').innerHTML=D.jobs.map((j,i)=>`<div class="job"><div><span class="dot" style="--c:${j.color}"></span><b>${esc(j.job_id)}</b> <small>${esc(j.label)}</small></div><span class="job-state ${jobStates[i].cls}">${jobStates[i].state}</span></div>`).join('');
+  const trails=[],markers=[],starts=[],targets=[],labels=[];
+  if(D.relay_track){
+    const samples=D.relay_track.samples;
+    const next=samples.findIndex(s=>s[0]>time);
+    const path=samples.slice(0,next<0?samples.length:Math.max(1,next)).map(([,x,y])=>[x,y]);
+    const pos=path.at(-1);
+    if(next>0){
+      const a=samples[next-1],b=samples[next],f=(time-a[0])/(b[0]-a[0]);
+      pos[0]=a[1]+(b[1]-a[1])*f;pos[1]=a[2]+(b[2]-a[2])*f;
+    }
+    const [x,y]=[px(pos[0]),py(pos[1])];
+    targets.push(`<polyline points="${points(path)}" fill="none" stroke="#b45309" stroke-width="2" stroke-dasharray="5 4"/><circle cx="${x}" cy="${y}" r="6" fill="#fbbf24" stroke="#b45309"/><text x="${x+9}" y="${y-9}" fill="#92400e" font-size="12">${esc(D.relay_track.target_id)}</text>`);
+  }
+  for(const b of D.behaviors||[]){
+    const target=b.tracking_target;
+    if(!target||target.target_id===D.relay_track?.target_id)continue;
+    const track=D.events.findLast(e=>e.job_id===b.job_id&&e.sim_s<=time&&e.event?.kind==='recon_track_started');
+    const completed=D.events.some(e=>e.job_id===b.job_id&&e.sim_s<=time&&e.event?.kind==='recon_track_completed');
+    const d=Math.hypot(target.goal[0]-target.start[0],target.goal[1]-target.start[1]);
+    const elapsed=track?Math.max(0,time-track.sim_s+1-(track.event.t%1)):0;
+    const fraction=Math.min(1,elapsed*target.speed_mps/d);
+    const pos=target.start.map((v,i)=>v+(target.goal[i]-v)*fraction);
+    const [x,y]=[px(pos[0]),py(pos[1])],status=completed?'跟踪完成':track?'跟踪中':'侦察目标';
+    targets.push(`<polyline points="${points([target.start,pos])}" fill="none" stroke="#b45309" stroke-width="2" stroke-dasharray="5 4"/><circle cx="${x}" cy="${y}" r="6" fill="#fbbf24" stroke="#b45309"/><text x="${x+9}" y="${y-9}" fill="#92400e" font-size="12">${esc(target.target_id+' · '+status)}</text>`);
+  }
+  // 标签避让仅移动文字和引线，平台中心始终保留真实坐标。
+  const occupied=[];
+  D.workers.forEach((w,i)=>{
+    const s=states[i],opacity=(selected&&selected!==w.pid)?0.18:1,x=px(s.x),y=py(s.y);
+    const history=[w.start,...w.samples.slice(0,s.index+1).map(p=>[p.x,p.y]),[s.x,s.y]];
+    if($('show-trails').checked)trails.push(`<polyline data-pid="${esc(w.pid)}" points="${points(history)}" fill="none" stroke="${w.color}" stroke-width="${selected===w.pid?3.5:2.3}" stroke-opacity="${opacity*.8}" stroke-linejoin="round" stroke-linecap="round"/>`);
+    if($('show-starts').checked)starts.push(`<circle cx="${px(w.start[0])}" cy="${py(w.start[1])}" r="5" fill="white" stroke="${w.color}" opacity="${opacity}"><title>${esc(w.pid)} 初始位置</title></circle>`);
+    if(selected===w.pid&&s.job&&!terminal.has(s.status)&&!s.lost){const j=D.jobs.find(j=>j.job_id===s.job);if(j)targets.push(`<line x1="${x}" y1="${y}" x2="${px(j.pos[0])}" y2="${py(j.pos[1])}" stroke="#8fa3bc" stroke-dasharray="5 5" marker-end="url(#arrow)" opacity=".7"><title>当前目标方向（非实际路径）</title></line>`);}
+    const heading=s.index<0?'':`<path d="M9,0H21M17,-4L21,0 17,4" fill="none" stroke="${w.color}" stroke-width="2"/>`;
+    markers.push(`<g class="worker" data-pid="${esc(w.pid)}" role="button" tabindex="0" aria-label="${esc(w.pid+' '+s.label)}" transform="translate(${x},${y})" opacity="${opacity}"><title>${esc(w.pid+' · '+w.kind_name+' · '+s.label)} · z=${fmt(s.z)}</title><circle class="halo" r="${selected===w.pid?16:12}" fill="white" fill-opacity=".85" stroke="${w.color}" stroke-width="${selected===w.pid?2:1}"/><g transform="rotate(${-s.yaw*180/Math.PI})" fill="${w.color}" color="${w.color}" stroke="white" stroke-width="1.5">${shape(w)}${heading}</g><circle r="2" fill="${w.color}"/></g>`);
+    if($('show-labels').checked){
+      let lx=x+22,ly=y-18;const width=Math.max(35,short(w).length*8+10);
+      for(let attempt=0;attempt<30;attempt++){
+        if(lx+width>985)lx=x-width-22;if(ly<30)ly=y+25;
+        if(!occupied.some(r=>lx<r.x+r.w&&lx+width>r.x&&ly<r.y+20&&ly+20>r.y))break;
+        ly+=24;if(ly>610){ly=y-45;lx-=60;}
+      }
+      occupied.push({x:lx,y:ly,w:width});
+      labels.push(`<g opacity="${opacity}" class="worker" data-pid="${esc(w.pid)}"><line x1="${x}" y1="${y}" x2="${lx+width/2}" y2="${ly}" stroke="${w.color}" stroke-opacity=".55"/><rect x="${lx-3}" y="${ly-13}" width="${width}" height="20" rx="5" fill="white" stroke="${w.color}" stroke-opacity=".3"/><text x="${lx+width/2-3}" y="${ly+1}" text-anchor="middle" fill="${w.color}" font-size="12" font-weight="700" style="stroke-width:0">${esc(short(w))}</text></g>`);
+    }
+  });
+  $('trails-map').innerHTML=trails.join('');$('workers-map').innerHTML=markers.join('')+labels.join('');$('starts-map').innerHTML=starts.join('');$('targets-map').innerHTML=targets.join('');
+  drawEffects();
+  D.workers.forEach((w,i)=>{
+    const s=states[i],row=$('row-'+i);row.classList.toggle('selected',selected===w.pid);
+    row.cells[2].textContent=s.label;row.cells[3].textContent=s.job||'—';
+    row.cells[4].textContent=`(${fmt(s.x)}, ${fmt(s.y)}) / ${fmt(s.z)}`;
+    row.cells[5].textContent=fmt(s.distance);row.cells[6].textContent=fmt(s.displacement);row.cells[7].textContent=fmt(s.battery);
+    row.cells[8].textContent=`${s.index+1} / ${w.samples.length} · ${s.sampleTime==null?'无反馈':'t='+s.sampleTime}`;
+  });
+  if(selected){const i=D.workers.findIndex(w=>w.pid===selected),w=D.workers[i],s=states[i];
+    const order=[...new Set(w.samples.filter(p=>p.t<=time).map(p=>p.job).filter(Boolean))];
+    const target=D.jobs.find(j=>j.job_id===s.job),remaining=target?Math.hypot(s.x-target.pos[0],s.y-target.pos[1]):null;
+    $('focus-content').innerHTML=`<div id="focus-title" style="color:${w.color}">${esc(w.pid)} <span class="mini">${esc(w.kind_name)}</span></div><p>${esc(s.label)}${s.job?' · '+esc(s.job):''}</p><div class="detail-grid"><div><small>距当前 / 最近目标（平面）</small><strong>${fmt(remaining)} 场景单位</strong></div><div><small>平面累计路程</small><strong>${fmt(s.distance)} 场景单位</strong></div><div><small>当前高度 z</small><strong>${fmt(s.z)}</strong></div><div><small>电量（单位，非百分比）</small><strong>${fmt(s.battery)}</strong></div><div><small>最近位置反馈</small><strong>${s.sampleTime==null?'无':'t = '+s.sampleTime}</strong></div></div><p class="muted" style="margin-top:12px">已接作业：${esc(order.join(' → ')||'无')}<br>虚线为当前目标方向。</p>`;
+  }else $('focus-content').innerHTML='<div class="empty">点击图上平台或表格行，查看它正在做什么。</div>';
+  let latest=-1;D.events.forEach((e,i)=>{if(e.sim_s<=time)latest=i;const el=$('event-'+i);el.classList.toggle('future',e.sim_s>time);el.classList.remove('current');});
+  if(latest>=0)$('event-'+latest).classList.add('current');
+}
+function focusWorker(pid){selected=pid;$('worker-select').value=pid;draw();}
+function setPlaying(on){playing=on;lastFrame=null;$('play').textContent=on?'Ⅱ 暂停':'▶ 播放';}
+function seek(t){time=Math.max(0,Math.min(D.end,t));draw();}
+$('duration').textContent=D.end;$('end-label').textContent='终点 '+D.end;$('timeline').max=D.end;
+$('motion-label').textContent=D.motion==='real'?'本地逐步运动模拟 · 离线回放':'瞬移模式 · 离线回放';
+$('worker-count').textContent=`${D.workers.length} 台，含未分配平台`;
+D.workers.forEach((w,i)=>{
+  const op=document.createElement('option');op.value=w.pid;op.textContent=w.pid+' · '+w.kind_name;$('worker-select').appendChild(op);
+  const tr=document.createElement('tr');tr.id='row-'+i;tr.tabIndex=0;tr.setAttribute('aria-label','追踪 '+w.pid);
+  tr.innerHTML=`<td class="pid"><span class="dot" style="--c:${w.color}"></span>${esc(w.pid)}</td><td>${esc(w.kind_name)} <span class="mini">${esc(w.kind)}</span></td>`+'<td></td>'.repeat(7);
+  tr.onclick=()=>focusWorker(w.pid);tr.onkeydown=e=>{if(e.key==='Enter')focusWorker(w.pid);};$('workers-table').appendChild(tr);
+});
+D.events.forEach((e,i)=>{const b=document.createElement('button');b.className='event';b.id='event-'+i;
+  b.innerHTML=`<span>t = ${e.sim_s}</span>${esc(e.job_id||e.pid||'')} · ${esc(e.label)}${e.pids?'<div class="mini">'+esc(e.pids.map(p=>p.replace('rover_','#')).join(' / '))+'</div>':''}`;
+  b.onclick=()=>{setPlaying(false);seek(e.sim_s);};$('event-list').appendChild(b);
+});
+if(!D.events.length)$('event-list').textContent='本次记录没有可显示的关键事件。';
+$('data-note').textContent='数据来源：本目录 scenario.json 初始位置及 trace.jsonl 已应用反馈。累计路程为已记录位置逐段平面距离之和，起终点位移为当前位置与初始位置的直线距离；高度单列，电量不是百分比。'+(D.motion==='real'?'播放在相邻逐步位置记录间插值，仅用于显示；稀疏记录间保持最近位置。':'瞬移反馈按时间跳变，不生成中间运动。')+' 无后续位置反馈时保留最近坐标；无位置反馈的平台保留场景初始位置，电量未知显示“—”。作业完成状态来自原日志，不代表每个成员都已到达目标。这是本地模拟反馈回放，尚未连接 ROS/Gazebo。';
+$('play').onclick=()=>{if(!playing&&time>=D.end)seek(0);setPlaying(!playing);};
+$('restart').onclick=()=>{seek(0);setPlaying(true);};
+$('prev').onclick=()=>{setPlaying(false);seek(Math.ceil(time)-1);};$('next').onclick=()=>{setPlaying(false);seek(Math.floor(time)+1);};
+$('timeline').oninput=e=>{setPlaying(false);seek(+e.target.value);};$('worker-select').onchange=e=>focusWorker(e.target.value);$('clear-focus').onclick=()=>focusWorker('');
+$('show-background').onchange=drawBackground;
+for(const id of ['show-trails','show-labels','show-starts','show-landmarks'])$(id).onchange=draw;
+$('workers-map').onclick=e=>{const g=e.target.closest('[data-pid]');if(g)focusWorker(g.dataset.pid);};
+$('workers-map').onkeydown=e=>{if(e.key==='Enter'){const g=e.target.closest('[data-pid]');if(g)focusWorker(g.dataset.pid);}};
+document.addEventListener('keydown',e=>{if(['INPUT','SELECT','BUTTON'].includes(e.target.tagName))return;
+  if(e.code==='Space'){e.preventDefault();$('play').click();}if(e.key==='ArrowLeft'){$('prev').click();e.preventDefault();}if(e.key==='ArrowRight'){$('next').click();e.preventDefault();}
+});
+function frame(now){if(playing){if(lastFrame!==null){const elapsed=Math.min((now-lastFrame)/1000,.25);seek(time+elapsed*Number($('speed').value));if(time>=D.end)setPlaying(false);}lastFrame=now;}requestAnimationFrame(frame);}
+drawGrid();drawBackground();drawBehaviors();draw();requestAnimationFrame(frame);
+$('behaviors-toggle').onclick=()=>{showBehaviors=!showBehaviors;$('behaviors-toggle').textContent='行为结构：'+(showBehaviors?'开':'关');drawBehaviors();draw();};
+if(!D.behavior){$('model-note').textContent='本轮未开启到位后行为，执行器采用“到点后累加工作量”模型。';$('behaviors-toggle').style.display='none';}
+</script></body></html>

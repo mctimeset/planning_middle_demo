@@ -1,0 +1,5 @@
+.scene3d-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid #e5ebe8}
+.scene3d-host{height:clamp(360px,55vh,720px);position:relative;background:#e5edf1}
+.scene3d-host canvas{display:block;width:100%;height:100%;touch-action:none}
+.scene3d-status{font-size:11px;color:#527168;margin-left:auto}
+.scene3d-hint{position:absolute;bottom:12px;left:12px;padding:6px 10px;background:#ffffffe8;border-radius:4px;font-size:11px;pointer-events:none}

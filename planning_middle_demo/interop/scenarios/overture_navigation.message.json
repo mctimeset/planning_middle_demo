@@ -1,0 +1,59 @@
+{
+  "schema_version": "0.3",
+  "message_id": "OVERTURE-LOCAL-NAV-001",
+  "issued_at": "2026-11-20T00:00:00Z",
+  "source": "UPPER",
+  "tasks": [
+    {
+      "task_id": "MAP-1",
+      "task_type": "T-PTL",
+      "priority": 1,
+      "target": {
+        "point": [
+          -11.5293,
+          -29.1497
+        ]
+      },
+      "window": {
+        "start_s": 0,
+        "end_s": 600
+      },
+      "required_capabilities": {
+        "PTL": 1
+      },
+      "min_units": 1,
+      "max_units": 1,
+      "params": {
+        "duration_s": 25
+      },
+      "description": "中性到点巡检：按现有单点作业语义绕行建筑、到位并停留，不作为完整巡逻圈数验收。"
+    },
+    {
+      "task_id": "MAP-2",
+      "task_type": "T-PTL",
+      "priority": 2,
+      "target": {
+        "point": [
+          -3.1053,
+          -74.717
+        ]
+      },
+      "window": {
+        "start_s": 0,
+        "end_s": 600
+      },
+      "required_capabilities": {
+        "PTL": 1
+      },
+      "min_units": 1,
+      "max_units": 1,
+      "params": {
+        "duration_s": 25
+      },
+      "description": "中性到点巡检：按现有单点作业语义绕行建筑、到位并停留，不作为完整巡逻圈数验收。",
+      "depends_on": [
+        "MAP-1"
+      ]
+    }
+  ]
+}

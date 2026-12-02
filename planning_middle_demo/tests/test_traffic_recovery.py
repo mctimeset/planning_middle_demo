@@ -1,0 +1,104 @@
+"""Recovery work is bounded across all control-tick callers."""
+import unittest
+from types import SimpleNamespace as NS
+from unittest.mock import patch
+
+from behavior_runtime import AgentState
+from traffic_contract import recover_traffic, detour_after_wait
+
+
+class TrafficRecoveryTests(unittest.TestCase):
+    def test_parked_quad_braking_margin_escape_finishes_without_path_growth(self):
+        import math
+        from motion_contract import advance_stoppable
+        from traffic_contract import local_detour,safe_speed,separated
+        start=(-231.58973836590673,-99.92651276394103)
+        goal=(-179.577,-67.243)
+        agent=AgentState('rover_20',*start,kind='UGV',speed=3,yaw=.5610227154251459,
+                         path=[start]+[(-229.04960411881268,-98.33035550140706)]*40+[goal],target=goal)
+        agent.follow=NS(index=1,done=False,replan=False)
+        peer=NS(pid='rover_51',kind='QUAV',x=-227.818,y=-102.958,z=0,yaw=0,
+                speed=8,ground_v=0,air_v=0,target=(-227.818,-102.958))
+        router=NS(profile_segment_free=lambda *a:True)
+        self.assertEqual(safe_speed(agent,[peer],3),0)
+        self.assertTrue(local_detour(agent,[peer],router))
+        self.assertLess(len(agent.path),10)
+        for tick in range(1200):
+            before=(agent.x,agent.y,agent.z,agent.yaw)
+            advance_stoppable(agent,.1,safe_speed(agent,[peer],3))
+            self.assertTrue(separated(before,(agent.x,agent.y,agent.z,agent.yaw),'UGV',
+                (peer.x,peer.y,0,0),(peer.x,peer.y,0,0),'QUAV'))
+            if agent.follow.done:break
+        self.assertTrue(agent.follow.done,(tick,agent.x,agent.y,agent.path))
+        self.assertLess(math.dist((agent.x,agent.y),goal),1e-6)
+
+    def test_static_clearance_cache_is_exact_and_keeps_height_and_class_separate(self):
+        from interop.message import parse_message
+        from interop.routing import Router
+        from tests.test_strict_roads import inputs,rectangle
+        message,formation=inputs('free')
+        formation['constraints']=[dict(type='no_go',applies_to='all',height_m=20,
+            area=dict(polygon=rectangle(-5,-5,5,5)))]
+        router=Router(parse_message(message,formation),[])
+        with patch.object(router,'_profile_segment_free_uncached',
+                          wraps=router._profile_segment_free_uncached) as query:
+            for _ in range(100):
+                self.assertFalse(router.profile_segment_free((-50,0),(50,0),'UGV'))
+                self.assertTrue(router.profile_segment_free((-50,0),(50,0),'PLANE',350,350))
+            self.assertEqual(query.call_count,2)
+            self.assertFalse(router.profile_segment_free((-50,0),(50,0),'PLANE',0,0))
+            self.assertEqual(query.call_count,3)
+
+    def scene(self):
+        agent=AgentState('z',0,0,kind='UGV',speed=3,path=[(0,0),(40,0)],target=(40,0))
+        agent.follow=NS(index=1,done=False,replan=False)
+        agent._traffic_wait=4
+        peer=NS(pid='a',kind='UGV',x=8,y=0,z=0,yaw=0,
+                speed=3,ground_v=0,air_v=0,target=(-40,0))
+        return agent,peer,NS()
+
+    def test_unchanged_failed_recovery_is_not_researched_at_every_tick(self):
+        agent,peer,router=self.scene()
+        with patch('traffic_contract.local_detour',return_value=False) as local, \
+                patch('traffic_contract.yield_clearance',return_value=False) as escape:
+            for tick in range(1000):
+                self.assertFalse(recover_traffic(agent,[peer],router,tick/10,blocker=peer))
+                self.assertFalse(detour_after_wait(agent,[peer],router,tick/10))
+            self.assertEqual(local.call_count,1)
+            self.assertEqual(escape.call_count,1)
+            peer.x+=1
+            recover_traffic(agent,[peer],router,101,blocker=peer)
+            self.assertEqual(local.call_count,2)
+
+    def test_changes_invalidate_failure_but_all_entries_share_cooldown(self):
+        agent,peer,router=self.scene()
+        with patch('traffic_contract.local_detour',return_value=False) as local, \
+                patch('traffic_contract.yield_clearance',return_value=False):
+            recover_traffic(agent,[peer],router,0,blocker=peer)
+            peer.x+=1
+            for t in [.1,1,4.9]:detour_after_wait(agent,[peer],router,t)
+            self.assertEqual(local.call_count,1)
+            detour_after_wait(agent,[peer],router,5)
+            self.assertEqual(local.call_count,2)
+            agent.target=(50,0)
+            recover_traffic(agent,[peer],router,10)
+            self.assertEqual(local.call_count,3)
+            recover_traffic(agent,[peer],NS(),15)
+            self.assertEqual(local.call_count,4)
+            agent.path=[(0,0),(0,20),(50,0)]
+            recover_traffic(agent,[peer],router,20)
+            self.assertEqual(local.call_count,5)
+
+    def test_successful_recovery_still_uses_original_collision_checked_path(self):
+        agent,peer,router=self.scene()
+        path=[(0,0),(0,-15),(40,0)]
+        def install(*args):agent.path=path;return True
+        with patch('traffic_contract.local_detour',side_effect=install) as local:
+            self.assertTrue(recover_traffic(agent,[peer],router,0))
+            self.assertIs(agent.path,path)
+            self.assertFalse(recover_traffic(agent,[peer],router,.1))
+            self.assertTrue(recover_traffic(agent,[peer],router,5))
+            self.assertEqual(local.call_count,2)
+
+
+if __name__=='__main__':unittest.main()

@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "curated_output_entries": [
+    "README.md",
+    "audit_fixes_20261125",
+    "continuous_motion_20261125",
+    "editor_config_fix_20261126",
+    "flight_display_fix_20261127",
+    "gazebo_assets_2026-10-26",
+    "ground_regression_20261127",
+    "motion_regression_20261125",
+    "multitask_fix_20261127",
+    "restore_plane_display_20261126",
+    "历史产物索引.md"
+  ],
+  "required_paths": [
+    "planning_middle_demo/workbench_server.py",
+    "planning_middle_demo/interop/scenarios",
+    "planning_middle_demo/interop/urban_maps/overture_local/full_map.json.gz",
+    "outputs/gazebo_assets_2026-10-26/parsed/roads.csv",
+    "planning_middle_demo/assets/visualization3d/v1/manifest.json"
+  ],
+  "documentation_globs": [
+    "README.md",
+    "AGENTS.md",
+    "configs/*.md",
+    "docs/**/*.md",
+    "资料/**/*.md",
+    "desktop_app/*.md",
+    "planning_middle_demo/*.md",
+    "planning_middle_demo/interop/**/*.md",
+    "planning_middle_demo/assets_src/**/*.md",
+    "tools/**/*.md",
+    "outputs/*.md",
+    "outputs/*/*.md",
+    "planning_middle_demo/outputs/README.md"
+  ],
+  "policy_document": "docs/目录与产物维护.md"
+}

@@ -1,0 +1,204 @@
+"""Fixed-wing return traffic yields instead of terminal failures.
+
+Regression for the full-map multitask benchmark: two returning aircraft on
+20 m recovery layers failed their mutual traffic check on the first climb
+tick, and a returning aircraft crossing an active task aircraft failed the
+whole task through the cross-job traffic guard.
+"""
+import math
+import unittest
+from types import SimpleNamespace as NS
+
+from behavior_runtime import BehaviorRunner
+from behaviors import Behavior
+from city_nav import NavMap
+from mock_fleet import MockFleet
+from motion_contract import MissionBudget
+from profile_return import (SAFE_RECOVERY_SEPARATION_M,
+                            _allocate_recovery_altitude, step_return)
+from traffic_contract import Traffic, TrafficConflict, separated
+from vehicle_kinematics import limits_for
+
+
+class ReturnTrafficYieldTests(unittest.TestCase):
+    def fleet(self, homes):
+        class AirOnly:
+            def profile_segment_free(self, a, b, p, z0, z1):
+                return min(z0, z1) >= 100
+
+            def route(self, a, b, *args, **kwargs):
+                return NS(path=[a, b])
+
+        fleet = MockFleet(motion='real', nav=NS(air_motion_router=AirOnly()),
+                          home=homes)
+        for pid, home in homes.items():
+            fleet.platforms[pid] = dict(
+                pos=(home[0] + 400, home[1]), yaw=math.pi, z=300,
+                battery=1000, active=False, dead=False, _motion_v=60,
+                _mission_budget=MissionBudget(50000, 5000000, last_end=0),
+                return_profile=dict(kind='PLANE', speed=60, can_climb=True,
+                                    move_cost=0, enforce_profiles=True))
+        fleet.traffic = Traffic(fleet)
+        return fleet
+
+    def advance(self, fleet, now):
+        fleet.motion_offsets = {}
+        fleet.traffic.reset()
+        for pid, st in fleet.platforms.items():
+            if st.get('disabled'):
+                continue
+            step_return(fleet, pid, st, now, set())
+
+    def test_recovery_layers_keep_a_full_combined_envelope_band(self):
+        from motion_contract import envelope
+        body = envelope('PLANE')
+        required = (body['height_m'] + 2 * body['vertical_margin_m'])
+        self.assertGreaterEqual(SAFE_RECOVERY_SEPARATION_M, required + 10.0)
+        fleet = self.fleet({'plane-a': (0, 0), 'plane-b': (40, 0)})
+        limits = limits_for('PLANE', 60)
+        first = _allocate_recovery_altitude(fleet, 'plane-a', 300, limits)
+        second = _allocate_recovery_altitude(fleet, 'plane-b', 300, limits)
+        self.assertGreaterEqual(abs(first - second), required + 10.0)
+        self.assertTrue(separated(
+            (0, 0, first, 0), (1, 0, first, 0), 'PLANE',
+            (0, 0, second, 0), (1, 0, second, 0), 'PLANE'))
+
+    def test_separated_recovery_layers_survive_head_on_returns(self):
+        fleet = self.fleet({'plane-a': (0, 0), 'plane-b': (1200, 0)})
+        fleet.platforms['plane-a']['pos'] = (400.0, 0.0)
+        fleet.platforms['plane-a']['yaw'] = 0.0
+        fleet.platforms['plane-b']['pos'] = (800.0, 0.0)
+        fleet.platforms['plane-b']['yaw'] = math.pi
+        for now in range(1, 900):
+            self.advance(fleet, now)
+            states = fleet.return_state
+            if len(states) == 2 and all(
+                    s['status'] in ('recovered', 'failed')
+                    for s in states.values()):
+                break
+        self.assertEqual(
+            {pid: state['status'] for pid, state in fleet.return_state.items()},
+            {'plane-a': 'recovered', 'plane-b': 'recovered'})
+        levels = [fleet.platforms[pid]['z'] for pid in fleet.platforms]
+        self.assertNotEqual(levels[0], levels[1])
+
+    def test_blocked_fixed_wing_return_loiters_until_detour_exists(self):
+        from unittest.mock import patch
+        import traffic_contract
+        fleet = self.fleet({'plane-b': (1200, 0)})
+        fleet.platforms['plane-b']['pos'] = (800.0, 0.0)
+        fleet.platforms['plane-b']['yaw'] = math.pi
+        original_check = traffic_contract.Traffic.check
+        peer = NS(pid='ghost', kind='PLANE', x=700.0, y=0.0, z=300.0,
+                  yaw=math.pi, speed=60, ground_v=0.0, air_v=0.0,
+                  target=(1200.0, 0.0))
+        fleet.platforms['ghost'] = dict(
+            pos=(700.0, 0.0), yaw=math.pi, z=300.0, battery=1000,
+            active=False, dead=False, disabled=True, _motion_v=0.0,
+            return_profile=dict(kind='PLANE', speed=60, can_climb=True,
+                                move_cost=0, enforce_profiles=True))
+        fleet.home['ghost'] = (700.0, 0.0)
+
+        def window_check(self, pid, kind, t, dt, a, b, exclude=()):
+            if pid == 'plane-b' and 3.0 < t < 6.0:
+                heading = a[3]
+                peer.x = a[0] - 130.0 * math.cos(heading)
+                peer.y = a[1] - 130.0 * math.sin(heading)
+                fleet.platforms['ghost']['pos'] = (peer.x, peer.y)
+                if math.dist(a[:2], b[:2]) > 1e-9:
+                    raise TrafficConflict('ghost')
+            return original_check(self, pid, kind, t, dt, a, b, exclude)
+
+        installed = []
+
+        def recover_after_window(agent, peers, router, at_s, blocker=None):
+            if at_s >= 6.0 and not installed:
+                installed.append(True)
+                agent.path = [[agent.x, agent.y], [1200.0, 0.0]]
+                agent.follow.index = 1
+                agent.follow.done = False
+                return True
+            return False
+
+        with patch.object(traffic_contract.Traffic, 'check', window_check), \
+                patch('profile_return.recover_traffic',
+                      side_effect=recover_after_window):
+            for now in range(1, 200):
+                self.advance(fleet, now)
+                state = fleet.return_state.get('plane-b', {})
+                if state.get('status') in ('recovered', 'failed'):
+                    break
+        self.assertEqual(fleet.return_state['plane-b']['status'], 'recovered')
+        self.assertTrue(any(
+            e['kind'] == 'traffic_yield' and e.get('loiter')
+            for e in fleet.behavior_events))
+
+    def test_first_tick_envelope_rejection_retries_instead_of_failing(self):
+        fleet = self.fleet({'plane-a': (0, 0)})
+        router = fleet.nav.air_motion_router
+        original = router.profile_segment_free
+        state = {'rejections': 0}
+
+        def reject_first_move(a, b, p, z0, z1):
+            if (state['rejections'] < 12 and math.dist(a, b) > 1e-9
+                    and 380.0 < a[0] <= 400.0):
+                state['rejections'] += 1
+                return False
+            return original(a, b, p, z0, z1)
+
+        router.profile_segment_free = reject_first_move
+        for now in range(1, 200):
+            self.advance(fleet, now)
+            result = fleet.return_state.get('plane-a', {})
+            if result.get('status') in ('recovered', 'failed'):
+                break
+        self.assertGreaterEqual(state['rejections'], 10)
+        self.assertEqual(fleet.return_state['plane-a']['status'], 'recovered')
+
+    def test_task_fixed_wing_yields_to_returning_peer_without_task_failure(self):
+        nav = NavMap((-2000, -2000, 2000, 2000), [])
+        from behaviors import PatrolBehavior
+        loop = [[300, 0], [900, 0], [900, 300], [300, 300]]
+        behavior = PatrolBehavior(
+            dict(job_id='patrol', pos=[600, 150]), nav, ['task-plane'],
+            dict(waypoints=loop, cycles=1,
+                 roles={'task-plane': 'patrol:2'},
+                 air_patrol_speed_mps=60, enforce_platform_profiles=True))
+        behavior.set_platform_caps(
+            {'task-plane': dict(kind='PLANE', can_climb=True, start_z=300)})
+        runner = BehaviorRunner(nav, behavior, {'task-plane': (0, 0, 0)},
+                                speeds={'task-plane': 60},
+                                caps={'task-plane': dict(
+                                    kind='PLANE', can_climb=True, start_z=300)})
+        agent = runner.agents['task-plane']
+        agent.air_v = 60
+        peer = NS(pid='return-plane', kind='PLANE', x=240.0, y=59.5,
+                  z=300.0, yaw=math.pi, speed=60, ground_v=0.0, air_v=60.0,
+                  target=(0.0, 0.0))
+        runner.traffic_peers = lambda: [peer]
+
+        def guard(pid, offset, duration, before, after, commit=False):
+            if commit:
+                peer.x -= duration * peer.speed
+                return
+            end = (peer.x - duration * peer.speed, peer.y, peer.z, peer.yaw)
+            if not separated(before, after, 'PLANE',
+                             (peer.x, peer.y, peer.z, peer.yaw), end, 'PLANE'):
+                raise TrafficConflict(peer.pid)
+
+        runner.transition_guard = guard
+        for _ in range(8):
+            done = runner.step()
+            peer.x -= max(0.0, 1.0 - runner.dt * runner.ticks_per_step) \
+                * peer.speed
+            self.assertFalse(done)
+        self.assertFalse(getattr(behavior, 'done', False))
+        self.assertIsNone(getattr(behavior, 'result', None))
+        self.assertGreater(agent.odometer, 200.0)
+        self.assertTrue(any(event['kind'] == 'traffic_avoidance'
+                            and event['other_pid'] == 'return-plane'
+                            for event in runner.events))
+
+
+if __name__ == '__main__':
+    unittest.main()

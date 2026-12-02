@@ -1,0 +1,23 @@
+{
+  "schema": "visualization3d-build/v1",
+  "shared_map": "planning_middle_demo/interop/urban_maps/overture_local",
+  "platform_definitions": "planning_middle_demo/assets_src/visualization3d/platforms.json",
+  "runtime_bundle": "planning_middle_demo/assets/visualization3d/v13",
+  "scratch_root": ".work/tasks/visualization3d",
+  "validation_root": ".work/tasks/visualization3d/validation",
+  "dependencies": {
+    "three": "0.187.0",
+    "esbuild": "0.28.2"
+  },
+  "coordinate_frame": {
+    "world": "X east, Y north, Z up; metres",
+    "gltf": "X east, Y up, Z south; metres",
+    "world_to_gltf": [
+      "x",
+      "z",
+      "-y"
+    ],
+    "platform_forward": "+X",
+    "world_yaw_to_gltf_y_rotation": "same radians"
+  }
+}

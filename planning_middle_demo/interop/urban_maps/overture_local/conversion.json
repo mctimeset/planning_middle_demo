@@ -1,0 +1,20 @@
+{
+  "source_buildings": 18477,
+  "courtyard_or_multipart_buildings": 90,
+  "maximum_area_error_m2": 2.8779822969227098e-09,
+  "meshes": 18480,
+  "local_buildings": 178,
+  "local_building_polygons": 178,
+  "local_road_triangles": 5627,
+  "local_road_candidates": 1806,
+  "local_water_triangles": 8,
+  "bounds": [
+    -250,
+    -250,
+    250,
+    250
+  ],
+  "map_sha256": "7aaf8d33440c5db2e76f35d33302473f68f53b4deacc7b51f5b4396be3d05f54",
+  "full_map_sha256": "00bba945bcc9f93fbb45670b538a60ab75651b21f5c5c76c603a04f039d81388",
+  "source_package_sha256": "6d492f44cde92ac6a528b85b30993844dcaf53e713d1b6557114a72c451a3d87"
+}

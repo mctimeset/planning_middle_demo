@@ -1,0 +1,541 @@
+{
+  "workbenches": [
+    {
+      "source": "workbench_20261202_000018_267193",
+      "output": "C:\\Users\\28901\\Desktop\\编队决策模型\\planning_middle_demo2\\planning_middle_demo\\planning_middle_demo\\outputs\\workbench_20261202_155907_838280",
+      "same_frozen_input": true,
+      "succeeded": true,
+      "return_complete": true,
+      "chain_checks_passed": true,
+      "frames": 7413,
+      "formation_frames_in_task_execution": 0,
+      "formation": {
+        "enabled": true,
+        "outbound_groups": 1,
+        "outbound_assembled_groups": 1,
+        "outbound_fallbacks": 0,
+        "return_groups": 1,
+        "return_fallbacks": 0,
+        "return_assembled_groups": 1,
+        "waiting_members": 0,
+        "outbound_main_searches": 0,
+        "return_main_searches": 1,
+        "outbound_join_searches": 0,
+        "return_join_searches": 0
+      },
+      "events": [
+        {
+          "kind": "formation_assembly_started",
+          "job_id": "T1",
+          "t": 0.0,
+          "stage": "outbound",
+          "formation_id": "T1:out:ground",
+          "members": [
+            "rover_15",
+            "rover_17"
+          ],
+          "sim_s": 1
+        },
+        {
+          "kind": "formation_assembled",
+          "job_id": "T1",
+          "t": 0.0,
+          "stage": "outbound",
+          "formation_id": "T1:out:ground",
+          "sim_s": 1
+        },
+        {
+          "kind": "formation_started",
+          "job_id": "T1",
+          "t": 0.0,
+          "stage": "outbound",
+          "formation_id": "T1:out:ground",
+          "leader": "rover_15",
+          "members": [
+            "rover_15",
+            "rover_17"
+          ],
+          "shape": "column",
+          "main_searches": 0,
+          "join_searches": 0,
+          "sim_s": 1
+        },
+        {
+          "kind": "formation_wait_started",
+          "job_id": "T1",
+          "t": 137.5,
+          "pid": "rover_53",
+          "stage": "arrival_wait",
+          "wait_type": "waypoint_loop",
+          "sim_s": 138
+        },
+        {
+          "kind": "formation_wait_finished",
+          "job_id": "T1",
+          "t": 145.5,
+          "pid": "rover_53",
+          "reason": "local_wait_limit",
+          "sim_s": 146
+        },
+        {
+          "kind": "formation_released",
+          "t": 182.5,
+          "job_id": "T1",
+          "formation_id": "T1:out:ground",
+          "pid": "rover_15",
+          "reason": "task_phase_started",
+          "sim_s": 183
+        },
+        {
+          "kind": "formation_released",
+          "t": 182.5,
+          "job_id": "T1",
+          "formation_id": "T1:out:ground",
+          "pid": "rover_17",
+          "reason": "task_phase_started",
+          "sim_s": 183
+        },
+        {
+          "kind": "formation_assembly_started",
+          "formation_id": "T1:return:ground:0",
+          "job_id": "T1",
+          "recorded_at_sim_s": 742,
+          "stage": "return",
+          "members": [
+            "rover_15",
+            "rover_17"
+          ],
+          "join_searches": 0,
+          "sim_s": 742
+        },
+        {
+          "kind": "formation_assembled",
+          "formation_id": "T1:return:ground:0",
+          "job_id": "T1",
+          "recorded_at_sim_s": 742,
+          "stage": "return",
+          "members": [
+            "rover_17",
+            "rover_15"
+          ],
+          "sim_s": 742
+        },
+        {
+          "kind": "formation_started",
+          "formation_id": "T1:return:ground:0",
+          "job_id": "T1",
+          "recorded_at_sim_s": 742,
+          "stage": "return",
+          "leader": "rover_17",
+          "members": [
+            "rover_17",
+            "rover_15"
+          ],
+          "shape": "column",
+          "main_searches": 1,
+          "join_searches": 0,
+          "sim_s": 742
+        },
+        {
+          "kind": "formation_member_released",
+          "formation_id": "T1:return:ground:0",
+          "job_id": "T1",
+          "recorded_at_sim_s": 977,
+          "pid": "rover_15",
+          "reason": "home_handoff",
+          "sim_s": 977
+        },
+        {
+          "kind": "formation_member_released",
+          "formation_id": "T1:return:ground:0",
+          "job_id": "T1",
+          "recorded_at_sim_s": 979,
+          "pid": "rover_17",
+          "reason": "home_handoff",
+          "sim_s": 979
+        },
+        {
+          "kind": "formation_released",
+          "formation_id": "T1:return:ground:0",
+          "job_id": "T1",
+          "recorded_at_sim_s": 979,
+          "stage": "return",
+          "reason": "return_handoff",
+          "sim_s": 979
+        }
+      ],
+      "full_workbench_export_s": 77.20984930000031,
+      "full_workbench_planner_s": 16.67849120000028
+    },
+    {
+      "source": "workbench_20261202_115413_350219",
+      "output": "C:\\Users\\28901\\Desktop\\编队决策模型\\planning_middle_demo2\\planning_middle_demo\\planning_middle_demo\\outputs\\workbench_20261202_160025_411767",
+      "same_frozen_input": true,
+      "succeeded": true,
+      "return_complete": true,
+      "chain_checks_passed": true,
+      "frames": 6020,
+      "formation_frames_in_task_execution": 0,
+      "formation": {
+        "enabled": true,
+        "outbound_groups": 2,
+        "outbound_assembled_groups": 2,
+        "outbound_fallbacks": 0,
+        "return_groups": 2,
+        "return_fallbacks": 0,
+        "return_assembled_groups": 2,
+        "waiting_members": 0,
+        "outbound_main_searches": 0,
+        "return_main_searches": 2,
+        "outbound_join_searches": 1,
+        "return_join_searches": 2
+      },
+      "events": [
+        {
+          "kind": "formation_assembly_started",
+          "job_id": "T1",
+          "t": 0.0,
+          "stage": "outbound",
+          "formation_id": "T1:out:ground:1",
+          "members": [
+            "rover_18",
+            "rover_16"
+          ],
+          "sim_s": 1
+        },
+        {
+          "kind": "formation_assembly_started",
+          "job_id": "T1",
+          "t": 0.0,
+          "stage": "outbound",
+          "formation_id": "T1:out:ground:2",
+          "members": [
+            "rover_27",
+            "rover_30",
+            "rover_19"
+          ],
+          "sim_s": 1
+        },
+        {
+          "kind": "formation_assembled",
+          "job_id": "T1",
+          "t": 0.0,
+          "stage": "outbound",
+          "formation_id": "T1:out:ground:1",
+          "sim_s": 1
+        },
+        {
+          "kind": "formation_started",
+          "job_id": "T1",
+          "t": 0.0,
+          "stage": "outbound",
+          "formation_id": "T1:out:ground:1",
+          "leader": "rover_18",
+          "members": [
+            "rover_18",
+            "rover_16"
+          ],
+          "shape": "column",
+          "main_searches": 0,
+          "join_searches": 0,
+          "sim_s": 1
+        },
+        {
+          "kind": "formation_assembled",
+          "job_id": "T1",
+          "t": 75.0,
+          "stage": "outbound",
+          "formation_id": "T1:out:ground:2",
+          "sim_s": 76
+        },
+        {
+          "kind": "formation_started",
+          "job_id": "T1",
+          "t": 75.0,
+          "stage": "outbound",
+          "formation_id": "T1:out:ground:2",
+          "leader": "rover_27",
+          "members": [
+            "rover_27",
+            "rover_30",
+            "rover_19"
+          ],
+          "shape": "column",
+          "main_searches": 0,
+          "join_searches": 1,
+          "sim_s": 76
+        },
+        {
+          "kind": "formation_released",
+          "t": 229.0,
+          "job_id": "T1",
+          "formation_id": "T1:out:ground:1",
+          "pid": "rover_18",
+          "reason": "task_handoff",
+          "sim_s": 230
+        },
+        {
+          "kind": "formation_released",
+          "t": 233.0,
+          "job_id": "T1",
+          "formation_id": "T1:out:ground:1",
+          "pid": "rover_16",
+          "reason": "task_handoff",
+          "sim_s": 234
+        },
+        {
+          "kind": "formation_released",
+          "t": 412.0,
+          "job_id": "T1",
+          "formation_id": "T1:out:ground:2",
+          "pid": "rover_27",
+          "reason": "task_handoff",
+          "sim_s": 413
+        },
+        {
+          "kind": "formation_released",
+          "t": 423.0,
+          "job_id": "T1",
+          "formation_id": "T1:out:ground:2",
+          "pid": "rover_30",
+          "reason": "task_handoff",
+          "sim_s": 424
+        },
+        {
+          "kind": "formation_released",
+          "t": 429.0,
+          "job_id": "T1",
+          "formation_id": "T1:out:ground:2",
+          "pid": "rover_19",
+          "reason": "task_handoff",
+          "sim_s": 430
+        },
+        {
+          "kind": "formation_assembly_started",
+          "formation_id": "T1:return:ground:1:0",
+          "job_id": "T1",
+          "recorded_at_sim_s": 602,
+          "stage": "return",
+          "members": [
+            "rover_16",
+            "rover_18"
+          ],
+          "join_searches": 1,
+          "sim_s": 602
+        },
+        {
+          "kind": "formation_assembly_started",
+          "formation_id": "T1:return:ground:2:1",
+          "job_id": "T1",
+          "recorded_at_sim_s": 602,
+          "stage": "return",
+          "members": [
+            "rover_19",
+            "rover_27",
+            "rover_30"
+          ],
+          "join_searches": 1,
+          "sim_s": 602
+        },
+        {
+          "kind": "formation_assembled",
+          "formation_id": "T1:return:ground:2:1",
+          "job_id": "T1",
+          "recorded_at_sim_s": 672,
+          "stage": "return",
+          "members": [
+            "rover_30",
+            "rover_19",
+            "rover_27"
+          ],
+          "sim_s": 672
+        },
+        {
+          "kind": "formation_started",
+          "formation_id": "T1:return:ground:2:1",
+          "job_id": "T1",
+          "recorded_at_sim_s": 672,
+          "stage": "return",
+          "leader": "rover_30",
+          "members": [
+            "rover_30",
+            "rover_19",
+            "rover_27"
+          ],
+          "shape": "column",
+          "main_searches": 1,
+          "join_searches": 1,
+          "sim_s": 672
+        },
+        {
+          "kind": "formation_assembled",
+          "formation_id": "T1:return:ground:1:0",
+          "job_id": "T1",
+          "recorded_at_sim_s": 692,
+          "stage": "return",
+          "members": [
+            "rover_18",
+            "rover_16"
+          ],
+          "sim_s": 692
+        },
+        {
+          "kind": "formation_started",
+          "formation_id": "T1:return:ground:1:0",
+          "job_id": "T1",
+          "recorded_at_sim_s": 692,
+          "stage": "return",
+          "leader": "rover_18",
+          "members": [
+            "rover_18",
+            "rover_16"
+          ],
+          "shape": "column",
+          "main_searches": 1,
+          "join_searches": 1,
+          "sim_s": 692
+        },
+        {
+          "kind": "formation_member_released",
+          "formation_id": "T1:return:ground:2:1",
+          "job_id": "T1",
+          "recorded_at_sim_s": 912,
+          "pid": "rover_19",
+          "reason": "home_handoff",
+          "sim_s": 912
+        },
+        {
+          "kind": "formation_member_released",
+          "formation_id": "T1:return:ground:2:1",
+          "job_id": "T1",
+          "recorded_at_sim_s": 912,
+          "pid": "rover_27",
+          "reason": "home_handoff",
+          "sim_s": 912
+        },
+        {
+          "kind": "formation_member_released",
+          "formation_id": "T1:return:ground:2:1",
+          "job_id": "T1",
+          "recorded_at_sim_s": 912,
+          "pid": "rover_30",
+          "reason": "home_handoff",
+          "sim_s": 912
+        },
+        {
+          "kind": "formation_released",
+          "formation_id": "T1:return:ground:2:1",
+          "job_id": "T1",
+          "recorded_at_sim_s": 912,
+          "stage": "return",
+          "reason": "return_handoff",
+          "sim_s": 912
+        },
+        {
+          "kind": "formation_member_released",
+          "formation_id": "T1:return:ground:1:0",
+          "job_id": "T1",
+          "recorded_at_sim_s": 997,
+          "pid": "rover_16",
+          "reason": "home_handoff",
+          "sim_s": 997
+        },
+        {
+          "kind": "formation_member_released",
+          "formation_id": "T1:return:ground:1:0",
+          "job_id": "T1",
+          "recorded_at_sim_s": 999,
+          "pid": "rover_18",
+          "reason": "home_handoff",
+          "sim_s": 999
+        },
+        {
+          "kind": "formation_released",
+          "formation_id": "T1:return:ground:1:0",
+          "job_id": "T1",
+          "recorded_at_sim_s": 999,
+          "stage": "return",
+          "reason": "return_handoff",
+          "sim_s": 999
+        }
+      ],
+      "full_workbench_export_s": 177.77009710000038,
+      "full_workbench_planner_s": 74.81713639999998
+    }
+  ],
+  "performance": [
+    {
+      "task": "巡逻警戒",
+      "source": "workbench_20261202_000018_267193",
+      "before_planner_s": 15.940339599998879,
+      "after_planner_s": 16.33771820000129,
+      "before_loop_s": 52.2125774999995,
+      "after_loop_s": 58.70201819999966,
+      "before_task_s": 728,
+      "after_task_s": 742,
+      "before_total_sim_s": 1115,
+      "after_total_sim_s": 1000,
+      "before_distance_m": 11930.743181036749,
+      "after_distance_m": 12133.871135879226
+    },
+    {
+      "task": "区域封控",
+      "source": "workbench_20261202_115413_350219",
+      "before_planner_s": 46.441734400000314,
+      "after_planner_s": 43.87763979999818,
+      "before_loop_s": 306.7016821999996,
+      "after_loop_s": 80.45077819999915,
+      "before_task_s": 602,
+      "after_task_s": 602,
+      "before_total_sim_s": 1093,
+      "after_total_sim_s": 1056,
+      "before_distance_m": 17607.852132574786,
+      "after_distance_m": 17950.625441982265
+    }
+  ],
+  "task_methods_unchanged": true,
+  "regression_before": {
+    "mode": "before",
+    "tests": 183,
+    "elapsed_s": 9.014485200000308,
+    "failures": [
+      "tests.test_return_traffic_yield.ReturnTrafficYieldTests.test_blocked_fixed_wing_return_loiters_until_detour_exists",
+      "tests.test_return_traffic_yield.ReturnTrafficYieldTests.test_task_fixed_wing_yields_to_returning_peer_without_task_failure",
+      "tests.test_quota_motion.QuotaMotionTests.test_fixed_wing_completes_dense_loop_after_waiting_for_ground_member",
+      "tests.test_quota_motion.QuotaMotionTests.test_fixed_wing_passes_terminal_marker_with_bounded_yaw_acceleration",
+      "tests.test_quota_motion.QuotaMotionTests.test_long_mission_detour_searches_only_a_nearby_rejoin",
+      "tests.test_quota_motion.QuotaMotionTests.test_lower_patrol_speed_respects_fixed_wing_deceleration",
+      "tests.test_vehicle_motion.KinematicsTests.test_canonical_platform_profiles_match_current_document",
+      "tests.test_vehicle_motion.KinematicsTests.test_faster_platform_has_larger_turn_radius",
+      "tests.test_air_hold_recovery.AirHoldRecoveryTests.test_all_recover_airborne_then_stop_motion_and_budget"
+    ],
+    "errors": []
+  },
+  "regression_after": {
+    "mode": "after",
+    "tests": 209,
+    "elapsed_s": 42.22822090000045,
+    "failures": [
+      "tests.test_return_traffic_yield.ReturnTrafficYieldTests.test_blocked_fixed_wing_return_loiters_until_detour_exists",
+      "tests.test_return_traffic_yield.ReturnTrafficYieldTests.test_task_fixed_wing_yields_to_returning_peer_without_task_failure",
+      "tests.test_quota_motion.QuotaMotionTests.test_fixed_wing_completes_dense_loop_after_waiting_for_ground_member",
+      "tests.test_quota_motion.QuotaMotionTests.test_fixed_wing_passes_terminal_marker_with_bounded_yaw_acceleration",
+      "tests.test_quota_motion.QuotaMotionTests.test_long_mission_detour_searches_only_a_nearby_rejoin",
+      "tests.test_quota_motion.QuotaMotionTests.test_lower_patrol_speed_respects_fixed_wing_deceleration",
+      "tests.test_vehicle_motion.KinematicsTests.test_canonical_platform_profiles_match_current_document",
+      "tests.test_vehicle_motion.KinematicsTests.test_faster_platform_has_larger_turn_radius",
+      "tests.test_air_hold_recovery.AirHoldRecoveryTests.test_all_recover_airborne_then_stop_motion_and_budget"
+    ],
+    "errors": []
+  },
+  "formation_tests_passed": 26,
+  "source_sha256": {
+    "formation_motion.py": "c253a3940f19c64c6f159f9c3861200c11c3262b1ee7a52754c2a062c5dd11b1",
+    "behavior_runtime.py": "34c1b0624720418f8e0d99d083dcb7e51e17f76c9e6ee2670f3ab68af3dddb98",
+    "behaviors.py": "5f8aa772faf1716819aa284b69e8a813c5913e22a416a6bf1f0b6d0984e4946d",
+    "workbench/app.js": "6b85de0888d6f0da28d9f33eb7fce599a51cfaf636667dc62881306ff46eb629",
+    "workbench_server.py": "d79fca3ac1aabef61e19b3a4d8f598d2c3eb1f5e078099fa3950000d1a38898f",
+    "motion.py": "1c8cc20da83ceda1452b9fe0d5444dfd5e27147f584da2957175160f61c089b5",
+    "tests/test_formation_phases.py": "28d3dd4cdf2a0cc8f56fad582e85b9719d444cdd9a59275fd52693c02bf5f34e"
+  }
+}

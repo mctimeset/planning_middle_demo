@@ -1,0 +1,107 @@
+"""Atomic, bounded run progress and an early read-only planning preview."""
+import html
+import json
+import os
+import time
+
+from workbench_live import write_json
+
+
+LABELS = dict(placement='准备地图与任务位置', planning='计算规划', execution='模拟执行',
+              returning='模拟返航', reporting='整理展示结果', exporting='导出详细报告', complete='已完成')
+
+
+class RunProgress:
+    def __init__(self, directory):
+        self.directory=directory
+        self.started=time.monotonic()
+        self.stage_started=self.started
+        self.last_write=-1e9
+        self.data=dict(schema='run-progress/v1',stage=None,plan_ready=False,result_ready=False)
+        self.timings={}
+
+    def update(self, stage, **fields):
+        now=time.monotonic()
+        changed=stage!=self.data['stage']
+        if changed:
+            previous=self.data['stage']
+            if previous:
+                self.timings[previous]=self.timings.get(previous,0)+now-self.stage_started
+            self.stage_started=now
+        self.data.update(fields,stage=stage,label=LABELS[stage])
+        if changed or now-self.last_write>=1 or stage=='complete':
+            write_json(self.directory/'progress.json',dict(self.data,
+                elapsed_s=round(now-self.started,2),stage_elapsed_s=round(now-self.stage_started,2),
+                updated_at_s=time.time(),
+                stage_times_s={k:round(v,2) for k,v in self.timings.items()}))
+            self.last_write=now
+
+    def plan(self, stage, plan=None, scene=None, sim_s=0):
+        if plan is None:
+            self.update('planning',sim_s=sim_s)
+            return
+        if not self.data['plan_ready']:
+            publish_plan(self.directory,plan,scene)
+            self.data['first_planning_s']=round(time.monotonic()-self.stage_started,2)
+            self.data['first_plan_available_s']=round(time.monotonic()-self.started,2)
+        self.update('execution',plan_ready=True,assigned=len(plan.assignments),
+                    unassigned=len(plan.unassigned),sim_s=sim_s)
+
+    def tick(self, core, fleet, tick):
+        settled=core.settled()
+        counts={status:sum(job.status==status for job in core.jobs.values())
+                for status in ('pending','running','succeeded','failed')}
+        returns={status:sum(row['status']==status for row in fleet.return_state.values())
+                 for status in ('returning','returned','recovered','failed')}
+        self.update('returning' if settled else 'execution',sim_s=tick,
+                    tasks=counts,returns=returns)
+
+    def publish_result(self, scenario, report, audit, config, source, inputs):
+        """Publish a complete core replay before optional large exports."""
+        self.update('reporting')
+        snapshot=dict(report,exports_pending=True)
+        manifest=dict(protocol=report['protocol'],scenario=str(source),inputs=inputs,
+            workbench_config=config,planner=config['planner'],backend='mock_only',
+            external_integration_verified=False,plan_files=[],exports_pending=True)
+        for name,value in [('scenario.json',scenario),('report.json',snapshot)]:
+            write_json(self.directory/name,value)
+        trace=self.directory/'trace.jsonl'
+        temporary=trace.with_name(trace.name+'.publishing')
+        with temporary.open('w',encoding='utf-8') as output:
+            for row in audit:
+                output.write(json.dumps(row,ensure_ascii=False)+'\n')
+        os.replace(temporary,trace)
+        # Readers may discover this run only after all core files are ready.
+        write_json(self.directory/'manifest.json',manifest)
+        self.update('exporting',result_ready=True)
+
+
+def publish_plan(directory, plan, scene):
+    """Publish actual allocations/paths without waiting for simulation exports."""
+    esc=lambda value:html.escape(str(value),quote=True)
+    points=[point for assignment in plan.assignments for point in assignment.path]
+    if points:
+        left=min(p[0] for p in points);right=max(p[0] for p in points)
+        bottom=min(p[1] for p in points);top=max(p[1] for p in points)
+    else:
+        left,bottom,right,top=0,0,100,100
+    pad=max(5,.04*max(right-left,top-bottom))
+    width=max(1,right-left)+2*pad;height=max(1,top-bottom)+2*pad
+    lines=[];rows=[]
+    colors=['#167b75','#bb752a','#6856bd','#b04b82']
+    for index,assignment in enumerate(plan.assignments):
+        path=' '.join('%s,%s'%(float(p[0]),-float(p[1])) for p in assignment.path)
+        lines.append('<polyline points="%s" fill="none" stroke="%s" stroke-width="2" vector-effect="non-scaling-stroke"/>'%(path,colors[index%4]))
+        platform=scene.platform_map[assignment.unit_id]
+        rows.append('<tr>'+''.join('<td>'+esc(v)+'</td>' for v in (
+            assignment.parent_task_id,assignment.unit_id,platform.platform_class,
+            assignment.role,round(assignment.start_s,1),round(assignment.end_s,1)))+'</tr>')
+    content='''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>规划方案</title>
+<style>body{font:15px system-ui;margin:24px;background:#f4f8f8;color:#24434b}svg{width:100%%;height:50vh;background:white;border:1px solid #ccdadd}table{border-collapse:collapse;width:100%%;background:white}td,th{padding:8px;border:1px solid #d5dfdf;text-align:left}</style>
+    <h1>初始规划方案</h1><p>这是本轮首次分配与规划路线，运行中可能重新分配。模拟执行和返航结果另见回放；本页不表示任务已经完成。</p>
+<p>已分配 %d 个席位，未分配 %d 个。</p><svg viewBox="%s %s %s %s">%s</svg>
+<table><thead><tr><th>任务</th><th>设备</th><th>类型</th><th>角色</th><th>计划开始 / 秒</th><th>计划结束 / 秒</th></tr></thead><tbody>%s</tbody></table></html>'''%(
+        len(plan.assignments),len(plan.unassigned),left-pad,-top-pad,width,height,''.join(lines),''.join(rows))
+    temporary=directory/'planning-preview.html.tmp'
+    temporary.write_text(content,encoding='utf-8')
+    temporary.replace(directory/'planning-preview.html')

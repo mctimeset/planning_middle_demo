@@ -1,0 +1,86 @@
+{
+  "schema": "platform-visual-references/v1",
+  "method": "Original parametric demonstration geometry informed by public structural references. No third-party mesh, texture, logo or CAD file is redistributed; project envelopes remain authoritative.",
+  "references": [
+    {
+      "id": "husky",
+      "kind": "UGV",
+      "title": "Clearpath Husky A200 integration and STEP model",
+      "url": "https://docs.clearpathrobotics.com/docs_robots/outdoor_robots/husky/a200/integration_husky/",
+      "used_for": [
+        "four-wheel outdoor chassis",
+        "top mounting rails",
+        "wheel hubs and sensor mounting"
+      ],
+      "usage": "structural_reference_only"
+    },
+    {
+      "id": "bunker",
+      "kind": "TANK",
+      "title": "AgileX BUNKER PRO tracked mobile platform",
+      "url": "https://global.agilex.ai/products/bunker-pro-all-terrain-tracked-ugv",
+      "used_for": [
+        "continuous tracks",
+        "road wheels and end wheels",
+        "payload deck and industrial body panels"
+      ],
+      "usage": "structural_reference_only"
+    },
+    {
+      "id": "bunker_ros",
+      "kind": "TANK",
+      "title": "AgileX BUNKER public ROS description",
+      "url": "https://github.com/agilexrobotics/bunker_ros",
+      "license_url": "https://github.com/agilexrobotics/bunker_ros/blob/master/LICENSE",
+      "used_for": [
+        "availability of public platform descriptions"
+      ],
+      "usage": "reference_link_only_no_code_or_mesh_copy"
+    },
+    {
+      "id": "dji_quadrotor",
+      "kind": "QUAV",
+      "title": "DJI Mavic 3 Enterprise official product and specifications",
+      "url": "https://enterprise.dji.com/mavic-3-enterprise",
+      "specifications_url": "https://enterprise.dji.com/mavic-3-enterprise/specs",
+      "used_for": [
+        "four-arm quadrotor layout",
+        "vertical motors and two-bladed propellers",
+        "front gimbal camera and vision sensors"
+      ],
+      "usage": "structural_reference_only_project_envelope_not_DJI_dimensions"
+    },
+    {
+      "id": "px4_plane",
+      "kind": "PLANE",
+      "title": "PX4 standard fixed-wing simulation vehicles",
+      "url": "https://docs.px4.io/main/en/sim_gazebo_classic/vehicles",
+      "used_for": [
+        "conventional fixed-wing silhouette",
+        "tail surfaces and propeller placement"
+      ],
+      "usage": "structural_reference_only"
+    },
+    {
+      "id": "maja",
+      "kind": "PLANE",
+      "title": "University of Stuttgart Maja UAV research platform",
+      "url": "https://www.ifr.uni-stuttgart.de/en/Forschung/ResearchFleet/UAV-Fixed-Wing/Maja/",
+      "used_for": [
+        "research UAV fuselage and wing layout"
+      ],
+      "usage": "structural_reference_only"
+    }
+  ],
+  "parameter_document": {
+    "path": "资料/需求与任务/平台规划参数_精简版.docx",
+    "sha256": "af9420746b81ec00ea600bf5e87ff7b4a4b8bcdca95acba79a9f3b1c4c976149",
+    "authority": "User-supplied planning assumptions, not manufacturer performance",
+    "quadrotor_profile": "QUAV",
+    "envelope_m": [
+      0.6,
+      0.6,
+      0.35
+    ]
+  }
+}

@@ -1,0 +1,158 @@
+{
+  "version": "2026-12-02-task-objectives-v94",
+  "field": {
+    "path": "tasks[].params.objective",
+    "type": "string",
+    "values": [
+      "timeliness",
+      "energy",
+      "exposure"
+    ],
+    "fallback": "历史任务缺少字段时，沿用该运行的全局优化目标。"
+  },
+  "flow": [
+    "任务选择控件",
+    "getConfig / collectDraft",
+    "edit 或 live/replay_edit.tasks",
+    "4.1 message.params",
+    "parse_message",
+    "Task.params",
+    "CostModel 按父任务生成权重",
+    "Planner 路径选择与候选评分",
+    "运行视图 optimization_objective",
+    "任务独立导航视图及返程导航",
+    "task_objectives / task_metrics 结果展示"
+  ],
+  "compatibility": {
+    "global": "用于历史任务兜底及新增任务默认值；改变默认值保留已有任务选项。",
+    "manual_weights": "保留旧配置及算法接口兼容读取。界面保存已选择目标的任务时按目标映射权重。",
+    "motion": "复用现有障碍物检测、编队及运动控制模块。"
+  },
+  "changed_source_files": [
+    {
+      "file": "C:\\Users\\28901\\Desktop\\编队决策模型\\planning_middle_demo2\\planning_middle_demo\\planning_middle_demo\\interop\\cost.py",
+      "sha256": "0c6ee566be118fccaf7d257368a609a8d16011373297c4df4d4eb48ced0f42b1"
+    },
+    {
+      "file": "C:\\Users\\28901\\Desktop\\编队决策模型\\planning_middle_demo2\\planning_middle_demo\\planning_middle_demo\\interop\\message.py",
+      "sha256": "b4741b90d4de218ca20876d19f46f3f46204659959da5c66018ac2a757550aed"
+    },
+    {
+      "file": "C:\\Users\\28901\\Desktop\\编队决策模型\\planning_middle_demo2\\planning_middle_demo\\planning_middle_demo\\interop\\runtime.py",
+      "sha256": "449b89b719d3d19d674b608e580193897232d14f8fe77b8b6e5dfc6ed2e92291"
+    },
+    {
+      "file": "C:\\Users\\28901\\Desktop\\编队决策模型\\planning_middle_demo2\\planning_middle_demo\\planning_middle_demo\\mock_fleet.py",
+      "sha256": "8bd917e1f3a96f99e8579b0a17f33ee8ae8248661d1d349084da5b6fd1b92171"
+    },
+    {
+      "file": "C:\\Users\\28901\\Desktop\\编队决策模型\\planning_middle_demo2\\planning_middle_demo\\planning_middle_demo\\workbench\\app.js",
+      "sha256": "0721bb4e7dc16446f8739a2092d48147bc75e7ce1b8c4828ebf327009dc2e93c"
+    },
+    {
+      "file": "C:\\Users\\28901\\Desktop\\编队决策模型\\planning_middle_demo2\\planning_middle_demo\\planning_middle_demo\\workbench\\config_editor.js",
+      "sha256": "b8b6fc07713cd98ad390a44ada6d00ffb5ff22a4bf931d6d44e21f0d258c1f16"
+    },
+    {
+      "file": "C:\\Users\\28901\\Desktop\\编队决策模型\\planning_middle_demo2\\planning_middle_demo\\planning_middle_demo\\workbench_server.py",
+      "sha256": "f210168d6d82f231375cb35b8bc8dd7fbbc573f34e137a3325eb357d676b5962"
+    }
+  ],
+  "added_tests": [
+    "C:\\Users\\28901\\Desktop\\编队决策模型\\planning_middle_demo2\\planning_middle_demo\\planning_middle_demo\\tests\\test_task_objective_selection.py",
+    "C:\\Users\\28901\\Desktop\\编队决策模型\\planning_middle_demo2\\planning_middle_demo\\planning_middle_demo\\tests\\test_task_objective_form.js"
+  ],
+  "regression": {
+    "tests": 89,
+    "seconds": 165.849,
+    "failures": [],
+    "errors": []
+  },
+  "final_task_specific_checks": {
+    "tests": 11,
+    "seconds": 1.904,
+    "failures": [],
+    "errors": []
+  },
+  "form_automation": {
+    "method": "运行实际 taskCard、createTaskDraft、syncObjectiveFromConfig 与 getConfig，使用内存 DOM。",
+    "result": "passed",
+    "cases": [
+      "三种目标沿用原名称",
+      "A/B/C 独立选择",
+      "修改新增默认值保留已有选择",
+      "JSON保存后重建表单",
+      "只修改一个任务",
+      "切换任务类型保留目标",
+      "续算任务编辑",
+      "完成任务锁定",
+      "历史运行恢复默认值",
+      "无手动权重控件"
+    ]
+  },
+  "javascript_syntax": {
+    "workbench/config_editor.js": "passed",
+    "workbench/app.js": "passed"
+  },
+  "mixed_full_run": {
+    "seconds": 107.854,
+    "output": "C:\\Users\\28901\\Desktop\\编队决策模型\\planning_middle_demo2\\planning_middle_demo\\.work\\task_objectives_20261202\\mixed_runtime",
+    "navigation": {
+      "A": {
+        "objective": "timeliness",
+        "avoid_threats": false,
+        "risk_weight": 0.0
+      },
+      "B": {
+        "objective": "energy",
+        "avoid_threats": false,
+        "risk_weight": 0.0
+      },
+      "C": {
+        "objective": "exposure",
+        "avoid_threats": true,
+        "risk_weight": 1.0
+      }
+    },
+    "jobs": [
+      {
+        "job_id": "A",
+        "status": "succeeded"
+      },
+      {
+        "job_id": "B",
+        "status": "succeeded"
+      },
+      {
+        "job_id": "C",
+        "status": "succeeded"
+      }
+    ],
+    "return_complete": true,
+    "formation": {
+      "enabled": true,
+      "outbound_groups": 2,
+      "outbound_assembled_groups": 2,
+      "outbound_fallbacks": 0,
+      "return_groups": 2,
+      "return_fallbacks": 4,
+      "return_assembled_groups": 2,
+      "waiting_members": 0,
+      "outbound_main_searches": 0,
+      "return_main_searches": 2,
+      "outbound_join_searches": 0,
+      "return_join_searches": 0
+    },
+    "task_objectives": {
+      "A": "timeliness",
+      "B": "energy",
+      "C": "exposure"
+    }
+  },
+  "notes": [
+    "完整运行包含4个平台及3个不同目标的任务，任务全部成功，2个地面平台返回、2个空中平台完成回收。",
+    "完整运行保留原有返程接管记录，return_fallbacks为4，返程最终完成。",
+    "界面使用内存DOM验证，未进行本轮浏览器视觉复核。",
+    "正在运行的旧工作台进程需重启后加载新版后端。"
+  ]
+}

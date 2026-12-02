@@ -1,0 +1,704 @@
+{
+  "schema": "visualization3d-assets/v1",
+  "units": "m",
+  "coordinate_frame": {
+    "world": "X east, Y north, Z up; metres",
+    "gltf": "X east, Y up, Z south; metres",
+    "world_to_gltf": [
+      "x",
+      "z",
+      "-y"
+    ],
+    "platform_forward": "+X",
+    "world_yaw_to_gltf_y_rotation": "same radians"
+  },
+  "maps": {
+    "full": {
+      "scene": "maps/overture/full/scene.glb",
+      "buildings": "maps/overture/full/buildings.json",
+      "building_count": 18477,
+      "world_bounds": [
+        -1881.0773509800965,
+        -2407.743432541428,
+        1881.0773509800965,
+        2407.743432541428
+      ],
+      "bytes": 20368488,
+      "meshes": [
+        {
+          "name": "buildings",
+          "vertices": 278624,
+          "triangles": 483720
+        },
+        {
+          "name": "roads",
+          "vertices": 202093,
+          "triangles": 216579
+        },
+        {
+          "name": "green",
+          "vertices": 9405,
+          "triangles": 7721
+        },
+        {
+          "name": "water",
+          "vertices": 2937,
+          "triangles": 2825
+        },
+        {
+          "name": "ground",
+          "vertices": 4,
+          "triangles": 2
+        }
+      ],
+      "gltf_bounds": [
+        -1881.077392578125,
+        0.0,
+        -2407.743408203125,
+        1881.077392578125,
+        244.14999389648438,
+        2407.743408203125
+      ]
+    },
+    "local": {
+      "scene": "maps/overture/local/scene.glb",
+      "buildings": "maps/overture/local/buildings.json",
+      "building_count": 178,
+      "world_bounds": [
+        -250,
+        -250,
+        250,
+        250
+      ],
+      "bytes": 441376,
+      "meshes": [
+        {
+          "name": "buildings",
+          "vertices": 4520,
+          "triangles": 8328
+        },
+        {
+          "name": "roads",
+          "vertices": 5423,
+          "triangles": 5627
+        },
+        {
+          "name": "green",
+          "vertices": 901,
+          "triangles": 711
+        },
+        {
+          "name": "water",
+          "vertices": 10,
+          "triangles": 8
+        },
+        {
+          "name": "ground",
+          "vertices": 4,
+          "triangles": 2
+        }
+      ],
+      "gltf_bounds": [
+        -411.614013671875,
+        0.0,
+        -311.6960144042969,
+        413.4859924316406,
+        108.0,
+        318.1860046386719
+      ]
+    }
+  },
+  "models": {
+    "UGV": {
+      "path": "models/ugv.glb",
+      "label": "轮式无人车",
+      "shape": "wheeled",
+      "size_m": [
+        2.011,
+        1.85,
+        0.875
+      ],
+      "anchor": "ground_contact",
+      "body_color": "#386a94",
+      "accent_color": "#e8a23a",
+      "detail_profile": "reference_detailed_v2",
+      "features": [
+        "four all-terrain wheels",
+        "tire tread blocks",
+        "alloy hubs and bolts",
+        "beveled chassis",
+        "payload rails",
+        "lidar and stereo camera",
+        "lights and bumpers"
+      ],
+      "bytes": 379528,
+      "meshes": [
+        {
+          "name": "body",
+          "vertices": 122,
+          "triangles": 160
+        },
+        {
+          "name": "accent",
+          "vertices": 72,
+          "triangles": 24
+        },
+        {
+          "name": "rubber",
+          "vertices": 5896,
+          "triangles": 3456
+        },
+        {
+          "name": "alloy",
+          "vertices": 2154,
+          "triangles": 2064
+        },
+        {
+          "name": "dark_metal",
+          "vertices": 2286,
+          "triangles": 1812
+        },
+        {
+          "name": "optics",
+          "vertices": 326,
+          "triangles": 320
+        },
+        {
+          "name": "lights",
+          "vertices": 196,
+          "triangles": 192
+        },
+        {
+          "name": "tail_lights",
+          "vertices": 196,
+          "triangles": 192
+        },
+        {
+          "name": "panels",
+          "vertices": 82,
+          "triangles": 80
+        }
+      ],
+      "gltf_bounds": [
+        -1.0054999589920044,
+        0.0,
+        -0.925000011920929,
+        1.0054999589920044,
+        0.875,
+        0.925000011920929
+      ]
+    },
+    "TANK": {
+      "path": "models/tank.glb",
+      "label": "坦克",
+      "shape": "main_battle_tank",
+      "size_m": [
+        11.0,
+        3.5,
+        3.0
+      ],
+      "dimension_source": "planning_middle_demo/config/platform_planning_profiles.json#MBT.envelope",
+      "planning_profile_id": "MBT",
+      "anchor": "ground_contact",
+      "body_color": "#8a713f",
+      "accent_color": "#f3d793",
+      "detail_profile": "reference_detailed_v2",
+      "features": [
+        "continuous track belts",
+        "140 track grousers",
+        "road wheels and end wheels",
+        "suspension axles",
+        "separate compact hull and turret",
+        "barrel included in the overall length envelope",
+        "engine deck vents and lights"
+      ],
+      "bytes": 958408,
+      "meshes": [
+        {
+          "name": "body",
+          "vertices": 194,
+          "triangles": 184
+        },
+        {
+          "name": "dark_metal",
+          "vertices": 620,
+          "triangles": 376
+        },
+        {
+          "name": "optics",
+          "vertices": 36,
+          "triangles": 12
+        },
+        {
+          "name": "lights",
+          "vertices": 164,
+          "triangles": 160
+        },
+        {
+          "name": "panels",
+          "vertices": 36,
+          "triangles": 12
+        },
+        {
+          "name": "running_-1_rubber",
+          "vertices": 9108,
+          "triangles": 5712
+        },
+        {
+          "name": "running_-1_alloy",
+          "vertices": 2004,
+          "triangles": 1920
+        },
+        {
+          "name": "running_-1_dark_metal",
+          "vertices": 3108,
+          "triangles": 1416
+        },
+        {
+          "name": "running_1_rubber",
+          "vertices": 9108,
+          "triangles": 5712
+        },
+        {
+          "name": "running_1_alloy",
+          "vertices": 2004,
+          "triangles": 1920
+        },
+        {
+          "name": "running_1_dark_metal",
+          "vertices": 3108,
+          "triangles": 1416
+        },
+        {
+          "name": "turret",
+          "vertices": 102,
+          "triangles": 120
+        },
+        {
+          "name": "barrel",
+          "vertices": 226,
+          "triangles": 320
+        }
+      ],
+      "gltf_bounds": [
+        -5.5,
+        0.0,
+        -1.75,
+        5.5,
+        3.0,
+        1.75
+      ],
+      "planning_profile": {
+        "platform_id": "MBT",
+        "platform_name": "坦克",
+        "platform_type": "tracked_manned",
+        "planning": {
+          "planning_speed_mps": 15,
+          "max_acceleration_mps2": 1.2,
+          "max_deceleration_mps2": 2.0,
+          "mission_time_budget_s": 23040,
+          "mission_path_budget_m": 230400,
+          "min_turn_radius_ref_m": 38.198,
+          "can_stop_on_route": true,
+          "min_altitude_agl_m": null,
+          "max_altitude_agl_m": null,
+          "max_climb_mps": null,
+          "max_descent_mps": null
+        },
+        "turning_rule": {
+          "radius_floor_m": 10,
+          "speed_exponent": 1,
+          "min_continuous_speed_mps": 0
+        },
+        "envelope": {
+          "length_m": 11.0,
+          "width_m": 3.5,
+          "height_m": 3.0,
+          "horizontal_margin_m": 1.0,
+          "vertical_margin_m": 0.25,
+          "footprint_radius_m": 6.772
+        }
+      }
+    },
+    "PLANE": {
+      "path": "models/plane.glb",
+      "label": "固定翼无人机",
+      "shape": "fixed_wing",
+      "size_m": [
+        11.0,
+        20.7,
+        4.1
+      ],
+      "anchor": "body_center",
+      "body_color": "#d4dce0",
+      "accent_color": "#249b9a",
+      "detail_profile": "reference_detailed_v2",
+      "features": [
+        "lofted fuselage",
+        "airfoil wings",
+        "cockpit canopy",
+        "horizontal and vertical tail",
+        "aileron seams",
+        "propeller and spinner"
+      ],
+      "planning_profile_id": "FWUAV",
+      "dimension_source": "planning_middle_demo/config/platform_planning_profiles.json#FWUAV.envelope",
+      "bytes": 98460,
+      "meshes": [
+        {
+          "name": "body",
+          "vertices": 290,
+          "triangles": 448
+        },
+        {
+          "name": "accent",
+          "vertices": 758,
+          "triangles": 812
+        },
+        {
+          "name": "alloy",
+          "vertices": 306,
+          "triangles": 328
+        },
+        {
+          "name": "dark_metal",
+          "vertices": 140,
+          "triangles": 88
+        },
+        {
+          "name": "optics",
+          "vertices": 162,
+          "triangles": 192
+        },
+        {
+          "name": "panels",
+          "vertices": 772,
+          "triangles": 1024
+        }
+      ],
+      "gltf_bounds": [
+        -5.5,
+        -2.049999952316284,
+        -10.350000381469727,
+        5.5,
+        2.049999952316284,
+        10.350000381469727
+      ],
+      "planning_profile": {
+        "platform_id": "FWUAV",
+        "platform_name": "固定翼无人机",
+        "platform_type": "fixed_wing_uav",
+        "planning": {
+          "planning_speed_mps": 60,
+          "max_acceleration_mps2": 1.0,
+          "max_deceleration_mps2": 1.0,
+          "mission_time_budget_s": 57600,
+          "mission_path_budget_m": 2800000,
+          "min_turn_radius_ref_m": 100,
+          "can_stop_on_route": false,
+          "min_altitude_agl_m": 300,
+          "max_altitude_agl_m": 5000,
+          "max_climb_mps": 4,
+          "max_descent_mps": 3
+        },
+        "turning_rule": {
+          "radius_floor_m": 56.25,
+          "speed_exponent": 2,
+          "min_continuous_speed_mps": 45
+        },
+        "envelope": {
+          "length_m": 11.0,
+          "width_m": 20.7,
+          "height_m": 4.1,
+          "horizontal_margin_m": 15.0,
+          "vertical_margin_m": 5.0,
+          "footprint_radius_m": 26.721
+        }
+      }
+    },
+    "QUAV": {
+      "path": "models/quav.glb",
+      "label": "四旋翼无人机",
+      "shape": "quadrotor",
+      "size_m": [
+        0.6,
+        0.6,
+        0.35
+      ],
+      "dimension_source": "planning_middle_demo/config/platform_planning_profiles.json#QUAV.envelope",
+      "planning_profile_id": "QUAV",
+      "anchor": "body_center",
+      "body_color": "#aab2b7",
+      "accent_color": "#e5a444",
+      "detail_profile": "reference_detailed_v2",
+      "features": [
+        "four folding-style arms and hinge joints",
+        "four vertical motors",
+        "four two-bladed propellers",
+        "front camera and gimbal",
+        "landing struts and skids",
+        "battery lid and vents",
+        "forward vision sensors and navigation lights"
+      ],
+      "bytes": 210768,
+      "meshes": [
+        {
+          "name": "body",
+          "vertices": 530,
+          "triangles": 464
+        },
+        {
+          "name": "accent",
+          "vertices": 144,
+          "triangles": 48
+        },
+        {
+          "name": "rubber",
+          "vertices": 164,
+          "triangles": 160
+        },
+        {
+          "name": "alloy",
+          "vertices": 956,
+          "triangles": 888
+        },
+        {
+          "name": "dark_metal",
+          "vertices": 1554,
+          "triangles": 1076
+        },
+        {
+          "name": "optics",
+          "vertices": 456,
+          "triangles": 448
+        },
+        {
+          "name": "lights",
+          "vertices": 164,
+          "triangles": 160
+        },
+        {
+          "name": "tail_lights",
+          "vertices": 164,
+          "triangles": 160
+        },
+        {
+          "name": "panels",
+          "vertices": 82,
+          "triangles": 80
+        },
+        {
+          "name": "motor_1",
+          "vertices": 194,
+          "triangles": 256
+        },
+        {
+          "name": "rotor_1",
+          "vertices": 150,
+          "triangles": 160
+        },
+        {
+          "name": "motor_2",
+          "vertices": 194,
+          "triangles": 256
+        },
+        {
+          "name": "rotor_2",
+          "vertices": 150,
+          "triangles": 160
+        },
+        {
+          "name": "motor_3",
+          "vertices": 194,
+          "triangles": 256
+        },
+        {
+          "name": "rotor_3",
+          "vertices": 150,
+          "triangles": 160
+        },
+        {
+          "name": "motor_4",
+          "vertices": 194,
+          "triangles": 256
+        },
+        {
+          "name": "rotor_4",
+          "vertices": 150,
+          "triangles": 160
+        }
+      ],
+      "gltf_bounds": [
+        -0.30000001192092896,
+        -0.17499999701976776,
+        -0.30000001192092896,
+        0.30000001192092896,
+        0.17499999701976776,
+        0.30000001192092896
+      ],
+      "planning_profile": {
+        "platform_id": "QUAV",
+        "platform_name": "四旋翼无人机",
+        "platform_type": "quadrotor_uav",
+        "planning": {
+          "planning_speed_mps": 20,
+          "max_acceleration_mps2": 3.0,
+          "max_deceleration_mps2": 4.0,
+          "mission_time_budget_s": 1800,
+          "mission_path_budget_m": 14400,
+          "min_turn_radius_ref_m": 32.0,
+          "can_stop_on_route": true,
+          "min_altitude_agl_m": 10,
+          "max_altitude_agl_m": 120,
+          "max_climb_mps": 3,
+          "max_descent_mps": 2
+        },
+        "turning_rule": {
+          "radius_floor_m": 0,
+          "speed_exponent": 2,
+          "min_continuous_speed_mps": 0
+        },
+        "envelope": {
+          "length_m": 0.6,
+          "width_m": 0.6,
+          "height_m": 0.35,
+          "horizontal_margin_m": 2.0,
+          "vertical_margin_m": 0.25,
+          "footprint_radius_m": 2.425
+        }
+      }
+    }
+  },
+  "vendor": {
+    "module": "vendor/three-r187.mjs",
+    "three_version": "0.187.0"
+  },
+  "provenance": {
+    "shared_source_package_sha256": "6d492f44cde92ac6a528b85b30993844dcaf53e713d1b6557114a72c451a3d87",
+    "shared_map_sha256": "7aaf8d33440c5db2e76f35d33302473f68f53b4deacc7b51f5b4396be3d05f54",
+    "build_sources": {
+      "configs/visualization3d/build.json": "eb5554fae45c49034771015eff5b185da2c26955d77cefa740a7c795b8149ca5",
+      "planning_middle_demo/assets_src/visualization3d/platforms.json": "326d93ec5f5f5a5d5f59545a913c7fa2efa938a93e1d140c11f936798c0669c6",
+      "tools/assets3d/build_assets.py": "81b204b65e3b25a4c2eccdb59a5da056cd21ffebcdac79c43681936ce6b81c71",
+      "tools/assets3d/glb.py": "478797750c4e44c3ae3fa30a674d32413d28884e7c8196e1e655ad2a1571f7d1",
+      "tools/assets3d/vendor_entry.mjs": "1f33ea1f9d1a16e7734d97c5bd154060bc1aa37c0d592e49f5251153e665d184",
+      "tools/assets3d/package.json": "d388b1f6f270ec203b2e8951be26342eb5a10a6fbab55c3c0de1f59af7338963",
+      "tools/assets3d/package-lock.json": "b531a890e162c87e779bca40c7f75423d0f1666d7add1531a9b1964cf35671d9",
+      "tools/convert_sdf_map.py": "7b6d0fdbb514d948270b2ea957e766cb03bf4d4a7212bde9bec2141f5effc6c8",
+      "planning_middle_demo/interop/urban_maps/overture_local/map.json": "7aaf8d33440c5db2e76f35d33302473f68f53b4deacc7b51f5b4396be3d05f54",
+      "planning_middle_demo/interop/urban_maps/overture_local/source_hashes.json": "151b66d3a30d4419e4a159a4b154c689380a802ec64cc0f77ad7793407eed1ad",
+      "planning_middle_demo/config/platform_planning_profiles.json": "3c44974f16e73380e15decdd8947f1e43c2f09b607dc4563d25947eba2e00aab",
+      "planning_middle_demo/assets_src/visualization3d/references.json": "20f00bc7dced19f3a5dde35dad6fdcc87092dad3b0d1dccad98e3d6f83516ba9",
+      "tools/assets3d/detailed_models.py": "768d8bbc9821bbda699881cf685408a19c187ccf5ea0c646effbbcc3354e5fed"
+    },
+    "incremental_build": {
+      "base_bundle": "v3",
+      "base_manifest_sha256": "91a2376eb1f1b757ecd704528bde187fa26185d335275308efd91680c8bcff94",
+      "inherited": [
+        "maps",
+        "vendor",
+        "licenses"
+      ],
+      "regenerated": [
+        "models"
+      ],
+      "script_sha256": "f1c8e1fccb234ca08e59ed1def510643ac5a94b68c2ee2dc70e946bc553003fb"
+    },
+    "metadata_refresh": {
+      "date": "2026-11-27",
+      "reason": "Move scratch and validation outputs out of curated outputs",
+      "parent_bundle": "v12",
+      "parent_manifest_sha256": "362fdfcfdf7cf7e77d291c829e8348c629dc880edc592f6fad28027bae550876",
+      "binary_assets_unchanged": true
+    },
+    "profile_metadata_refresh": {
+      "source_bundle": "planning_middle_demo/assets/visualization3d/v7",
+      "source_manifest_sha256": "a79db10f5205e2962af15f5707736dac05ad55aa5fc2a739128baac99046bd74",
+      "reason": "Acceleration/deceleration tuning for continuous local motion; envelopes and all geometry unchanged",
+      "unchanged_geometry": {
+        "licenses/map-feature-sources.json.gz": "de2123eb8a98e398a27ef4b447767171e1388f5ba3e9f49bc2dfefd724f25edd",
+        "licenses/map-provenance.json": "44e4526309fa546aba1fd1f3648a33b5b44fd6de1af8c6a30ca7ed22bde95aa1",
+        "licenses/MAP_SOURCE.md": "ea565bc5a2dcadc61a010affb56814c113f9b586534023bb6393dce694c2b7f8",
+        "licenses/platform-references.json": "12bb7489a1b92df784b1f1ba7d876a07ef04cdedd9e4c190f66eb851446267d3",
+        "maps/overture/full/buildings.json": "16e5e06809a880b7f6a3487937b9df1f7d48fa6ad836010c8bdbc2df81440325",
+        "maps/overture/full/scene.glb": "3562c9fabf2cb83cfd3b5cd281b8bc8a786dc68be92d28eff7354a249ea72642",
+        "maps/overture/local/buildings.json": "62ae1b1198263ab50bd79c24f964d33fbf6631c118e317178a02d57513e1c685",
+        "maps/overture/local/scene.glb": "7d72fd379155f952e01b24f3bc3559550f61822172c7e813d38c26e375e8197d",
+        "models/plane.glb": "fd95db9419f7488cc9daf1556a21ee2bdbd0a65ad8bb7e9049c9e21ddc4862c8",
+        "models/quav.glb": "f055fd244b0dfd634d92911156252f979f2b9fa11862705eed4097dfde688e9e",
+        "models/tank.glb": "9acc5037561942a1d5d9900d3513449bca3435dd39f5b6217fbf88843dabcd5c",
+        "models/ugv.glb": "d6d7194297a400a2aed75dbacbdf8692f99420c93759c301fe777cfaa3c884eb",
+        "vendor/three-r187.mjs": "32c5a7df15800204dbffff877e3bf24f6992c6538fe6c4996dd7a5870e06e6ae",
+        "vendor/THREE_LICENSE.txt": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc"
+      }
+    },
+    "model_rebuild": {
+      "source_bundle": "planning_middle_demo/assets/visualization3d/v11",
+      "source_manifest_sha256": "784829a7cd0ebb40ee9ee0a8d6c08316a605ac25e9c7196e3a7349aea569fc73",
+      "reason": "Conventional fixed-wing display restored; no flying-wing model; model binaries rebuilt and verified map/vendor resources reused"
+    }
+  },
+  "files": {
+    "licenses/map-feature-sources.json.gz": {
+      "sha256": "de2123eb8a98e398a27ef4b447767171e1388f5ba3e9f49bc2dfefd724f25edd",
+      "bytes": 1119737
+    },
+    "licenses/map-provenance.json": {
+      "sha256": "44e4526309fa546aba1fd1f3648a33b5b44fd6de1af8c6a30ca7ed22bde95aa1",
+      "bytes": 5133
+    },
+    "licenses/MAP_SOURCE.md": {
+      "sha256": "ea565bc5a2dcadc61a010affb56814c113f9b586534023bb6393dce694c2b7f8",
+      "bytes": 2460
+    },
+    "licenses/platform-references.json": {
+      "sha256": "20f00bc7dced19f3a5dde35dad6fdcc87092dad3b0d1dccad98e3d6f83516ba9",
+      "bytes": 3082
+    },
+    "models/catalog.json": {
+      "sha256": "8b0e11c6b19568200c94cbdf4cd98a4c2754df519884c70d59921a81d7124d6c",
+      "bytes": 11925
+    },
+    "models/plane.glb": {
+      "sha256": "fcb561b55e9a9e1a10d7f5b0d580fd949e497f5dca866aeea77c383dbbcd656d",
+      "bytes": 98460
+    },
+    "models/quav.glb": {
+      "sha256": "83cf18e9ae152ef2e3535ebb117f409f9cc2fe2c0b416c776381fdf094370135",
+      "bytes": 210768
+    },
+    "models/tank.glb": {
+      "sha256": "57cadb3e2e21be819cdbcf8ccf505c236b0b9f1518ec55176ad10ea47520115b",
+      "bytes": 958408
+    },
+    "models/ugv.glb": {
+      "sha256": "8b14777d25356804ec3077a9bec0fda40123b89f67acbfc87de1b3fd8a153882",
+      "bytes": 379528
+    },
+    "vendor/three-r187.mjs": {
+      "sha256": "32c5a7df15800204dbffff877e3bf24f6992c6538fe6c4996dd7a5870e06e6ae",
+      "bytes": 815795
+    },
+    "vendor/THREE_LICENSE.txt": {
+      "sha256": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
+      "bytes": 1081
+    },
+    "maps/overture/full/buildings.json": {
+      "sha256": "16e5e06809a880b7f6a3487937b9df1f7d48fa6ad836010c8bdbc2df81440325",
+      "bytes": 6318085
+    },
+    "maps/overture/full/scene.glb": {
+      "sha256": "3562c9fabf2cb83cfd3b5cd281b8bc8a786dc68be92d28eff7354a249ea72642",
+      "bytes": 20368488
+    },
+    "maps/overture/local/buildings.json": {
+      "sha256": "62ae1b1198263ab50bd79c24f964d33fbf6631c118e317178a02d57513e1c685",
+      "bytes": 59839
+    },
+    "maps/overture/local/scene.glb": {
+      "sha256": "7d72fd379155f952e01b24f3bc3559550f61822172c7e813d38c26e375e8197d",
+      "bytes": 441376
+    }
+  },
+  "status": "active_workbench_runtime_assets"
+}
