@@ -106,7 +106,8 @@ def run_seed(seed, directory, capture=None, edit=None, recorder=None, progress=N
     from interop.message import parse_message
     from interop.runtime import InteropPlanner, nav_from_scenario
     from run_demo_v2 import simulate
-    scenario = deepcopy(seed['scenario'])
+    from interop.identifiers import normalize_robot_document
+    scenario = normalize_robot_document(seed['scenario'])
     bundle = scenario['_meta']['interop']
     parsed = parse_message(bundle['message'], bundle['formation'])
     config = seed['config']

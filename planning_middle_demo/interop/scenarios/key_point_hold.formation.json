@@ -913,10 +913,10 @@
         "payload_kg": 22.7
       },
       {
-        "unit_id": "QUAV-51",
+        "unit_id": "QUAV-41",
         "platform_type": "quadrotor_uav",
         "platform_class": "QUAV",
-        "robot_id": 51,
+        "robot_id": 41,
         "capabilities": {
           "RCN": 3,
           "STK": 0,
@@ -935,10 +935,10 @@
         "status": "READY"
       },
       {
-        "unit_id": "QUAV-52",
+        "unit_id": "QUAV-42",
         "platform_type": "quadrotor_uav",
         "platform_class": "QUAV",
-        "robot_id": 52,
+        "robot_id": 42,
         "capabilities": {
           "RCN": 3,
           "STK": 0,
@@ -957,10 +957,10 @@
         "status": "READY"
       },
       {
-        "unit_id": "QUAV-53",
+        "unit_id": "QUAV-43",
         "platform_type": "quadrotor_uav",
         "platform_class": "QUAV",
-        "robot_id": 53,
+        "robot_id": 43,
         "capabilities": {
           "RCN": 3,
           "STK": 0,
@@ -979,10 +979,10 @@
         "status": "READY"
       },
       {
-        "unit_id": "QUAV-54",
+        "unit_id": "QUAV-44",
         "platform_type": "quadrotor_uav",
         "platform_class": "QUAV",
-        "robot_id": 54,
+        "robot_id": 44,
         "capabilities": {
           "RCN": 3,
           "STK": 0,
@@ -1001,10 +1001,10 @@
         "status": "READY"
       },
       {
-        "unit_id": "QUAV-55",
+        "unit_id": "QUAV-45",
         "platform_type": "quadrotor_uav",
         "platform_class": "QUAV",
-        "robot_id": 55,
+        "robot_id": 45,
         "capabilities": {
           "RCN": 3,
           "STK": 0,
@@ -1023,10 +1023,10 @@
         "status": "READY"
       },
       {
-        "unit_id": "QUAV-56",
+        "unit_id": "QUAV-46",
         "platform_type": "quadrotor_uav",
         "platform_class": "QUAV",
-        "robot_id": 56,
+        "robot_id": 46,
         "capabilities": {
           "RCN": 3,
           "STK": 0,
@@ -1045,10 +1045,10 @@
         "status": "READY"
       },
       {
-        "unit_id": "QUAV-57",
+        "unit_id": "QUAV-47",
         "platform_type": "quadrotor_uav",
         "platform_class": "QUAV",
-        "robot_id": 57,
+        "robot_id": 47,
         "capabilities": {
           "RCN": 3,
           "STK": 0,
@@ -1067,10 +1067,10 @@
         "status": "READY"
       },
       {
-        "unit_id": "QUAV-58",
+        "unit_id": "QUAV-48",
         "platform_type": "quadrotor_uav",
         "platform_class": "QUAV",
-        "robot_id": 58,
+        "robot_id": 48,
         "capabilities": {
           "RCN": 3,
           "STK": 0,
@@ -1089,10 +1089,10 @@
         "status": "READY"
       },
       {
-        "unit_id": "QUAV-59",
+        "unit_id": "QUAV-49",
         "platform_type": "quadrotor_uav",
         "platform_class": "QUAV",
-        "robot_id": 59,
+        "robot_id": 49,
         "capabilities": {
           "RCN": 3,
           "STK": 0,
@@ -1111,10 +1111,10 @@
         "status": "READY"
       },
       {
-        "unit_id": "QUAV-60",
+        "unit_id": "QUAV-50",
         "platform_type": "quadrotor_uav",
         "platform_class": "QUAV",
-        "robot_id": 60,
+        "robot_id": 50,
         "capabilities": {
           "RCN": 3,
           "STK": 0,

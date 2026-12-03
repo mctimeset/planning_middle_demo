@@ -1,0 +1,20 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>接口接收与状态</title>
+<style>body{font:16px system-ui;background:#f3f6f5;color:#253b36;max-width:1120px;margin:30px auto;padding:0 16px;box-sizing:border-box}section{background:white;padding:22px;margin:16px 0;border-radius:12px}textarea{box-sizing:border-box;width:100%;height:230px;font:14px Consolas,monospace}button,select,input{padding:9px;margin:6px}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#286b58}label{display:inline-block}</style>
+<a href="/">← 返回工作台</a><h1>接口接收与状态</h1>
+<p>统一世界坐标：X向东、Y向北、Z向上，单位米，原点(0,0,0)。JSON坐标直接用于当前地图。</p>
+<section><h2>接收默认配置</h2><label>地图<select id="map"></select></label><label>运行上限<input id="ticks" type="number" min="10" max="7200"></label><label>默认优化目标<select id="objective"><option value="makespan">时效优先</option><option value="energy">能耗优先</option><option value="exposure">暴露度优先</option></select></label><button id="save">保存默认配置</button><pre id="status"></pre></section>
+<section><h2>顶级任务</h2><textarea id="top"></textarea><button data-send="top" data-action="preview">校验</button><button data-send="top">接收并启动</button></section>
+<section><h2>人工ZKK命令</h2><textarea id="command"></textarea><button data-send="command" data-action="preview">校验</button><button data-send="command">接收并执行</button></section>
+<section><h2>处理结果</h2><pre id="result">等待请求</pre></section>
+<section><h2>下级平台反馈</h2><p>订阅话题 /marl/feedback/state，消息类型 std_msgs/msg/String。此处显示已接收的平台状态。</p><pre id="feedback"></pre></section>
+<script>
+const el=id=>document.getElementById(id);
+el('top').value=JSON.stringify({battle_id:'1753071234',team_id:1,goal_id:'GW-TOP-001',goal_type:2,area_points:[{x:-1068,y:658,z:0},{x:-968,y:658,z:0},{x:-968,y:738,z:0},{x:-1068,y:738,z:0}]},null,2);
+el('command').value=JSON.stringify({battle_id:'1753071234',team_id:1,commandType:{text:'ZLL',index:1,type:6},commandIds:[101],params:{point:{x:120,y:80,z:0}}},null,2);
+async function request(path,data){const r=await fetch(path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const v=await r.json();if(!r.ok)throw Error(v.error||r.status);return v;}
+function summary(v){return {success:v.success,valid:v.valid,accepted:v.accepted,execution_state:v.execution_state,run:v.run,command:v.command,top_task:v.top_task,input_contract:v.input_contract,coordinate_system:v.adaptation?.coordinate_system||v.adaptation?.coordinate,tasks:v.message?.tasks?.map(t=>({task_id:t.task_id,task_type:t.task_type,target:t.target,window:t.window,min_units:t.min_units,max_units:t.max_units,objective:t.params?.objective})),warnings:v.adaptation?.warnings,note:v.note};}
+async function refresh(initial=false){try{const s=await request('/api/interfaces/status');el('status').textContent=JSON.stringify({map:s.map_id,bounds:s.coordinate_system.bounds,battle_id:s.battle_id},null,2);el('feedback').textContent=JSON.stringify(s.feedback,null,2);if(initial){const maps=await request('/api/maps');for(const m of maps.maps||maps){const o=document.createElement('option');o.value=m.id;o.textContent=m.label;el('map').append(o);}el('map').value=s.defaults.default_map;el('ticks').value=s.defaults.default_max_ticks;el('objective').value=s.defaults.default_objective;}}catch(e){el('status').textContent=e.message;}}
+document.querySelectorAll('[data-send]').forEach(b=>b.onclick=async()=>{b.disabled=true;el('result').textContent='正在处理…';try{const type=b.dataset.send;const path=type==='top'?'task':'command';const v=await request('/api/zkk/'+path+(b.dataset.action?'/preview':''),JSON.parse(el(type).value));el('result').textContent=JSON.stringify(summary(v),null,2);}catch(e){el('result').textContent=e.message;}finally{b.disabled=false;}});
+el('save').onclick=async()=>{try{el('result').textContent=JSON.stringify(await request('/api/interfaces/defaults',{default_map:el('map').value,default_max_ticks:Number(el('ticks').value),default_objective:el('objective').value}),null,2);}catch(e){el('result').textContent=e.message;}};
+refresh(true);setInterval(()=>refresh(),1500);
+</script></html>

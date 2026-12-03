@@ -5,6 +5,8 @@ from .message import _validate_target
 
 
 def validate_plan_document(data):
+    from .identifiers import normalize_robot_document
+    data=normalize_robot_document(data)
     problems = []
     if not isinstance(data, dict):
         return ["计划根节点必须是对象"]
@@ -73,11 +75,11 @@ def validate_plan_document(data):
             problems.append(path + " 必须是对象")
             continue
         robot = item.get("robot_id")
-        if type(robot) is not int or not 1 <= robot <= 60:
-            problems.append(path + ".robot_id 必须是1至60的整数")
+        if type(robot) is not int or not 1 <= robot <= 50:
+            problems.append(path + ".robot_id 必须是1至50的整数")
         if not text(item.get("topic")):
             problems.append(path + ".topic 必须是非空字符串")
-        elif type(robot) is int and 1 <= robot <= 60:
+        elif type(robot) is int and 1 <= robot <= 50:
             from .model import robot_topic
             if item["topic"] != robot_topic(robot):
                 problems.append(path + ".topic 与robot_id不一致")

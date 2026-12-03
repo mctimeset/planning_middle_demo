@@ -60,7 +60,7 @@
         2.0,
         0.2
       ],
-      "sample": "robot_051",
+      "sample": "robot_041",
       "can_climb": true
     }
   },
@@ -1546,8 +1546,8 @@
       "collision_count": 1
     },
     {
-      "no": 51,
-      "name": "robot_051",
+      "no": 41,
+      "name": "robot_041",
       "kind": "QUAV",
       "kind_label": "四旋翼无人机",
       "source_no": 41,
@@ -1580,8 +1580,8 @@
       "collision_count": 1
     },
     {
-      "no": 52,
-      "name": "robot_052",
+      "no": 42,
+      "name": "robot_042",
       "kind": "QUAV",
       "kind_label": "四旋翼无人机",
       "source_no": 42,
@@ -1614,8 +1614,8 @@
       "collision_count": 1
     },
     {
-      "no": 53,
-      "name": "robot_053",
+      "no": 43,
+      "name": "robot_043",
       "kind": "QUAV",
       "kind_label": "四旋翼无人机",
       "source_no": 43,
@@ -1648,8 +1648,8 @@
       "collision_count": 1
     },
     {
-      "no": 54,
-      "name": "robot_054",
+      "no": 44,
+      "name": "robot_044",
       "kind": "QUAV",
       "kind_label": "四旋翼无人机",
       "source_no": 44,
@@ -1682,8 +1682,8 @@
       "collision_count": 1
     },
     {
-      "no": 55,
-      "name": "robot_055",
+      "no": 45,
+      "name": "robot_045",
       "kind": "QUAV",
       "kind_label": "四旋翼无人机",
       "source_no": 45,
@@ -1716,8 +1716,8 @@
       "collision_count": 1
     },
     {
-      "no": 56,
-      "name": "robot_056",
+      "no": 46,
+      "name": "robot_046",
       "kind": "QUAV",
       "kind_label": "四旋翼无人机",
       "source_no": 46,
@@ -1750,8 +1750,8 @@
       "collision_count": 1
     },
     {
-      "no": 57,
-      "name": "robot_057",
+      "no": 47,
+      "name": "robot_047",
       "kind": "QUAV",
       "kind_label": "四旋翼无人机",
       "source_no": 47,
@@ -1784,8 +1784,8 @@
       "collision_count": 1
     },
     {
-      "no": 58,
-      "name": "robot_058",
+      "no": 48,
+      "name": "robot_048",
       "kind": "QUAV",
       "kind_label": "四旋翼无人机",
       "source_no": 48,
@@ -1818,8 +1818,8 @@
       "collision_count": 1
     },
     {
-      "no": 59,
-      "name": "robot_059",
+      "no": 49,
+      "name": "robot_049",
       "kind": "QUAV",
       "kind_label": "四旋翼无人机",
       "source_no": 49,
@@ -1852,8 +1852,8 @@
       "collision_count": 1
     },
     {
-      "no": 60,
-      "name": "robot_060",
+      "no": 50,
+      "name": "robot_050",
       "kind": "QUAV",
       "kind_label": "四旋翼无人机",
       "source_no": 50,

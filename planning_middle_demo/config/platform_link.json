@@ -1,0 +1,249 @@
+{
+  "format": "platform-link-config/v1",
+  "review_date": "2026-11-18",
+  "source_documents": [
+    "11_safe.docx",
+    "22_need.docx"
+  ],
+  "battle_id": "1753071234",
+  "team_id": 1,
+  "red_team_id": 2,
+  "client_id": "ai-server",
+  "car_id": {
+    "rule": "team_prefix",
+    "team_stride": 100,
+    "explicit_field": "car_id",
+    "allow_explicit": true,
+    "note": "默认 CarID = 阵营×100 + 机器人编号（蓝方 101~150，红方 201~250），与 11_safe/22_need 示例的 101/201 一致；也可在编成表 unit 上显式写 car_id。"
+  },
+  "class_bindings": {
+    "UGV": {
+      "family": "ugv",
+      "inbound": "UploadCarlnfo",
+      "outbound": "A2U",
+      "actor_type": 0
+    },
+    "MBT": {
+      "family": "ugv",
+      "inbound": "UploadCarlnfo",
+      "outbound": "A2U",
+      "actor_type": 0
+    },
+    "FWUAV": {
+      "family": "uav",
+      "inbound": "UploadUAVInfo",
+      "outbound": "A2UAV",
+      "actor_type": 0
+    },
+    "QUAV": {
+      "family": "uav",
+      "inbound": "UploadUAVInfo",
+      "outbound": "A2UAV",
+      "actor_type": 0
+    }
+  },
+  "frames": {
+    "zero_axis": "north",
+    "clockwise": true,
+    "speed_scale": 1.0,
+    "control_type": 1,
+    "steer_wheel": 0.0,
+    "default_uav_altitude_m": 0.0,
+    "identify_by_default": false,
+    "identify_jtypes": [
+      "recon",
+      "patrol"
+    ],
+    "note": "x东、y北、z上；位置单位米；航向正北0度、顺时针。"
+  },
+  "telemetry": {
+    "coordinate_mode": "scene",
+    "strict_battle_id": true,
+    "auto_register_unknown": true,
+    "gasoline_from_battery": true,
+    "sync_battery_from_fuel": true,
+    "sync_ammo": true,
+    "zero_fuel_is_dead": false,
+    "detection_dedupe_m": 5.0,
+    "local_telemetry": {
+      "emit_ugv": true,
+      "emit_uav": true,
+      "forward_targets": false
+    },
+    "note": "Coordinate直接使用地图世界坐标，单位米。"
+  },
+  "goal_window_margin_s": 120.0,
+  "goal_type_map": {
+    "1": {
+      "task_type": "T-SEC",
+      "target_kind": "area",
+      "goal_name": "编队机动",
+      "priority": 3,
+      "min_units": 2,
+      "max_units": null,
+      "duration_s": 160.0,
+      "params": {}
+    },
+    "2": {
+      "task_type": "T-RCN",
+      "target_kind": "area",
+      "goal_name": "协同侦查",
+      "priority": 3,
+      "min_units": 2,
+      "max_units": null,
+      "duration_s": 180.0,
+      "params": {}
+    },
+    "3": {
+      "task_type": "T-ASL",
+      "target_kind": "point",
+      "goal_name": "协同DJJ",
+      "priority": 3,
+      "min_units": 3,
+      "max_units": null,
+      "duration_s": 140.0,
+      "params": {
+        "effect": "damage",
+        "payload_required": 4.0,
+        "required_level": 6.0,
+        "required_duration": 10.0
+      }
+    },
+    "4": {
+      "task_type": "T-HLD",
+      "target_kind": "point",
+      "goal_name": "要地DKK",
+      "priority": 3,
+      "min_units": 1,
+      "max_units": null,
+      "duration_s": 180.0,
+      "params": {}
+    },
+    "5": {
+      "task_type": "T-PTL",
+      "target_kind": "patrol_area",
+      "goal_name": "巡逻值守",
+      "priority": 3,
+      "min_units": 2,
+      "max_units": null,
+      "duration_s": 180.0,
+      "params": {
+        "follow_boundary": true,
+        "cycles": 1
+      }
+    }
+  },
+  "manual_command": {
+    "index_to_types": {
+      "0": [
+        4,
+        5
+      ],
+      "1": [
+        3,
+        6
+      ],
+      "2": [
+        1,
+        2
+      ]
+    },
+    "type_labels": {
+      "1": "侦察",
+      "2": "巡逻",
+      "3": "驻守",
+      "4": "掩护",
+      "5": "JHH",
+      "6": "ZLL"
+    },
+    "type_map": {
+      "1": {
+        "task_type": "T-RCN",
+        "target_kind": "area",
+        "demo": "crossroad_recon",
+        "goal_name": "人工侦察",
+        "duration_s": 180.0
+      },
+      "2": {
+        "task_type": "T-PTL",
+        "target_kind": "patrol_area",
+        "demo": "area_patrol",
+        "goal_name": "人工巡逻",
+        "duration_s": 240.0
+      },
+      "3": {
+        "task_type": "T-HLD",
+        "target_kind": "key_point",
+        "demo": "key_point_hold",
+        "goal_name": "人工驻守",
+        "duration_s": 200.0,
+        "seat_radius_m": 14.0
+      },
+      "4": {
+        "task_type": "T-SEC",
+        "target_kind": "defense_area",
+        "demo": "area_containment",
+        "goal_name": "人工掩护",
+        "duration_s": 240.0,
+        "area_radius_m": 45.0,
+        "target_slot": "intruder"
+      },
+      "5": {
+        "task_type": "T-ASL",
+        "target_kind": "point",
+        "demo": "asl_junction",
+        "goal_name": "人工JHH",
+        "duration_s": 200.0,
+        "area_radius_m": 40.0,
+        "target_slot": "assault"
+      },
+      "6": {
+        "task_type": "T-HLD",
+        "target_kind": "key_point",
+        "demo": "key_point_hold",
+        "goal_name": "人工ZLL",
+        "duration_s": 200.0,
+        "seat_radius_m": 14.0
+      }
+    },
+    "max_ticks_margin_s": 150.0,
+    "window_margin_s": 300.0,
+    "note": "命令类型→任务类型的映射。index 只约束 params 形状，type 决定任务；改这张表即可调整对接，不需要改代码。window_margin_s 是命令任务的时间窗余量：作业时长从“控制/封控建立”起算，窗口必须覆盖进场时间。",
+    "default_speed_ratio": 0.6,
+    "uav_identify_types": [
+      1,
+      2
+    ],
+    "jhh_type": 5
+  },
+  "command_labels": {
+    "patrol": "巡逻",
+    "recon": "侦察",
+    "blockade": "封控",
+    "hold": "坚守",
+    "assault": "突击",
+    "T-PTL": "巡逻值守",
+    "T-RCN": "协同侦查",
+    "T-SEC": "区域封控",
+    "T-HLD": "要点坚守",
+    "T-ASL": "机动突击"
+  },
+  "summary": {
+    "control_mode": "intelligent",
+    "command_png": "/static/img/command.png",
+    "formation_id": 1,
+    "actor_id_source": "robot_no",
+    "default_speed_mps": 6.0,
+    "stronghold": {
+      "red_occupy_time": 0,
+      "blue_occupy_time": 0,
+      "stronghold_scope": 0,
+      "occupy_victory_time": 0,
+      "position": null
+    },
+    "map_bounds": null,
+    "event_time_base": "2026-07-29T16:35:21"
+  },
+  "max_events": 5000,
+  "max_outbox": 100000
+}
