@@ -123,6 +123,20 @@ class Behavior:
         kind = str((self.platform_caps.get(pid) or {}).get('kind') or '')
         return kind if kind in ('UGV', 'TANK') else None
 
+    def sensor_radius_for(self, pid, can_climb=None, default=None):
+        """Resolve task perception by platform class, falling back to legacy radii."""
+        cap = self.platform_caps.get(pid) or {}
+        kind = cap.get('kind')
+        if can_climb is None:
+            can_climb = cap.get('can_climb', pid in getattr(self, 'air_pids', ()))
+        overrides = self.params.get('sensor_radius_by_class_m') or {}
+        if kind in overrides:
+            return float(overrides[kind])
+        legacy = self.params.get('sensor_radius_m', default)
+        if isinstance(legacy, dict):
+            legacy = legacy.get('air' if can_climb else 'ground', default)
+        return float(legacy) if legacy is not None else None
+
     def _strict_ground_router(self):
         router = getattr(self.nav, 'route_router', None)
         return (router
@@ -436,7 +450,7 @@ class PatrolBehavior(Behavior):
         for pid in self.pids:
             group = 'air' if caps.get(pid, {}).get('can_climb') else 'ground'
             self.patrol_groups[group].append(pid)
-            radius = (self.params.get('sensor_radius_m') or {}).get(group)
+            radius = self.sensor_radius_for(pid, group == 'air')
             if radius:
                 self.sensor_radii[pid] = float(radius)
         self._configure_air_orbit()
@@ -2004,7 +2018,7 @@ class PatrolBehavior(Behavior):
         for key in list(self.target_last_reports):
             if key == old_pid or isinstance(key, tuple) and len(key)>1 and key[1] == old_pid:
                 del self.target_last_reports[key]
-        radius = (self.params.get('sensor_radius_m') or {}).get(group_name)
+        radius = self.sensor_radius_for(new_pid, group_name == 'air')
         if radius:
             self.sensor_radii[new_pid] = float(radius)
 
@@ -2547,7 +2561,7 @@ class ContainmentBehavior(Behavior):
         self._last_poses = {
             pid: tuple(pose[:2]) for pid, pose in poses.items()}
         p = self.params
-        warn_range = float(p['warn_range_m'] or p['sensor_radius_m'])
+        warn_range = float(p['warn_range_m']) if p['warn_range_m'] else None
         targets_out = dict(self.posts)
         loiter_radius = {}
         self._on_post = {}
@@ -2849,8 +2863,7 @@ class ContainmentBehavior(Behavior):
             return
 
         if target.detected_t is None:
-            observer = self._nearest_observer(poses, target.pos,
-                                              float(p['sensor_radius_m']))
+            observer = self._nearest_observer(poses, target.pos)
             if observer is None:
                 return
             target.detected_t = round(t, 2)
@@ -2960,15 +2973,16 @@ class ContainmentBehavior(Behavior):
                   pos=[round(v, 2) for v in target.pos])
         self._log(t, 'breach', target=target.id, pid=pid)
 
-    def _nearest_observer(self, poses, point, radius):
-        best, best_d = None, radius
+    def _nearest_observer(self, poses, point, radius=None):
+        best, best_d = None, float('inf')
         for pid in self.posts:
             if pid in self.lost_pids:
                 continue
             if not self._on_post.get(pid) and self.control_established_at is not None:
                 continue      # 离位平台不算在监视范围内
             d = distance(poses[pid], point)
-            if d <= best_d:
+            reach = self.sensor_radius_for(pid) if radius is None else radius
+            if d <= reach and d <= best_d:
                 best, best_d = pid, d
         return best
 
@@ -3030,13 +3044,14 @@ class ContainmentBehavior(Behavior):
                    if self.roles.get(pid, '').startswith(('boundary', 'gate'))]
         manned = [pid for pid in tracked
                   if pid not in self.lost_pids and self._on_post.get(pid)]
-        observers = [tuple(poses[pid])[:2] for pid in manned]
+        observer_pids = list(manned)
         # 空中监视也算观察者：它在封控区上方盘旋，探测圈覆盖整片区域。
         for pid in getattr(self, 'air_pids', []):
             if pid not in self.lost_pids:
-                observers.append(tuple(poses[pid])[:2])
+                observer_pids.append(pid)
+        observers = [tuple(poses[pid])[:2] for pid in observer_pids]
         coverage = geom.coverage_ratio(self.samples, observers,
-                                       float(p['sensor_radius_m']))
+                                       [self.sensor_radius_for(pid) for pid in observer_pids])
         self.coverage_sum += coverage * dt
         self.coverage_t += dt
         post_count = max(1, len([pid for pid in tracked
@@ -3482,8 +3497,7 @@ class AreaReconBehavior(ReconBehavior):
             self.metrics['unreachable_ground_cells'] = len(unreachable)
             self.metrics['cells'] = len(self.cells)
         self._rebalance_sectors()
-        radii = self.params['sensor_radius_m']
-        self.sensor_radii = {pid: float(radii['air' if pid in self.air_pids else 'ground'])
+        self.sensor_radii = {pid: self.sensor_radius_for(pid, pid in self.air_pids)
                              for pid in self.pids}
         self.air_search_speed_effective_mps = self._air_search_speed_limit()
         requested_orbit = self.params.get('air_search_orbit_radius_m', 8.0)
@@ -4254,10 +4268,8 @@ class AreaReconBehavior(ReconBehavior):
         self.air_pids.discard(new_pid)
         if can_climb:
             self.air_pids.add(new_pid)
-        radii = self.params['sensor_radius_m']
         self.sensor_radii.pop(old_pid, None)
-        self.sensor_radii[new_pid] = float(
-            radii['air' if can_climb else 'ground'])
+        self.sensor_radii[new_pid] = self.sensor_radius_for(new_pid, can_climb)
         self.sweep_samples.pop(old_pid, None)
         self.sweep_samples.pop(new_pid, None)
         if self.track_pid == old_pid:
@@ -7203,8 +7215,11 @@ class KeepBehavior(Behavior):
         # its centre.  Allow the real orbital radius plus a capture margin.
         radius = self._air_watch_radius() + max(
             40.0, 0.35 * self._air_watch_radius())
-        return any(distance(tuple(poses[pid])[:2], tuple(self.key_point))
-                   <= radius for pid in alive)
+        return any(distance(tuple(poses[pid])[:2], tuple(self.key_point)) <= radius
+                   and (not self.params.get('sensor_radius_by_class_m') or
+                        geom.coverage_ratio(self.samples, [tuple(poses[pid])[:2]],
+                                            self.sensor_radius_for(pid)) > 0)
+                   for pid in alive)
 
     def _track_control(self, poses, t, dt):
         p = self.params
@@ -7260,7 +7275,7 @@ class KeepBehavior(Behavior):
                           under_s=round(self.under_s, 1))
                 self._log(t, 'control_lost', posts=count)
 
-    def _gap_bearings(self, observers):
+    def _gap_bearings(self, observers, radii=None):
         """要点周围哪些方位没有被"在位阵位"的探测圈覆盖（度，0°=北）。
 
         覆盖按阵位平台的圆形探测半径算，不是按扇区：扇区只表示"威胁来自哪里"，
@@ -7269,11 +7284,11 @@ class KeepBehavior(Behavior):
         if not observers:
             return [0, 90, 180, 270]
         gaps = []
-        squared = self.sensor_radius ** 2
+        radii = radii if radii is not None else [self.sensor_radius] * len(observers)
         for sample in self.samples:
             px, py = sample['point']
-            if any((px - ox) ** 2 + (py - oy) ** 2 <= squared
-                   for ox, oy in observers):
+            if any((px - ox) ** 2 + (py - oy) ** 2 <= radius ** 2
+                   for (ox, oy), radius in zip(observers, radii)):
                 continue
             bearing = math.degrees(math.atan2(px - self.key_point[0],
                                               py - self.key_point[1])) % 360.0
@@ -7283,13 +7298,15 @@ class KeepBehavior(Behavior):
     def _track_observation(self, poses, t, dt):
         p = self.params
         observers = []
+        radii = []
         for post_id in self.manned_posts():
             pid = self.post_owner.get(post_id)
             observers.append(tuple(poses[pid])[:2])
+            radii.append(self.sensor_radius_for(pid))
         coverage = geom.coverage_ratio(self.samples, observers,
-                                       self.sensor_radius)
+                                       radii)
         self._last_coverage = coverage
-        self._last_gaps = self._gap_bearings(observers)        # 空中观察席在位：只要还有活的空中平台绕要点盘旋就计时（高度由运动层
+        self._last_gaps = self._gap_bearings(observers, radii)        # 空中观察席在位：只要还有活的空中平台绕要点盘旋就计时（高度由运动层
         # 控制，行为层只拿得到二维位姿，因此按"是否在盘旋半径内"记账）。
         air_ok = self._air_on_station(poses)
         if air_ok and self.air_watch_ready_at is None:
@@ -7314,7 +7331,7 @@ class KeepBehavior(Behavior):
                         and post_id not in self.suppressed
                         and geom.coverage_ratio(
                             self.post_samples[post_id],
-                            [tuple(poses[pid])[:2]], self.sensor_radius) > 0)
+                            [tuple(poses[pid])[:2]], self.sensor_radius_for(pid)) > 0)
             if observed:
                 self.post_obs_run[post_id] += dt
                 self.post_obs_best[post_id] = max(

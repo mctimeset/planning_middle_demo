@@ -784,6 +784,10 @@ class MockFleet:
         """提取行为层的静态结构几何（不随步变化的环/岗/区/点），供可视化。"""
         r = dict(job_id=behavior.job_id, type=behavior.kind,
                  site=[round(v, 2) for v in behavior.site])
+        if behavior.params.get('sensor_radius_by_class_m'):
+            r['sensor_radius_by_class_m'] = dict(behavior.params['sensor_radius_by_class_m'])
+            r['sensor_radii'] = {pid: behavior.sensor_radius_for(pid)
+                                 for pid in behavior.pids}
         try:
             if behavior.kind == 'patrol':
                 r['loop'] = [[round(p[0], 2), round(p[1], 2)]

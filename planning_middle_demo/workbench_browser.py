@@ -78,6 +78,8 @@ def edited_draft(backend, edit, request, *, prepare=True):
     if 'targets' in edit:
         payload['targets'] = edit['targets']
     draft, _ = validate_draft(backend, payload, materialize_inputs=prepare)
+    from workbench_recon_starts import prepare_recon_starts
+    draft['message'] = prepare_recon_starts(draft['message'], draft['formation'], request['map_id'])
     scenario = parse_message(draft['message'], draft['formation'])
     decompose(scenario)
     if not prepare:

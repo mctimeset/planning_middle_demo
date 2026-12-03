@@ -100,10 +100,47 @@
   },true);
 
   const section=document.createElement('section');section.id='threat-editor';
-  section.innerHTML='<h3>威胁区设置</h3><p id="threat-editor-note" class="form-note"></p><canvas id="threat-preview" width="650" height="260" style="width:100%;max-width:650px;border:1px solid #d5e2de"></canvas><div id="threat-rows"></div><button type="button" class="button" id="add-threat">＋ 新增威胁区</button>';
+  section.innerHTML='<h3>威胁区设置</h3><p id="threat-editor-note" class="form-note"></p><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><span id="threat-map-status" role="status" style="flex:1"></span><button type="button" class="button small" id="threat-map-fit">显示全图</button><button type="button" class="button small" id="threat-map-in" aria-label="放大威胁区地图">＋</button><button type="button" class="button small" id="threat-map-out" aria-label="缩小威胁区地图">−</button></div><canvas id="threat-preview" width="1200" height="520" aria-label="当前地图全景与威胁区，滚轮缩放、拖动平移" style="display:block;width:100%;height:480px;border:1px solid #d5e2de;border-radius:8px"></canvas><p class="editor-hint">滚轮缩放 · 拖动平移 · 点击“定位威胁区”查看局部 · 修改下方中心坐标和范围调整威胁区</p><div id="threat-rows"></div><button type="button" class="button" id="add-threat">＋ 新增威胁区</button>';
   const ticks=document.getElementById('editor-ticks');ticks.closest('label').before(section);
   const rows=section.querySelector('#threat-rows');let data=null,editable=false;
+  const canvas=section.querySelector('#threat-preview'),mapStatus=section.querySelector('#threat-map-status');
+  const fit=section.querySelector('#threat-map-fit'),zoomIn=section.querySelector('#threat-map-in'),zoomOut=section.querySelector('#threat-map-out');
+  const mapCache=new Map();let geometry=null,backdrop=null,view=null,loadVersion=0;
+  const camera={getBounds:()=>view,setBounds(bounds){view=bounds.slice();paint();}};
   const clone=value=>JSON.parse(JSON.stringify(value));
+  async function loadGeometry(config){
+    const meta=config.formation.meta||{};
+    const id=config.run_id?(meta.map_id||config.request?.map_id):config.request?.map_id;
+    // Saved runs use their own frozen geometry, independently of the installed map.
+    if(config.run_id&&meta.map_geometry_snapshot)return meta.map_geometry_snapshot;
+    if(config.run_id&&meta.map_geometry_snapshot_gzip){
+      const bytes=Uint8Array.from(atob(meta.map_geometry_snapshot_gzip),ch=>ch.charCodeAt(0));
+      return JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+    }
+    if(['overture_full','overture_local'].includes(id)){
+      if(!mapCache.has(id))mapCache.set(id,api('/api/maps/'+encodeURIComponent(id)).then(doc=>({
+        id:doc.id,label:doc.label,bounds:doc.bounds,surfaces:doc.parks||[],roads:doc.roads||[],
+        obstacles:[...(doc.buildings||[]),...(doc.obstacles||[])]
+      })).catch(error=>{mapCache.delete(id);throw error;}));
+      return mapCache.get(id);
+    }
+    return {id:id||'source',label:meta.map_label||'运行保存地图',
+      bounds:meta.map_scene_bounds||meta.scene_bounds||[-300,-300,300,300],
+      obstacles:(config.formation.constraints||[]).filter(zone=>zone.type==='no_go')
+        .map(zone=>({polygon:zone.area?.polygon||zone.area})),roads:[],surfaces:[]};
+  }
+  function prepareBackdrop(map){
+    const image=document.createElement('canvas'),[x0,y0,x1,y1]=map.bounds;
+    const scale=4096/Math.max(x1-x0,y1-y0);
+    image.width=Math.ceil((x1-x0)*scale);image.height=Math.ceil((y1-y0)*scale);
+    const ctx=image.getContext('2d');
+    for(const [key,color] of [['surfaces','#d9e6cd'],['roads','#d8ddda'],['obstacles','#aab8b6']])for(const item of map[key]||[]){
+      if(!item.polygon?.length)continue;ctx.beginPath();
+      item.polygon.forEach((p,i)=>{const x=(p[0]-x0)*scale,y=(y1-p[1])*scale;i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+      ctx.closePath();ctx.fillStyle=color;ctx.fill();
+    }
+    return image;
+  }
   function field(title,value,type='number'){
     const box=document.createElement('label');box.className='field';box.append(title);
     const input=document.createElement('input');input.type=type;input.value=value;input.disabled=!editable;
@@ -122,7 +159,14 @@
     Object.assign(grid.style,{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:'12px',marginBottom:'12px'});
     grid.append(...Object.values(entries).map(e=>e.box),scopeLabel);
     const remove=document.createElement('button');remove.type='button';remove.className='button';remove.textContent='删除威胁区';remove.disabled=!editable;remove.onclick=()=>{card.remove();paint();};
-    card.append(grid,remove);card.read=()=>{
+    const locate=document.createElement('button');locate.type='button';locate.className='button';locate.textContent='定位威胁区';
+    locate.onclick=()=>{try{const zone=card.read(),points=zone.area?.polygon||zone.area;
+      const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+      const cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2;
+      const span=Math.max(150,Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys))*1.8;
+      view=[cx-span/2,cy-span/2,cx+span/2,cy+span/2];paint();canvas.scrollIntoView({block:'center'});
+    }catch(error){toast(error.message);}};
+    card.append(grid,locate,remove);card.read=()=>{
       const values={};for(const [key,item] of Object.entries(entries)){values[key]=key==='id'?item.input.value.trim():Number(item.input.value);if(key!=='id'&&(!item.input.value.trim()||!Number.isFinite(values[key])))throw Error('威胁区参数需要完整数字');}
       if(!values.id||values.width<=0||values.height<=0||values.intensity<0)throw Error('请填写威胁区编号、非负强度与正宽高');
       const unchanged=values.x===(x0+x1)/2&&values.y===(y0+y1)/2&&values.width===x1-x0&&values.height===y1-y0;
@@ -131,13 +175,56 @@
     };card.addEventListener('input',paint);card.addEventListener('change',paint);rows.append(card);
   }
   function paint(){
-    if(!data)return;const canvas=document.getElementById('threat-preview'),ctx=canvas.getContext('2d');ctx.clearRect(0,0,canvas.width,canvas.height);
-    const bounds=data.formation.meta?.map_scene_bounds||data.formation.meta?.scene_bounds||[-300,-300,300,300];
-    const project=p=>[10+(p[0]-bounds[0])/(bounds[2]-bounds[0])*(canvas.width-20),canvas.height-10-(p[1]-bounds[1])/(bounds[3]-bounds[1])*(canvas.height-20)];
+    if(!data||!canvas.clientWidth)return;const ctx=canvas.getContext('2d');
+    const width=canvas.clientWidth,height=canvas.clientHeight,ratio=devicePixelRatio||1;
+    canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);ctx.setTransform(ratio,0,0,ratio,0,0);
+    ctx.fillStyle='#f1f4ec';ctx.fillRect(0,0,width,height);
+    if(!geometry||!view||!backdrop)return;
+    const scale=Math.min((width-40)/(view[2]-view[0]),(height-40)/(view[3]-view[1]));
+    const project=p=>[width/2+(p[0]-(view[0]+view[2])/2)*scale,height/2-(p[1]-(view[1]+view[3])/2)*scale];
+    canvas.dataset.mapBounds=JSON.stringify(geometry.bounds);canvas.dataset.viewBounds=JSON.stringify(view);
+    const [x0,y0,x1,y1]=geometry.bounds,start=project([x0,y1]),end=project([x1,y0]);
+    ctx.drawImage(backdrop,start[0],start[1],end[0]-start[0],end[1]-start[1]);
+    ctx.strokeStyle='#92a5a0';ctx.strokeRect(start[0],start[1],end[0]-start[0],end[1]-start[1]);
     const polygon=(points,color)=>{if(!points?.length)return;ctx.beginPath();points.forEach((p,i)=>{const q=project(p);if(i)ctx.lineTo(...q);else ctx.moveTo(...q);});ctx.closePath();ctx.fillStyle=color;ctx.fill();ctx.stroke();};
-    ctx.strokeStyle='#aabbb6';for(const zone of data.formation.constraints||[])if(zone.type==='no_go')polygon(zone.area?.polygon||zone.area,'#e4eae7');
-    ctx.strokeStyle='#bd7139';for(const row of rows.children)try{const zone=row.read();polygon(zone.area?.polygon||zone.area,'#db8e4955');}catch{}
+    for(const row of rows.children)try{
+      const zone=row.read(),points=zone.area?.polygon||zone.area;
+      const color={ground:'#bd7139',air:'#7c3aed',all:'#b43b50'}[zone.applies_to]||'#bd7139';
+      ctx.strokeStyle=color;ctx.lineWidth=1.5;polygon(points,color+'55');
+      const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+      const [x,y]=project([(Math.min(...xs)+Math.max(...xs))/2,(Math.min(...ys)+Math.max(...ys))/2]);
+      if((Math.max(...xs)-Math.min(...xs))*scale<8){ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.stroke();}
+      ctx.font='12px Microsoft YaHei';ctx.fillStyle=color;ctx.fillText(zone.constraint_id,x+7,y-7);
+    }catch{}
+    ctx.fillStyle='#315c50';ctx.font='12px Microsoft YaHei';ctx.fillText('北 ↑ · 米制坐标',12,20);
+    const meters=10**Math.floor(Math.log10(100/scale));
+    ctx.strokeStyle='#315c50';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(14,height-15);ctx.lineTo(14+meters*scale,height-15);ctx.stroke();ctx.fillText(meters+' m',14,height-22);
   }
-  document.getElementById('add-threat').onclick=()=>{let n=1;const ids=[...rows.children].map(row=>{try{return row.read().constraint_id;}catch{return '';}});while(ids.includes('THREAT-'+n))n++;add({constraint_id:'THREAT-'+n,type:'threat',applies_to:'ground',intensity:.7,area:{polygon:[[-20,-20],[20,-20],[20,20],[-20,20]]}});paint();};
-  window.ThreatEditor={load(config,allowed){data=config;editable=allowed;rows.replaceChildren();for(const zone of config.formation.constraints||[])if(zone.type==='threat')add(zone);document.getElementById('add-threat').disabled=!editable;document.getElementById('threat-editor-note').textContent=editable?'支持新增、删除、移动和缩放；保存后参与本轮规划。此编辑配置按当前位置保存，不再次随机化。':'当前是运行状态，只读查看威胁区。要修改请在起始状态中选择“当前运行初始配置（另建运行）”。';paint();},get(){return [...rows.children].map(row=>row.read());}};
+  fit.onclick=()=>{if(geometry){view=geometry.bounds.slice();paint();}};
+  zoomIn.onclick=()=>{if(view)window.SceneNavigation?.zoom(canvas,camera,1.5);};
+  zoomOut.onclick=()=>{if(view)window.SceneNavigation?.zoom(canvas,camera,1/1.5);};
+  new ResizeObserver(paint).observe(canvas);
+  document.getElementById('add-threat').onclick=()=>{let n=1;const ids=[...rows.children].map(row=>{try{return row.read().constraint_id;}catch{return '';}});while(ids.includes('THREAT-'+n))n++;
+    const cx=view?(view[0]+view[2])/2:0,cy=view?(view[1]+view[3])/2:0;
+    add({constraint_id:'THREAT-'+n,type:'threat',applies_to:'ground',intensity:.7,area:{polygon:[[cx-20,cy-20],[cx+20,cy-20],[cx+20,cy+20],[cx-20,cy+20]]}});paint();};
+  window.ThreatEditor={load(config,allowed){
+    const version=++loadVersion;data=config;editable=allowed;geometry=backdrop=view=null;
+    delete canvas.dataset.mapId;delete canvas.dataset.mapBounds;delete canvas.dataset.viewBounds;
+    rows.replaceChildren();for(const zone of config.formation.constraints||[])if(zone.type==='threat')add(zone);
+    document.getElementById('add-threat').disabled=!editable;
+    document.getElementById('threat-editor-note').textContent=editable?'支持新增、删除、移动和缩放；保存后参与本轮规划。此编辑配置按当前位置保存，不再次随机化。':'当前是运行状态，只读查看威胁区。要修改请在起始状态中选择“当前运行初始配置（另建运行）”。';
+    mapStatus.textContent='正在读取当前地图全景…';for(const button of [fit,zoomIn,zoomOut])button.disabled=true;paint();
+    loadGeometry(config).then(map=>{if(version!==loadVersion)return;
+      geometry=map;view=map.bounds.slice();backdrop=prepareBackdrop(map);
+      canvas.dataset.mapId=map.id;canvas.dataset.obstacleCount=String(map.obstacles?.length||0);
+      mapStatus.textContent=map.label+' · '+Math.round(map.bounds[2]-map.bounds[0])+' × '+Math.round(map.bounds[3]-map.bounds[1])+' 米';
+      for(const button of [fit,zoomIn,zoomOut])button.disabled=false;
+      window.SceneNavigation?.bind(canvas,camera);paint();
+      window.dispatchEvent(new Event('workbench-editor-map'));
+    }).catch(error=>{if(version===loadVersion){mapStatus.textContent='地图读取失败：'+error.message;paint();}});
+  },get(){return [...rows.children].map(row=>row.read());},geometry(){return geometry;},drawMap(context,project){
+    if(!geometry||!backdrop)return false;
+    const [x0,y0,x1,y1]=geometry.bounds,start=project([x0,y1]),end=project([x1,y0]);
+    context.drawImage(backdrop,start[0],start[1],end[0]-start[0],end[1]-start[1]);return true;
+  }};
 })();

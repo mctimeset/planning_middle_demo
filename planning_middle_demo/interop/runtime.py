@@ -580,6 +580,9 @@ def to_v2_dict(scenario: Scenario, raw_message: Optional[Dict[str, Any]] = None,
                 behavior["relay_verdict"] = True
         jobs.append(job)
     for task, job in zip(scenario.tasks, jobs):
+        if 'sensor_radius_by_class_m' in task.params:
+            job.setdefault('_behavior', {})['sensor_radius_by_class_m'] = dict(
+                task.params['sensor_radius_by_class_m'])
         if "objective" in task.params:
             from .cost import normalize_task_objective
             job.setdefault("_behavior", {})["optimization_objective"] = normalize_task_objective(

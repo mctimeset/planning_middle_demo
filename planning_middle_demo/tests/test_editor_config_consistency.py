@@ -74,14 +74,15 @@ class EditorConfigConsistencyTests(unittest.TestCase):
         self.assertNotEqual(changed['search_points'], [[15, 0]])
         self.assertEqual(task_geometry_error(fitted, scene, _obstacles(scene)), '')
 
-    def test_selected_map_allows_reference_overlap_without_moving_input(self):
+    def test_selected_map_rejects_blocked_concrete_recon_start_without_moving_input(self):
         scene = self.recon_scene([9.5, 0])
         scene.constraints.clear()
         before = deepcopy(scene)
         geometry = {'bounds': [-100,-100,100,100], 'obstacles':[
             {'id':'real-building','polygon': [[10,-5],[20,-5],[20,5],[10,5]]}]}
         with patch('interop.urban_maps._map_items', return_value=geometry):
-            check_initial_geometry(scene, 'overture_full')
+            with self.assertRaisesRegex(ValueError, '侦察起点 1.*净空'):
+                check_initial_geometry(scene, 'overture_full')
         self.assertEqual(scene, before)
 
     def test_manual_start_count_is_not_silently_repaired(self):

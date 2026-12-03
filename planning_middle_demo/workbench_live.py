@@ -236,6 +236,15 @@ class LiveRun:
                 message[key] = payload[key]
         formation = deepcopy(base['formation'])
         formation['formation']['units'] = units
+        from workbench_recon_starts import prepare_recon_starts
+        # Completed tasks remain frozen; only the editable pending work is normalized.
+        pending_message = dict(message, tasks=[task for task in message['tasks']
+                                              if task['task_id'] not in core.succeeded_at])
+        if pending_message['tasks']:
+            prepared = prepare_recon_starts(pending_message, formation, formation.get('meta', {}).get('map_id'))
+            updated_tasks = {task['task_id']: task for task in prepared['tasks']}
+            message = dict(message, tasks=[updated_tasks.get(task['task_id'], task) for task in message['tasks']])
+            incoming = {task['task_id']: task for task in message['tasks']}
         parsed = parse_message(message, formation, allow_empty_tasks=True)
         from interop.mesh_maps import validate_positions
         validate_positions(parsed)
@@ -272,7 +281,7 @@ class LiveRun:
         interrupted = {c.job_id for c in stopping}
         from workbench_patrol_editor import check_task_drafts, POINT_PARAMS, POINT_LIST_PARAMS
         geometry_keys = set(POINT_PARAMS) | set(POINT_LIST_PARAMS) | {
-            'search_starts', 'gates', 'positions', 'withdraw', 'sensor_radius_m',
+            'search_starts', 'gates', 'positions', 'withdraw', 'sensor_radius_m', 'sensor_radius_by_class_m',
             'radius', 'objective_radius', 'observe_radius', 'staging_radius'}
         def geometry(task):
             return (task.get('target'), {key: task.get('params', {}).get(key) for key in geometry_keys})

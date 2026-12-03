@@ -52,7 +52,7 @@ def preview_task(payload):
         raise ValueError('任务试算参数必须是 JSON 对象')
     allowed = {'message', 'formation', 'task_id', 'targets', 'recommend',
                'center', 'now', 'occupied', 'completed', 'objective',
-               'max_ticks'}
+               'max_ticks', 'map_id', 'repair_recon_starts'}
     if set(payload) - allowed:
         raise ValueError('任务试算包含不支持的参数')
     if not isinstance(payload.get('message'), dict):
@@ -223,6 +223,9 @@ def validate_draft(backend, payload, *, materialize_inputs=True, place_template=
             map_bounds = map_geometry.get('bounds')
             if map_bounds:
                 ensure_takeoff_clearance(formation, map_bounds)
+        if materialize_inputs:
+            from workbench_recon_starts import prepare_recon_starts
+            message = prepare_recon_starts(message, formation, request['map_id'])
         scenario = parse_message(message, formation)
         if materialize_inputs:
             from interop.mesh_maps import validate_positions
