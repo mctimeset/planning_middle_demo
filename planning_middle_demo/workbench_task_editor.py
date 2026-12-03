@@ -56,7 +56,7 @@ TASK_PARAM_CATALOG = {
         dict(key='search_starts', kind='object', template={}, value_kind='point',
              hint='键为平台编号，值为侦察起点坐标；数量须与最少平台一致'),
         dict(key='search_points', kind='point_list', label='侦察起点',
-             hint='每个起点对应一个侦察席位，平台由规划器分配'),
+             hint='每个起点对应一个席位。自动生成点在试算/保存时检查建筑净空与地面可达性；手动点位无效时可用“修正侦察起点”'),
         dict(key='coordination', kind='string_list', template=[]),
         dict(key='after_event', kind='text'),
     ],
@@ -273,6 +273,9 @@ for _kind,_entries in TASK_PARAM_CATALOG.items():
 
 # 载荷/传感器/续航/运动性能四类任务约束；所有任务类型共用。
 _COMMON_REQUIREMENTS = [
+    dict(key='sensor_radius_by_class_m', kind='object',
+         template={'UGV': 35, 'TANK': 35, 'PLANE': 35, 'QUAV': 35},
+         label='分平台任务感知半径（米）'),
     dict(key='payload_required_kg', kind='number'),
     dict(key='sensor_required', kind='object',
          template={'type': 'eo', 'min_range_m': 1000.0,
@@ -303,6 +306,7 @@ PARAM_LABELS = {
     'cell': '网格尺寸（米）',
     'coverage_target': '覆盖率目标（0–1）',
     'sensor_radius_m': '探测半径（米）',
+    'sensor_radius_by_class_m': '分平台任务感知半径（米）',
     'platform_mix': '平台类别配额',
     'classes': '平台类别',
     'mode': '配比方式',

@@ -544,6 +544,7 @@
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
     // 探测圈/盘旋圈比阵位本身大得多：按半径外扩，否则"圆形覆盖"被画布裁掉。
     const ringPad = Math.max(Number(st.sensor_radius_m) || 0,
+                             ...Object.values(st.sensor_radius_by_class_m || {}).map(Number),
                              Number(st.air_orbit_radius_m) || 0) * 0.9;
     const pad = Math.max(10, Math.max(Math.max(...xs) - Math.min(...xs),
                                       Math.max(...ys) - Math.min(...ys)) * 0.08,
@@ -755,7 +756,7 @@
       }
       return sup;
     };
-    if (sensorR > 4) {
+    if (sensorR > 0) {
       for (const position of (st.positions || [])) {
         const pid = occupantAt(position.id, t);
         if (!pid) continue;
@@ -764,7 +765,8 @@
         if (!a || !Number.isFinite(a.x)) continue;
         const q = P([a.x, a.y]);
         ctx.beginPath();
-        ctx.arc(q[0], q[1], sensorR, 0, Math.PI * 2);
+        const platformSensorR = Number(st.sensor_radii?.[pid] ?? st.sensor_radius_m ?? 0) * scale;
+        ctx.arc(q[0], q[1], platformSensorR, 0, Math.PI * 2);
         ctx.strokeStyle = COLORS.post + '48';
         ctx.lineWidth = 1.1;
         ctx.stroke();
@@ -772,6 +774,16 @@
     }
     // 空中观察席的盘旋航线（这是固定航线，画在要点为圆心的位置才是对的）
     if ((st.air_units || []).length) {
+      if (st.sensor_radius_by_class_m) for (const pid of st.air_units) {
+        const a = agentAt(pid, t);
+        const radius = Number(st.sensor_radii?.[pid]) * scale;
+        if (!a || !(radius > 0) || a.lost) continue;
+        ctx.beginPath();
+        ctx.arc(...P([a.x, a.y]), radius, 0, Math.PI * 2);
+        ctx.strokeStyle = COLORS.air + '48';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
       const orbit = (Number(st.air_orbit_radius_m) || 45) * scale;
       const kp0 = P(st.key_point);
       if (orbit > 4) {

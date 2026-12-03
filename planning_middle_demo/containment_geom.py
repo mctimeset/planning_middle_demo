@@ -260,20 +260,22 @@ def gate_channel(point, direction, width):
 def coverage_ratio(samples, observers, radius):
     """边界监视覆盖率：被任一观察者覆盖到的采样点比例。
 
-    ``observers`` 是 ``[(x, y), ...]``（应传入"在位"平台的位姿）；半径按传感器
+    ``observers`` 是 ``[(x, y), ...]``（应传入"在位"平台的位姿）；radius 可为统一
+    半径或与观察者一一对应的半径列表。半径按传感器
     距离给，不做遮挡折算——遮挡模型属于传感器/地形模块，本层不臆造。
     """
     if not samples:
         return 1.0
     if not observers:
         return 0.0
-    radius = float(radius)
-    squared = radius * radius
+    radii = list(radius) if isinstance(radius, (list, tuple)) else [float(radius)] * len(observers)
+    if len(radii) != len(observers):
+        raise ValueError('观察者数量须与感知半径数量一致')
     hit = 0
     for sample in samples:
         px, py = sample["point"]
-        for ox, oy in observers:
-            if (px - ox) ** 2 + (py - oy) ** 2 <= squared:
+        for (ox, oy), reach in zip(observers, radii):
+            if (px - ox) ** 2 + (py - oy) ** 2 <= reach * reach:
                 hit += 1
                 break
     return hit / float(len(samples))

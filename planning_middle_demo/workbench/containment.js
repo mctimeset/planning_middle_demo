@@ -207,7 +207,9 @@
       ['拦截成功率', m.intercept_attempts ? num((m.intercept_rate || 0) * 100, 0) + '%' : '未触发',
         (m.intercept_attempts || 0) + ' 次拦阻中成功 ' + (m.intercepted || 0), true],
       ['边界监视覆盖率', num((m.boundary_coverage || 0) * 100, 0) + '%',
-        '传感器半径 ' + num(st.sensor_radius_m, 0) + ' m · 按在位平台统计', null],
+        (st.sensor_radius_by_class_m ? Object.entries(st.sensor_radius_by_class_m)
+          .map(([kind, radius]) => kind + ' ' + num(radius, 1) + ' m').join(' / ')
+          : '传感器半径 ' + num(st.sensor_radius_m, 0) + ' m') + ' · 按在位平台统计', null],
       ['持续占位率', num((m.occupancy_ratio || 0) * 100, 0) + '%',
         '占位/门哨在岗时长占比 · 中断 ' + (m.interruptions || 0) + ' 次', null],
       ['平均响应时间', m.mean_response_s == null ? '未触发' : num(m.mean_response_s, 1) + ' s',
@@ -505,7 +507,8 @@
     // 取景只按封控区本身，平台出画时仍按其真实坐标绘制。
     if (!pts.length) return [0, 0, 100, 100];
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-    const pad = Math.max(12, Number(st.sensor_radius_m) || 0, Math.max(Math.max(...xs) - Math.min(...xs),
+    const pad = Math.max(12, Number(st.sensor_radius_m) || 0,
+      ...Object.values(st.sensor_radius_by_class_m || {}).map(Number), Math.max(Math.max(...xs) - Math.min(...xs),
                                       Math.max(...ys) - Math.min(...ys)) * 0.08);
     return [Math.min(...xs) - pad, Math.min(...ys) - pad,
             Math.max(...xs) + pad, Math.max(...ys) + pad];
@@ -798,7 +801,7 @@
       const roleKind = String(post.role || '').split(':')[0];
       if (onPost && roleKind !== 'intercept' && roleKind !== 'reserve') {
         const c = P([agent.x, agent.y]);
-        const r = Math.max(6, (st.sensor_radius_m || 35) * scale);
+        const r = Number(st.sensor_radii?.[post.pid] ?? st.sensor_radius_m ?? 35) * scale;
         ctx.beginPath();
         ctx.arc(c[0], c[1], r, 0, Math.PI * 2);
         ctx.fillStyle = DESKTOP_MODE

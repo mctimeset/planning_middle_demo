@@ -42,6 +42,9 @@ def _check_settings(task):
         if key in params and params[key] not in choices:
             raise ValueError('%s · 请选择有效的%s' % (task.task_id, label))
 
+    if task_type == 'T-ASL':
+        number('sensor_radius_m', '任务感知半径', 0, strict=True)
+
     if task_type == 'T-RCN':
         number('coverage_target', '侦察覆盖目标', 0, 1, strict=True)
         number('cell', '网格尺寸', 0, strict=True)
@@ -293,6 +296,8 @@ def check_initial_geometry(scenario, map_id):
         if task.task_type == 'T-RCN' and (
                 'search_points' in task.params or 'search_starts' in task.params):
             recon_start_points(task)
+            from workbench_recon_starts import ReconStartSpace
+            ReconStartSpace(task, scenario, check_routes=False).validate()
         error = task_geometry_error(task, scenario, obstacles, prepared_obstacles=prepared)
         if error:
             raise ValueError('%s · %s。可使用“推荐位置”调整执行点后重新试算。'
@@ -515,6 +520,8 @@ def preview_task(data):
         message = dict(message, tasks=apply_targets(message.get('tasks'), data['targets'],
                                                    skip_task_ids=completed))
     scenario = parse_message(message, data.get('formation'))
+    from workbench_recon_starts import selected_map_scenario, ReconStartSpace
+    scenario = selected_map_scenario(scenario, data.get('map_id'))
     task = next((task for task in scenario.tasks if task.task_id == data.get('task_id')), None)
     if task is None:
         raise ValueError('请选择需要试算的任务')
@@ -554,6 +561,24 @@ def preview_task(data):
         if center is not None:
             candidate, starts = _fit_recon_points(candidate, scenario, prepared_obstacles)
             changed.update(starts)
+        recon = candidate.task_type == 'T-RCN' and (
+            'search_points' in candidate.params or 'search_starts' in candidate.params)
+        if recon:
+            space = ReconStartSpace(candidate, scenario)
+            generated = candidate.params.get('_auto_search_points')
+            repair = (data.get('repair_recon_starts') is True or center is not None
+                      or data.get('recommend') is True or
+                      isinstance(generated, list) and generated == candidate.params.get('search_points'))
+            try:
+                if repair:
+                    candidate, adjustments = space.fit()
+                    changed.update({key: candidate.params[key] for key in
+                                    ('search_points', '_auto_search_points', '_recon_start_adjustments')
+                                    if key in candidate.params})
+                else:
+                    space.validate()
+            except ValueError as error:
+                return _preview_result(candidate, changed, overlap, [], str(error))
         error = task_geometry_error(candidate, scenario, obstacles,
                                     prepared_obstacles=prepared_obstacles)
         if error:
@@ -601,7 +626,10 @@ def preview_task(data):
     result = _preview_result(candidate, changed, overlap, slot_choices, error, timing)
     result['route_checked'] = not fast_preview
     if fast_preview:
-        result['validation_note'] = '已核对真实地图执行点；席位为快速估算，完整绕障路径由后台规划确认。'
+        result['validation_note'] = ('已核对真实地图侦察起点、平台净空与地面连通性；' if recon else
+                                     '已核对真实地图执行点；') + '席位为快速估算，完整绕障路径由后台规划确认。'
+    if candidate.params.get('_recon_start_adjustments'):
+        result['start_adjustments'] = candidate.params['_recon_start_adjustments']
     return result
 
 
@@ -674,6 +702,10 @@ def check_task_drafts(scenario, task_ids=None, objective='timeliness', *,
     obstacles = _obstacles(scenario)
     for task in drafts:
         _check_settings(task)
+        if task.task_type == 'T-RCN' and (
+                'search_points' in task.params or 'search_starts' in task.params):
+            from workbench_recon_starts import ReconStartSpace
+            ReconStartSpace(task, scenario).validate()
         error = (task_geometry_error(task, scenario, obstacles)
                  if geometry_task_ids is None or task.task_id in geometry_task_ids else '')
         if error:

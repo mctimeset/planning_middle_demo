@@ -1440,8 +1440,9 @@ function draw(){
       // 智能体探测范围：圆心跟实时位置走，半径取任务参数（缺省 35 m）
       if($('#show-sensor-range').checked){
         const sensorR=(Number(b.sensor_radius_m)||35)*scale;
-        if(sensorR>4){
+        if(sensorR>0){
           for(const pid of b.pids||[]){
+            const platformSensorR=Number(b.sensor_radii?.[pid] ?? b.sensor_radius_m ?? 35)*scale;
             const w=state.run.replay.workers.find(x=>x.pid===pid);
             if(!w)continue;
             const p=workerAt(w);
@@ -1449,7 +1450,7 @@ function draw(){
             const role=String((b.roles||{})[pid]||'');
             const air=w.kind==='QUAV';
             const col=role.includes('侦察')?'#2563eb':role.includes('评估')?'#0d9488':(air?'#2563eb':c);
-            circle([p.x,p.y],sensorR,col+'55',col+'0a');
+            circle([p.x,p.y],platformSensorR,col+'55',col+'0a');
           }
         }
       }
@@ -1476,14 +1477,15 @@ function draw(){
     const c=taskColor(ckStructure.job_id);
     // 探测半径：细实线，不再用虚线圈（一屏五六个虚线圈和轨迹线叠在一起太乱）
     const sensorR=(ckStructure.sensor_radius_m||35)*scale;
-    if(sensorR>4){
+    if(sensorR>0){
       for(const pid of Object.keys(ckStructure.roles||{})){
+        const platformSensorR=Number(ckStructure.sensor_radii?.[pid] ?? ckStructure.sensor_radius_m ?? 35)*scale;
         const w=state.run.replay.workers.find(x=>x.pid===pid);
         if(!w)continue;
         const p=workerAt(w);
         if(!p||!Number.isFinite(p.x))continue;
         const air=String(ckStructure.roles[pid]).startsWith('air');
-        circle([p.x,p.y],sensorR,air?'#2563eb66':c+'66',air?'#2563eb14':c+'0c');
+        circle([p.x,p.y],platformSensorR,air?'#2563eb66':c+'66',air?'#2563eb14':c+'0c');
       }
     }
   }
@@ -1636,7 +1638,9 @@ function draw(){
       ctx.globalAlpha=1;ctx.setLineDash([]);
       if(assaultStruct.observation){const op=P(assaultStruct.observation);ctx.beginPath();ctx.arc(op[0],op[1],3.2,0,Math.PI*2);ctx.fillStyle='#4f7f8f';ctx.fill();}
       annotationLabels.push({text:'目标环 R='+num(ring/scale,0)+' · 观察环 R='+num(obsR,0)
-        +($('#show-sensor-range').checked?' · 探测 R='+num(assaultStruct.sensor_radius_m||35,0):'')
+        +($('#show-sensor-range').checked?' · 探测 '+(assaultStruct.sensor_radius_by_class_m
+          ? Object.entries(assaultStruct.sensor_radius_by_class_m).map(([kind,r])=>kind+' '+num(r,1)+' m').join(' / ')
+          : 'R='+num(assaultStruct.sensor_radius_m||35,0)):'')
         +'（任务参数）',x:tx,y:ty+ring+16,color:'#7c6a55',priority:false});
     }
     const salvos=state.eventRows.filter(e=>e.job_id===assaultJobId&&e.event?.kind==='salvo_fired'&&e.sim_s<=state.t+1e-6);

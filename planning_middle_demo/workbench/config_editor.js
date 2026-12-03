@@ -118,6 +118,8 @@
 
   const clone = value => JSON.parse(JSON.stringify(value ?? null));
   const isLiveSource = () => source.value === 'live' || source.value === 'run';
+  const supportsReconPlacement = () => Boolean(state.catalog?.features?.recon_start_placement ||
+    state.catalog?.version?.includes('recon-start-placement'));
   const isNumber = value => typeof value === 'number' && Number.isFinite(value);
   const labelOf = key => config?.param_labels?.[key] || key;
 
@@ -968,32 +970,34 @@
     refreshTargetTools();
   }
 
-  function patrolRadius(value, onRemove) {
-    const radii = typeof value === 'number' ? {ground: value, air: value} : (value || {});
-    const ground = numberRow('地面探测半径（米）', radii.ground);
-    const air = numberRow('空中探测半径（米）', radii.air);
+  function sensorRadius(value) {
     const group = document.createElement('div');
-    group.className = 'param-group';
+    group.className = 'param-group wide';
+    group.dataset.sensorRadius = '';
     const head = document.createElement('div');
     head.className = 'param-field-head';
     const title = document.createElement('span');
-    title.textContent = '探测半径';
-    const remove = button('移除');
-    remove.onclick = onRemove;
-    head.append(title, remove);
+    title.textContent = '分平台任务感知半径（米）';
+    head.append(title);
     const fields = document.createElement('div');
     fields.className = 'param-fields';
-    fields.append(ground.el, air.el);
+    const controls = Object.entries(classNames).map(([kind, label]) => {
+      const node = numberRow(label, value[kind]);
+      node.input.min = '0';
+      node.input.dataset.sensorClass = kind;
+      fields.append(node.el);
+      return [kind, node];
+    });
     group.append(head, fields);
+    group.append(Object.assign(document.createElement('p'), {className: 'editor-hint',
+      textContent: '四类平台分别设置，须大于 0，可输入小数。地图按每台平台所属类别画圈；侦察、巡逻、封控和坚守的覆盖或发现规则使用对应半径，突击任务仅用于显示。'}));
     return {el: group, get() {
       const values = {};
-      for (const [key, node] of [['ground', ground], ['air', air]]) {
-        if (node.input.value === '' && !(key in radii)) continue;
+      for (const [key, node] of controls) {
         const radius = node.get();
         if (radius <= 0) throw Error(node.el.textContent + '必须大于 0');
         values[key] = radius;
       }
-      if (!Object.keys(values).length) throw Error('至少设置一种平台的探测半径');
       return values;
     }};
   }
@@ -1032,9 +1036,11 @@
   }
 
   function taskMap(canvas, row, slots) {
+    if (!config || !row.isConnected) return;
     const context = canvas.getContext('2d');
     const width = canvas.width, height = canvas.height;
     const formation = config.formation;
+    const editorMap = window.ThreatEditor?.geometry();
     const areas = new Set(['area', 'patrol_area', 'defense_area', 'sector']);
     const obstacles = (formation.constraints || []).filter(zone => zone.type === 'no_go')
       .map(zone => zone.area?.polygon || zone.area).filter(points => points?.length);
@@ -1051,7 +1057,7 @@
     const points = shapes.flatMap(shape => shape.points).concat(poses);
     if (!points.length) return;
     const xs = points.map(([x]) => x), ys = points.map(([, y]) => y);
-    const extent = formation.meta?.map_scene_bounds || formation.meta?.scene_bounds ||
+    const extent = editorMap?.bounds || formation.meta?.map_scene_bounds || formation.meta?.scene_bounds ||
       [Math.min(...xs) - 12, Math.min(...ys) - 12, Math.max(...xs) + 12, Math.max(...ys) + 12];
     const [xmin, ymin, xmax, ymax] = extent;
     const scale = Math.min((width - 24) / (xmax - xmin), (height - 24) / (ymax - ymin));
@@ -1076,7 +1082,31 @@
     }
     context.clearRect(0, 0, width, height);
     context.lineWidth = 1;
-    for (const obstacle of obstacles) draw(obstacle, true, '#b8c2be', '#e1e8e4');
+    if (!window.ThreatEditor?.drawMap(context, project)) {
+      for (const obstacle of obstacles) draw(obstacle, true, '#b8c2be', '#e1e8e4');
+    }
+    // Radius samples share the map scale; their centre is illustrative, not an assigned platform.
+    try {
+      const anchor = shapes.find(shape => shape.current)?.points[0];
+      const radii = row.sensorRadii?.();
+      if (anchor && radii) {
+        const [x, y] = project(anchor);
+        for (const [group, radius] of Object.entries(radii)) {
+          if (!(radius > 0 && Number.isFinite(radius))) continue;
+          const color = {UGV: '#288875', TANK: '#b7791f', PLANE: '#7c3aed', QUAV: '#2563eb'}[group] || '#288875';
+          context.beginPath();
+          context.arc(x, y, radius * scale, 0, Math.PI * 2);
+          context.fillStyle = color + '0d'; context.fill();
+          context.strokeStyle = color + '99'; context.stroke();
+        }
+        const text = '半径示意 · ' + Object.entries(radii).map(([group, radius]) =>
+          group + ' ' + displayNumber(radius) + ' m').join(' / ');
+        context.font = '12px sans-serif';
+        context.fillStyle = '#ffffffed';
+        context.fillRect(6, height - 25, context.measureText(text).width + 12, 21);
+        context.fillStyle = '#245b53'; context.fillText(text, 12, height - 10);
+      }
+    } catch { /* Incomplete radii are validated when previewing or saving. */ }
     for (const pose of poses) draw([pose], false, '#527bb0', '#dbe9fd');
     for (const target of targetRows().filter(item => row.targetKeys?.has(item.libraryKey))) {
       try {
@@ -1098,7 +1128,9 @@
       context.fillText(shape.id, x + 5, y - 5);
     }
     context.lineWidth = 1;
-    slots.forEach((slot, index) => {
+    let displayedSlots=slots;
+    if(!slots.length)try{displayedSlots=(row.reconStarts?.()||[]).map(point=>({point}));}catch{}
+    displayedSlots.forEach((slot, index) => {
       if (!slot.point) return;
       draw([slot.point], false, '#08785c', '#ffffff');
       const [x, y] = project(slot.point);
@@ -1122,16 +1154,20 @@
     const hint = document.createElement('p');
     hint.className = 'editor-hint';
     hint.textContent = (fresh ? '已载入' + template.label + '演示模板。' : '') +
-      '绿色为当前任务，棕色为已有任务，灰色为障碍，蓝点为可纳入的平台。';
+      '绿色为当前任务，棕色为已有任务，灰色为障碍，蓝点为可纳入的平台。感知圈以任务首个点为中心示意半径，编辑数值后同步更新；运行时圆心跟随平台。';
     const actions = document.createElement('div');
     actions.className = 'patrol-actions';
     const recommend = button('推荐任务位置', 'button');
     const place = button('在地图上移动', 'button');
     const trial = button('试算平台', 'button');
+    const repairStarts = button('修正侦察起点', 'button');
+    repairStarts.hidden = row.typeNode.get() !== 'T-RCN';
+    repairStarts.disabled = !supportsReconPlacement();
+    if (repairStarts.disabled) repairStarts.title = '请打开更新后的工作台服务以使用侦察起点校正';
     const reset = button('还原席位默认分配', 'button');
     const cancel = button('取消等待', 'button');
     cancel.hidden = true;
-    actions.append(recommend, place, trial, reset, cancel);
+    actions.append(recommend, place, trial, repairStarts, reset, cancel);
     const status = document.createElement('p');
     status.className = 'patrol-status';
     status.setAttribute('role', 'status');
@@ -1200,13 +1236,13 @@
       status.toggleAttribute('data-error', Boolean(error));
     }
     function repaint() { projectClick = taskMap(canvas, row, latestSlots); }
-    async function preview(choosePlace, center) {
+    async function preview(choosePlace, center, repairReconStarts = false) {
       const id = ++requestId;
       stopPreview('已改为等待新的试算请求。');
       const pending = {controller: new AbortController(), message: ''};
       pendingPreview = pending;
       pendingPreviews.add(pending);
-      recommend.disabled = trial.disabled = true;
+      recommend.disabled = trial.disabled = repairStarts.disabled = true;
       cancel.hidden = false;
       const timeout = setTimeout(() => {
         pending.message = '等待试算超过30秒，已结束本次等待，结果尚未确认。后台可能仍在计算，可继续编辑。';
@@ -1230,13 +1266,16 @@
           method: 'POST', headers: {'Content-Type': 'application/json'}, signal: pending.controller.signal,
           body: JSON.stringify({task_id: taskId, now: isLiveSource() ? config.sim_s + 1 : 0,
             recommend: choosePlace, center, completed: config.completed, occupied, objective: config.objective,
+            ...(supportsReconPlacement() ? {
+              map_id: config.request?.map_id || window.BrowserIntegration.mapId(),
+              repair_recon_starts: repairReconStarts} : {}),
             max_ticks: Number($('#editor-ticks').value) || config.max_ticks,
             message: {...config.message, tasks: included},
             formation: {...config.formation, formation: {...config.formation.formation, units: selectedUnits}},
             targets: selectedTargets.filter(target => selectedIds.has(target.task_id))})
         });
         if (id !== requestId || !row.isConnected) return;
-        if ((choosePlace || center) && result.target) applyPlacement(result);
+        if ((choosePlace || center || result.geometry_params?.search_points) && result.target) applyPlacement(result);
         latestSlots = result.slots || [];
         repaint();
         renderSlots();
@@ -1248,7 +1287,9 @@
         const estimate = timing ? '末个席位预计 ' + Math.ceil(timing.ready_s) +
           ' 秒到位，作业预计 ' + Math.ceil(timing.finish_s) + ' 秒结束，' +
           '返航按直线粗估至 ' + Math.ceil(timing.home_s) + ' 秒；绕障或等待会增加用时。' : '';
-        show([result.error, result.validation_note, summary, estimate, overlap, ...(timing?.warnings || [])]
+        const corrected = result.start_adjustments?.length
+          ? '已修正 ' + result.start_adjustments.length + ' 个侦察起点，任务区域和平台配额保留。' : '';
+        show([result.error, corrected, result.validation_note, summary, estimate, overlap, ...(timing?.warnings || [])]
           .filter(Boolean).join(' '), result.error);
       } catch (err) {
         if (id === requestId) show(pending.controller.signal.aborted ? pending.message : err.message, true);
@@ -1258,12 +1299,14 @@
         if (pendingPreview === pending) {
           pendingPreview = null;
           recommend.disabled = trial.disabled = false;
+          repairStarts.disabled = !supportsReconPlacement();
           cancel.hidden = true;
         }
       }
     }
     recommend.onclick = () => preview(true);
     trial.onclick = () => preview(false);
+    repairStarts.onclick = () => preview(false, undefined, true);
     reset.onclick = () => {
       for (const key of Object.keys(pins)) delete pins[key];
       row.markDirty();
@@ -1432,7 +1475,7 @@
     }
     fields.append(advanced);
 
-    const excluded = new Set(['tracking_target', 'observation_target', 'observation_target_ids', 'target_library_ids', 'relay_target',
+    const excluded = new Set(['sensor_radius_m', 'tracking_target', 'observation_target', 'observation_target_ids', 'target_library_ids', 'relay_target',
       'intruders', 'duration_s', 'hold_duration_s','objective_weights','objective']);
     const inheritedPins = ['start_units', 'air_unit', 'scout_unit', 'assessor_unit'];
     const isExcluded = key => excluded.has(key) || key.startsWith('_') || inheritedPins.includes(key) ||
@@ -1474,16 +1517,26 @@
         dirty = true;
         tools?.invalidate();
       };
-      const isRadius = (patrol || task.task_type === 'T-RCN') && key === 'sensor_radius_m';
+      const isRadius = key === 'sensor_radius_by_class_m';
       const primary = isRadius || ['coverage_target', 'hold_criteria', 'control_level', 'target_start_mode'].includes(key) ||
         (key === 'effect' && isAssault());
-      const node = isRadius ? patrolRadius(value, remove) : paramRow(key, value, spec || {}, remove);
+      const node = isRadius ? sensorRadius(value)
+        : paramRow(key, value, spec || {}, remove);
       node.spec = spec;
       rendered.set(key, node);
       if (primary) fields.insertBefore(node.el, advanced);
       else paramParent.insertBefore(node.el, optional);
       renderOptional();
     }
+    row.sensorRadii = () => {
+      return rendered.get('sensor_radius_by_class_m')?.get();
+    };
+    const legacyRadius = task.params.sensor_radius_m ??
+      template.demo?.params.sensor_radius_m ?? (task.task_type === 'T-RCN' ? {ground: 9, air: 13} : 35);
+    const classRadii = Object.fromEntries(Object.keys(classNames).map(kind => [kind,
+      task.params.sensor_radius_by_class_m?.[kind] ?? (typeof legacyRadius === 'number'
+        ? legacyRadius : legacyRadius[['PLANE', 'QUAV'].includes(kind) ? 'air' : 'ground'] ?? 35)]));
+    addParam('sensor_radius_by_class_m', classRadii, catalogByKey.get('sensor_radius_by_class_m'));
     for (const [key, value] of Object.entries(task.params || {})) {
       if (isExcluded(key)) continue;
       addParam(key, value, catalogByKey.get(key));
@@ -1491,10 +1544,13 @@
     renderOptional();
     const originalStarts = task.params?.search_points;
     let automaticSearchPoints = false;
+    let searchPointAdjustments = task.params?._recon_start_adjustments;
     if (task.task_type === 'T-RCN' && geometryType.get() === 'area' && Array.isArray(originalStarts)) {
       const generated = reconGridPoints(geometryControl.get(), originalStarts.length);
-      automaticSearchPoints = fresh || (generated.length === originalStarts.length &&
-        generated.every((point, index) => distance(point, originalStarts[index]) < 1e-4));
+      automaticSearchPoints = task.params._manual_search_points !== true && (fresh ||
+        JSON.stringify(task.params._auto_search_points) === JSON.stringify(originalStarts) ||
+        (generated.length === originalStarts.length &&
+        generated.every((point, index) => distance(point, originalStarts[index]) < 1e-4)));
     }
     function syncSearchPoints() {
       if (!automaticSearchPoints || !rendered.has('search_points') || geometryType.get() !== 'area') return;
@@ -1508,6 +1564,7 @@
     }
     if (!isLive && automaticSearchPoints && originalStarts.length !== min.get()) syncSearchPoints();
     row.paramsNode = {has: key => rendered.has(key) || key in (task.params || {})};
+    row.reconStarts = () => task.task_type === 'T-RCN' ? rendered.get('search_points')?.get() : [];
     row.aimPoint = () => {
       const kind = geometryType.get();
       const value = geometryControl.get();
@@ -1524,9 +1581,7 @@
       return {kind, points: ['point', 'key_point'].includes(kind) ? [value] : value};
     };
     row.associationRadius = () => {
-      const value = rendered.get('sensor_radius_m')?.get() ?? task.params.sensor_radius_m;
-      if (typeof value === 'number') return value;
-      return Math.max(value?.ground ?? 0, value?.air ?? 0);
+      return Math.max(...Object.values(row.sensorRadii() || {}), 0);
     };
     row.mapShape = () => {
       try {
@@ -1603,6 +1658,11 @@
           rendered.delete(key);
           addParam(key, value, catalogByKey.get(key));
         }
+        if (result.geometry_params._auto_search_points) {
+          automaticSearchPoints = true;
+          searchPointAdjustments = result.geometry_params._recon_start_adjustments;
+          dirty = true;
+        }
         for (const moved of result.targets) {
           const targetRow = [...targets.children].find(item => item.targetRef === row.ref &&
             item.slot === moved.slot && item.targetId?.value.trim() === moved.target_id);
@@ -1618,6 +1678,7 @@
           tools.renderSlots();
         }
       };
+      row.repaintMap = () => { if (details.open) tools.repaint(); };
       details.addEventListener('toggle', () => {
         if (!details.open) return;
         tools.repaint();
@@ -1643,9 +1704,20 @@
         const redKeys = ['tracking_target', 'observation_target', 'relay_target', 'intruders'];
         const params = Object.fromEntries(Object.entries(task.params)
           .filter(([key]) => redKeys.includes(key) ||
-            ['enforce_platform_profiles', 'enforce_flight_envelope','wait_for_all_arrivals','air_search_orbit_radius_m','air_search_speed_mps'].includes(key) ||
+            ['sensor_radius_m', 'enforce_platform_profiles', 'enforce_flight_envelope','wait_for_all_arrivals','air_search_orbit_radius_m','air_search_speed_mps'].includes(key) ||
             (key.startsWith('_') && key !== '_slot_units')));
         for (const [key, node] of rendered) params[key] = node.get();
+        if (type.get() === 'T-RCN' && Array.isArray(params.search_points)) {
+          if (automaticSearchPoints) {
+            params._auto_search_points = clone(params.search_points);
+            delete params._manual_search_points;
+            if (searchPointAdjustments) params._recon_start_adjustments = clone(searchPointAdjustments);
+          } else {
+            delete params._auto_search_points;
+            params._manual_search_points = true;
+            delete params._recon_start_adjustments;
+          }
+        }
         params.objective=taskObjective.get();
         if(mixControls.size){
           const values=[...mixControls].map(([k,c])=>[k,c.get()]);
@@ -1793,6 +1865,9 @@
   function refreshPlatformPreviews() {
     for (const row of allTaskRows()) row.refreshPlatformPreview?.();
   }
+  window.addEventListener('workbench-editor-map', () => {
+    for (const row of allTaskRows()) row.repaintMap?.();
+  });
 
   function placeUnitInGroup(row, cls) {
     const group = platformGroups.get(cls);
@@ -1834,7 +1909,9 @@
     const endurance = numberRow('续航（秒）', unit.endurance_s ?? profile.endurance_s);
     const payloadKg = numberRow('载荷（模型值）', unit.payload ?? {UGV:6,TANK:8,PLANE:2,QUAV:0}[unit.platform_class]);
     const sensorType = selectRow('传感器类别', sensorValue.type || 'eo', sensorNames);
-    const sensorRange = numberRow('探测距离（米）', sensorValue.range_m ?? profile.sensor.range_m);
+    const sensorRange = numberRow('平台探测距离（米）', sensorValue.range_m ?? profile.sensor.range_m);
+    sensorRange.input.min = '0';
+    sensorRange.input.title = '用于任务传感器能力筛选；地图感知圈请修改任务感知半径。';
     const sensorFov = numberRow('视场（度）', sensorValue.fov_deg ?? profile.sensor.fov_deg);
     const sensorResolution = numberRow('分辨率（米）', sensorValue.resolution_m ?? profile.sensor.resolution_m);
     const maxSpeed = numberRow('最大速度（米/秒）', motionValue.max_speed_mps ?? profile.motion.max_speed_mps);
@@ -1851,7 +1928,9 @@
       yaw.el, speed.el, endurance.el, payloadKg.el, sensorType.el, sensorRange.el,
       sensorFov.el, sensorResolution.el, maxSpeed.el, maxAccel.el, maxYaw.el,
       turnRadius.el, climbRate.el, ceiling.el, ...[...extras.values()].map(node => node.el));
-    for(const control of [sensorRange,sensorFov,sensorResolution,maxSpeed,maxAccel,maxYaw,turnRadius,climbRate,ceiling]) control.el.hidden=true;
+    for(const control of [sensorFov,sensorResolution,maxSpeed,maxAccel,maxYaw,turnRadius,climbRate,ceiling]) control.el.hidden=true;
+    fields.append(Object.assign(document.createElement('p'), {className: 'editor-hint wide',
+      textContent: '平台探测距离用于传感器能力筛选。修改地图感知圈及任务实际覆盖范围，请在任务配置中修改“任务感知半径”。'}));
     row.unitId = id.input;
     row.robotNode = robot.input;
     row.statusNode = status.input;
@@ -1964,13 +2043,16 @@
       if (isLive && !dirty) return unit;
       try {
         const payload = payloadKg.get();
+        const range = sensorRange.get();
+        if (range <= 0) throw Error('平台探测距离必须大于 0');
         const value = {...unit, unit_id: id.get().trim(), robot_id: robot.get(),
           platform_class: platform.get(), status: status.get(),
           position: {x: x.get(), y: y.get()}, altitude_m: z.get(),
           heading_rad: yaw.get(), speed_mps: speed.get(),
           endurance_s: endurance.get(),
           payload: payload,
-          sensor: sensorType.get(),
+          sensor: {...sensorValue, type: sensorType.get(), range_m: range,
+            fov_deg: sensorFov.get(), resolution_m: sensorResolution.get()},
           motion: {...profile.motion, max_speed_mps: maxSpeed.get(),
             max_accel_mps2: maxAccel.get(),
             max_yaw_rate_rad_s: maxYaw.get(), min_turn_radius_m: turnRadius.get(),
@@ -2326,6 +2408,10 @@
     try {
       cancelPreviewWaits();
       const {rows, configs, selectedTasks, selectedTargets, selectedUnits} = collectDraft();
+      if (!supportsReconPlacement() && selectedTasks.some(task => task.task_type === 'T-RCN' &&
+          (task.params.search_points || task.params.search_starts))) {
+        throw Error('当前服务尚未加载侦察起点避障修复，请打开更新后的工作台服务再保存运行。');
+      }
       const changes={tasks:selectedTasks, units:selectedUnits, targets:selectedTargets,
         exclude_tasks:configs.filter(item=>!item.row.included.checked).map(item=>item.task.task_id),
         delete_tasks:rows.filter(row=>row.pendingDelete&&row.originalTaskId).map(row=>row.originalTaskId)};

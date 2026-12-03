@@ -477,6 +477,13 @@ def _normalize_task(raw: Any, index: int) -> Dict[str, Any]:
         except ValueError as exc:
             raise WireError("%s.params.objective: %s" % (task_id, exc)) from None
         task["params"] = dict(task["params"], objective=direction)
+    if 'sensor_radius_by_class_m' in task['params']:
+        radii = task['params']['sensor_radius_by_class_m']
+        field = '%s.sensor_radius_by_class_m' % task_id
+        if not isinstance(radii, dict) or not radii or set(radii) - {'UGV', 'TANK', 'PLANE', 'QUAV'}:
+            raise WireError('%s 仅支持 UGV、TANK、PLANE、QUAV 的感知半径' % field)
+        task['params'] = dict(task['params'], sensor_radius_by_class_m={
+            kind: _positive(value, '%s.%s' % (field, kind)) for kind, value in radii.items()})
     if task["task_type"] == "T-PTL" and "sensor_radius_m" in task["params"]:
         radius = task["params"]["sensor_radius_m"]
         field = "%s.sensor_radius_m" % task_id
