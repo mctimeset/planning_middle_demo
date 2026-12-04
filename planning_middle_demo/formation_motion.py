@@ -49,7 +49,9 @@ def route_document(path):
 def plan_fields(plan):
     return dict(formation_id=plan.formation_id,leader=plan.leader,
                 members=list(plan.paths),shape=plan.shape,reference_path=plan.reference,
-                offsets=plan.offsets,main_searches=plan.searches,join_searches=plan.join_searches)
+                offsets=plan.offsets,main_searches=plan.searches,join_searches=plan.join_searches,
+                preferred_shape=plan.preferred_shape,shape_schedule=plan.shape_schedule,
+                clearance_checks=plan.clearance_checks)
 
 
 def sample(path, spacing=8.0):
@@ -146,6 +148,12 @@ class FormationPlan:
     _projected: dict = field(default_factory=dict)
     _hints: dict = field(default_factory=dict)
     _arcs: dict = field(default_factory=dict)
+    preferred_shape: str = ''
+    shape_schedule: list = field(default_factory=list)
+    clearance_checks: int = 0
+    shape_events: list = field(default_factory=list)
+    slot_presets: dict = field(default_factory=dict)
+    _shape_cursor: int = 0
 
     def __post_init__(self):
         self.documents={p:route_document(path) for p,path in self.paths.items()}
@@ -170,6 +178,13 @@ class FormationPlan:
         self._token=token
         self._projected={pid:self.project(pid,(a.x,a.y)) for pid,a in peers.items()
                          if pid in self.paths and pid not in self.released}
+        if self._projected and self.shape_schedule:
+            station=min(self.common_station(p,s)[0] for p,(s,_) in self._projected.items())
+            while self._shape_cursor<len(self.shape_schedule) and station>=self.shape_schedule[self._shape_cursor]['end_m']:
+                change=self.shape_schedule[self._shape_cursor]
+                self.shape=change['to_shape'];self._shape_cursor+=1
+                self.offsets=dict(zip(self.paths,self.slot_presets.get(self.shape,self.offsets.values())))
+                self.shape_events.append(dict(change,station_m=station))
         if not self.assembled and self._projected:
             stations=[self.common_station(p,s)[0] for p,(s,_) in self._projected.items()]
             self.assembled = (all(s >= self.join_arcs.get(pid, 0.0)-2.0
@@ -353,9 +368,8 @@ def build_plan(agents, goals, router, formation_id, reference=None, release_m=0.
         fitted=_offset_plan(agents,goals,router,formation_id,reference=trunk,release_m=release_m)
         if fitted:
             fitted.searches=searches
-            return fitted
-        if any(not limits_for(a,a.speed).can_pivot for a in agents.values()):
-            return None
+            from adaptive_formation import adapt_plan
+            return adapt_plan(fitted,agents,router)
     cut=length(trunk)-max(0.0,release_m)
     radius=max(envelope(a.kind)['footprint_radius_m'] for a in agents.values())
     decel=min(limits_for(a,a.speed).max_decel for a in agents.values())
@@ -364,6 +378,7 @@ def build_plan(agents, goals, router, formation_id, reference=None, release_m=0.
     trunk=sample(prefix(trunk,cut));arcs=[0.0]
     for a,b in zip(trunk,trunk[1:]):arcs.append(arcs[-1]+math.dist(a,b))
     heading=math.atan2(trunk[1][1]-start[1],trunk[1][0]-start[0])
+    if any(not limits_for(a,a.speed).can_pivot and abs(clamp_angle(heading-a.yaw))>math.pi/3 for a in agents.values()):return None
     order=sorted(agents,key=lambda p:(-((agents[p].x-start[0])*math.cos(heading)
         +(agents[p].y-start[1])*math.sin(heading)),p))
     order.remove(leader);order.insert(0,leader)
@@ -422,9 +437,11 @@ def build_plan(agents, goals, router, formation_id, reference=None, release_m=0.
             if pid not in join_arcs:
                 member,ref=maps[pid];i=min(range(len(ref)),key=lambda j:abs(ref[j]-merge))
                 join_arcs[pid]=member[i]
-    return FormationPlan(formation_id,leader,trunk,paths,offsets,speed,'column',searches,
+    plan=FormationPlan(formation_id,leader,trunk,paths,offsets,speed,'column',searches,
                          station_maps=maps,join_arcs=join_arcs,join_searches=join_searches,
                          assembled=not bool(join_arcs))
+    from adaptive_formation import adapt_plan
+    return adapt_plan(plan,agents,router,merge)
 
 
 def _points(value):
@@ -501,6 +518,9 @@ class IngressFormation:
         overrides = {}
         for plan in self.plans:
             plan.observe(runner.agents,t)
+            while plan.shape_events:
+                runner.events.append(dict(kind='formation_shape_changed',job_id=runner._job,t=t,
+                    formation_id=plan.formation_id,stage='outbound',**plan.shape_events.pop(0)))
             if plan.assembled and not getattr(plan,'assembled_event',False):
                 plan.assembled_event=True
                 runner.events.append(dict(kind='formation_assembled',job_id=runner._job,t=t,
@@ -545,10 +565,11 @@ class IngressFormation:
         if out.get('phase') != '机动' or out.get('done'):
             waiting.clear()
         for pid in list(self.waits):
-            if pid not in waiting or t-self.waits[pid]['start']>=8.0:
+            if pid not in waiting:
                 runner.events.append(dict(kind='formation_wait_finished',job_id=runner._job,
-                    t=t,pid=pid,reason='task_released' if pid not in waiting else 'local_wait_limit'))
-                self.waits.pop(pid)
+                    t=t,pid=pid,reason='task_released'))
+                wait=self.waits.pop(pid);agent=runner.agents.get(pid)
+                if agent is not None:wait['loop'].finish(agent)
         overrides={}
         for pid in waiting:
             agent=runner.agents.get(pid)
@@ -557,21 +578,30 @@ class IngressFormation:
             if pid not in self.waited:
                 self.waited.add(pid)
                 router=runner._air_router() if agent.can_climb else getattr(runner.nav,'route_router',None)
-                path=waiting_path(agent,None,lambda a,b:clear(router,agent,a,b),scale=2.0)
-                if path:
-                    self.waits[pid]=dict(start=t,path=path,document=route_document(path))
+                from waiting_motion import build_wait_loop, router_bounds
+                loop=build_wait_loop(agent,lambda a,b:clear(router,agent,a,b),bounds=router_bounds(router),scale=2.0)
+                if loop:
+                    path=loop.path;loop.start(agent)
+                    self.waits[pid]=dict(start=t,path=path,loop=loop,document=route_document(path))
                     runner.events.append(dict(kind='formation_wait_started',job_id=runner._job,
-                        t=t,pid=pid,stage='arrival_wait',path=path,
-                        wait_type='ellipse' if agent.kind=='PLANE' else 'waypoint_loop'))
+                        t=t,pid=pid,stage='arrival_wait',**loop.to_dict()))
             if pid in self.waits:
                 wait=self.waits[pid];path=wait['path']
                 overrides[pid]=(path[-1],wait['document'],
-                    1.0 if agent.kind=='PLANE' else min(1.0,3.0/agent.speed))
+                    min(1.0,wait['loop'].speed_mps/agent.speed))
         return overrides
 
 
 def waiting_path(agent, center, free, scale=None):
-    """An ellipse for fixed wings, four rounded corners for stoppable units."""
+    """Return the cached-pattern geometry through the original helper API."""
+    from waiting_motion import build_wait_loop, router_bounds
+    if center is not None:return _legacy_waiting_path(agent,center,free,scale)
+    loop=build_wait_loop(agent,free,scale=scale)
+    return loop.path if loop else None
+
+
+def _legacy_waiting_path(agent, center, free, scale=None):
+    """Original safe geometry retained for callers with explicit centers."""
     lim = limits_for(agent, agent.speed)
     if not lim.can_pivot:
         # b²/a >= Rmin; sample chords outward so the controller can round them.
@@ -659,6 +689,9 @@ class FormationReturns:
     def _release(self, crew, now, reason):
         crew['finished'] = True
         crew['release_reason'] = reason
+        for agent in crew['agents'].values():
+            loop=getattr(agent,'_waiting_loop',None)
+            if loop:loop.finish(agent)
         if reason != 'return_handoff':
             self.fallbacks += 1
         for pid in crew['members']:
@@ -687,11 +720,18 @@ class FormationReturns:
             time=max(0.0,now-1.0)+k*.1
             peers=traffic.subjects(time,exclude=(agent.pid,)) if traffic else []
             try:
+                from waiting_motion import update_wait_motion
+                update_wait_motion(agent)
                 if stoppable:
                     desired=safe_speed(agent,peers,speed,.1)
                     advance_stoppable(agent,.1,desired,
                         segment_free=segment_checker(router,agent),
                         context=('formation',crew['id'],phase))
+                    if agent.kind=='QUAV' and getattr(agent,'_waiting_loop',None):
+                        from vehicle_kinematics import approach
+                        limits=limits_for(agent,agent.speed)
+                        agent.z=approach(agent.z,agent.altitude,
+                            (limits.max_climb_rate if agent.altitude>=agent.z else limits.max_descent_rate)*.1)
                 else:
                     advance_fixed_wing(agent,.1,speed,segment_free=segment_checker(router,agent))
                 after=(agent.x,agent.y,agent.z,agent.yaw)
@@ -742,13 +782,14 @@ class FormationReturns:
                         crew['agents'][pid]=self._agent(pid)
                     agent=crew['agents'][pid]
                     if not agent.path:
-                        path=waiting_path(agent,None,lambda a,b:clear(self._router(agent),agent,a,b))
-                        if not path:
+                        from waiting_motion import build_wait_loop, router_bounds
+                        loop=build_wait_loop(agent,lambda a,b:clear(self._router(agent),agent,a,b),bounds=router_bounds(self._router(agent)))
+                        if not loop:
                             self._release(crew,now,'waiting_space_unavailable'); break
+                        path=loop.path;loop.start(agent)
                         agent.path=path; agent.target=path[-1]
                         self.waiting_members.add(pid)
-                        self._event(crew,'formation_wait_started',now,pid=pid,path=path,
-                                    wait_type='ellipse' if agent.kind=='PLANE' else 'waypoint_loop')
+                        self._event(crew,'formation_wait_started',now,pid=pid,**loop.to_dict())
                     if agent.follow.done:
                         agent.follow=SimpleNamespace(index=1,done=False)
                     fleet.return_state[pid]=dict(status='returning',stage='formation_wait',
@@ -760,6 +801,11 @@ class FormationReturns:
                         self._release(crew,now,'waiting_motion_fallback'); break
                 continue
             if crew['plan'] is None:
+                for agent in crew['agents'].values():
+                    loop=getattr(agent,'_waiting_loop',None)
+                    if loop:
+                        loop.finish(agent)
+                        self._event(crew,'formation_wait_finished',now,pid=agent.pid,reason='return_ready')
                 agents={p:self._agent(p) for p in members}
                 goals={p:fleet.home[p] for p in members}
                 c=tuple(sum(goals[p][i] for p in members)/len(members) for i in range(2))
@@ -788,6 +834,8 @@ class FormationReturns:
             plan=crew['plan']
             assembled=plan.assembled
             plan.observe(crew['agents'],now)
+            while plan.shape_events:
+                self._event(crew,'formation_shape_changed',now,stage='return',**plan.shape_events.pop(0))
             if plan.assembled and (not assembled or not crew.get('assembled_event')):
                 crew['assembled_event']=True
                 self._event(crew,'formation_assembled',now,stage='return',members=list(plan.paths))
@@ -820,7 +868,11 @@ class FormationReturns:
 
     def summary(self):
         plans=[p for ingress in self.ingresses for p in ingress.plans]
-        return dict(enabled=self.fleet.formation_enabled,outbound_groups=len(plans),
+        return_plans=[c["plan"] for c in self.crews if c.get("plan")]
+        return dict(shape_switches=sum(p._shape_cursor for p in plans+return_plans),
+                    planned_shape_switches=sum(len(p.shape_schedule) for p in plans+return_plans),
+                    formation_clearance_checks=sum(p.clearance_checks for p in plans+return_plans),
+                    enabled=self.fleet.formation_enabled,outbound_groups=len(plans),
                     outbound_assembled_groups=sum(bool(getattr(p,'assembled_event',False)) for p in plans),
                     outbound_fallbacks=sum(len(i.fallbacks) for i in self.ingresses),
                     return_groups=self.started,return_fallbacks=self.fallbacks,

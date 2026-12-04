@@ -370,6 +370,8 @@ def _non_meta_keys(keys):
 
 def check_scenario_v2(data, *, allow_empty_jobs=False):
     """校验 v2 场景 JSON。只验输入，不注入运行状态。"""
+    from interop.identifiers import normalize_robot_document
+    data=normalize_robot_document(data)
     if not isinstance(data, dict):
         raise ValueError("场景必须是 JSON 对象")
     if data.get("protocol") != PROTOCOL_V2:
@@ -482,6 +484,8 @@ def resolve_rules(data):
 
 def build_platforms(data) -> List[Platform]:
     """场景 JSON → 平台对象。性能参数优先取 4.1 编成表的明确单位字段。"""
+    from interop.identifiers import normalize_robot_document
+    data=normalize_robot_document(data)
     out = []
     for item in data["platforms"]:
         no = item["robot_no"]
@@ -498,11 +502,11 @@ def build_platforms(data) -> List[Platform]:
         endurance_s = float(item.get("_endurance_s", 0.0) or 0.0)
         out.append(Platform(
             pid=fleet.pid_of(no), kind=kind, robot_no=no, pos=pos,
-            speed=s["speed"], work_rate=s["work_rate"], battery=s["battery"],
+            speed=s["speed"], work_rate=s["work_rate"], battery=float(item.get("_battery", s["battery"])),
             payload=(payload_kg / 100.0 if "_payload_kg" in item else s["payload"]),
             sensor=str(sensor_spec.get("type") or s["sensor"]),
             can_climb=s["can_climb"], move_cost=s["move_cost"],
-            work_cost=s["work_cost"], ammo=int(s.get("ammo", 0)),
+            work_cost=s["work_cost"], ammo=int(item.get("_ammo", s.get("ammo", 0))),
             pos_topic=fleet.pose_topic_of(no),
             payload_kg=payload_kg, sensor_spec=sensor_spec,
             motion_spec=motion_spec, endurance_s=endurance_s))
@@ -511,6 +515,8 @@ def build_platforms(data) -> List[Platform]:
 
 def build_jobs(data) -> List[Job]:
     """场景 JSON → 作业对象。type 模板优先，否则逐字段。"""
+    from interop.identifiers import normalize_robot_document
+    data=normalize_robot_document(data)
     out = []
     for item in data["jobs"]:
         pos = (float(item["pos"][0]), float(item["pos"][1]))

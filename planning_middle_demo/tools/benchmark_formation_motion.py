@@ -29,7 +29,7 @@ def inputs(kind):
     classes=('UGV','QUAV','PLANE') if kind=='mixed' else (kind,)
     units=[];starts={}
     for cls in classes:
-        base={'UGV':1,'QUAV':51,'PLANE':31}[cls]
+        base={'UGV':1,'QUAV':41,'PLANE':31}[cls]
         speed={'UGV':10,'QUAV':20,'PLANE':60}[cls]
         gap=80 if cls=='PLANE' else 10
         for i in range(3):

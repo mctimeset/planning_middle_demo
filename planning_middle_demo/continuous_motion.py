@@ -140,7 +140,7 @@ def _at(coefficients, t):
     return tuple(p), math.atan2(v[1], v[0]), curvature
 
 
-def _samples(points, source_indices, initial=None):
+def _samples(points, source_indices, initial=None, final=None):
     lengths = [math.dist(a, b) for a, b in zip(points, points[1:])]
     directions = [((b[0]-a[0])/h, (b[1]-a[1])/h)
                   for a, b, h in zip(points, points[1:], lengths)]
@@ -155,6 +155,10 @@ def _samples(points, source_indices, initial=None):
         yaw, curvature = initial
         tangents[0] = (math.cos(yaw), math.sin(yaw))
         seconds[0] = (-math.sin(yaw)*curvature, math.cos(yaw)*curvature)
+    if final is not None:
+        yaw, curvature = final
+        tangents[-1] = (math.cos(yaw), math.sin(yaw))
+        seconds[-1] = (-math.sin(yaw)*curvature, math.cos(yaw)*curvature)
     result = []
     for i, h in enumerate(lengths):
         coeff = _quintic(points[i], points[i+1], tangents[i], tangents[i+1],
@@ -215,6 +219,9 @@ def prepare(points, indices, platform, segment_free, initial=None):
     limits = limits_for(platform, platform.speed)
     rule = _profile(limits.kind)['turning_rule']
     floor = float(rule['radius_floor_m'])
+    loop = getattr(platform, '_waiting_loop', None)
+    closed_wait = loop is not None and math.dist(points[0], points[-1]) < 1e-7
+    seam = (loop.entry_yaw, 0.0) if closed_wait else None
 
     def fit(first, last):
         for i in range(first+1, last):
@@ -225,7 +232,8 @@ def prepare(points, indices, platform, segment_free, initial=None):
                 # A reversal has no nonzero-speed tangent; preserve a real stop.
                 return fit(first, i)+fit(i, last)
         samples = _samples(points[first:last+1], indices[first:last+1],
-                           initial if first == 0 else None)
+                           (seam or initial) if first == 0 else None,
+                           seam if last == len(points)-1 else None)
         bad = False
         curved = any(abs(sample[2]) > 1e-9 for sample in samples)
         if last-first > 1 or curved:

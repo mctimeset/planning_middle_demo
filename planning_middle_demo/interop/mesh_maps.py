@@ -19,7 +19,7 @@ def validate_positions(scenario, *, tasks=True, platforms=True):
 
     def check(point, label, is_air=False, altitude=0, radius=None):
         clearance=margin if radius is None else radius
-        x, y = point
+        x, y = point[:2]
         edge=max(5,clearance)
         if not (bounds[0]+edge <= x <= bounds[2]-edge and bounds[1]+edge <= y <= bounds[3]-edge):
             raise ValueError(label + '超出地图运行区（边界预留5米）')
@@ -64,7 +64,7 @@ def validate_positions(scenario, *, tasks=True, platforms=True):
                        target=task.target, params=task.params,
                        min_units=task.min_units, max_units=task.max_units)
             for point in task_boundary_points(raw):
-                x, y = point
+                x, y = point[:2]
                 if not (bounds[0]+5 <= x <= bounds[2]-5 and bounds[1]+5 <= y <= bounds[3]-5):
                     raise ValueError('任务 %s 超出地图运行区' % task.task_id)
 

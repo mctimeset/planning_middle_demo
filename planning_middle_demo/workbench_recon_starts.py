@@ -119,7 +119,17 @@ class ReconStartSpace:
                 adjustments.append(dict(index=index+1, slot=self.slots[index].subtask_id,
                                         original=list(point), point=list(candidate)))
             chosen.append(list(candidate))
-        params = dict(self.task.params, search_points=chosen, _auto_search_points=deepcopy(chosen))
+        params = dict(self.task.params)
+        if 'search_starts' in params and 'search_points' not in params:
+            # Interface-generated sectors retain unit preferences and world Z.
+            starts = {}
+            for key, point in zip(params['search_starts'], chosen):
+                raw = params['search_starts'][key]
+                height = ([raw['z']] if 'z' in raw else []) if isinstance(raw, dict) else list(raw[2:])
+                starts[key] = list(point) + height
+            params.update(search_starts=starts, _auto_search_starts=deepcopy(starts))
+        else:
+            params.update(search_points=chosen, _auto_search_points=deepcopy(chosen))
         if adjustments:
             params['_recon_start_adjustments'] = adjustments
         return replace(self.task, params=params), adjustments
@@ -147,7 +157,9 @@ def prepare_recon_starts(message, formation, map_id, *, check_routes=True):
             continue
         space = ReconStartSpace(task, scenario, check_routes=check_routes)
         generated = task.params.get('_auto_search_points')
-        if isinstance(generated, list) and generated == task.params.get('search_points'):
+        named = task.params.get('_auto_search_starts')
+        if (isinstance(generated, list) and generated == task.params.get('search_points') or
+                isinstance(named, dict) and named == task.params.get('search_starts')):
             repaired, _ = space.fit()
             updates[task.task_id] = repaired.params
         else:

@@ -44,7 +44,7 @@ DEFAULT_OUT = ROOT / 'scenarios' / 'sdf_initial_state.json'
 
 # 号段 → 类别（与 fleet.py 一致；这里不 import fleet，保持本文件可独立运行）
 KIND_RANGES = (('UGV', 1, 20), ('TANK', 21, 30), ('PLANE', 31, 40),
-               ('QUAV', 51, 60))
+               ('QUAV', 41, 50))
 KIND_LABEL = {'UGV': '轮式无人车', 'TANK': '履带无人车',
               'PLANE': '固定翼无人机', 'QUAV': '四旋翼无人机'}
 CLIMB_KINDS = {'PLANE', 'QUAV'}
@@ -136,9 +136,9 @@ def read_robots(world):
         if not name.startswith('robot_'):
             continue
         source_no = int(name.split('_')[-1])
-        # The source SDF still names retired flying-wing airframes 041-050.
-        # They are the ten local quadrotor instances, renumbered 51-60.
-        no = source_no + 10 if 41 <= source_no <= 50 else source_no
+        # Slots 041-050 retain their source IDs and carry quadrotors.
+        from interop.identifiers import canonical_robot_no
+        no = canonical_robot_no(source_no)
         kind = kind_of(no)
         pose = _pose(model)
         boxes, meshes = [], []
