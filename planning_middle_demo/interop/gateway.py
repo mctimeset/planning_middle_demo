@@ -17,8 +17,8 @@
 旧路径 `/api/zkk/task`、`/api/zkk/command` 保留为兼容别名；两个端口共用
 同一个 Gateway 实例，顶级任务写入的对局/任务状态可被命令端口直接使用。
 
-这是**本地接口联调工具**，不是已完成的战场网络接入：默认只绑定
-127.0.0.1，没有鉴权、重传、TLS 或时钟同步；真实部署需由接入方补齐。
+网关默认监听 0.0.0.0，向局域网提供原有 HTTP JSON 接口。
+工作台转发仍使用接收端本机地址，两个端口共享同一业务状态。
 
 启动示例（在 planning_middle_demo 目录下，默认同时监听 8075 和 50000）：
 
@@ -35,10 +35,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, Optional, Tuple
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlparse
 from urllib.request import Request, urlopen
 
@@ -46,11 +47,14 @@ from .console_api import (TopTask, build_detail, build_summary,
                           error_payload, parse_manual_command,
                           parse_top_task, success_payload)
 from .errors import WireError
+from .gateway_timing import ValidationTiming
 from .platform_protocol import PlatformLink, PlatformLinkConfig
 
 MAX_BODY = 1 << 20
 DEFAULT_TOP_PORT = 8075
 DEFAULT_COMMAND_PORT = 50000
+REQUEST_TIMEOUT_S = 10.0
+LOG = logging.getLogger(__name__)
 TOP_GOAL_PATHS = ("/api/zkk/task", "/api/sendTopGoal")
 COMMAND_PATHS = ("/api/zkk/command", "/api/sendCommand")
 
@@ -77,28 +81,34 @@ class Gateway:
         self.message: Optional[Dict[str, Any]] = None
         # 本地工作台地址；收到顶级任务后自动 POST /api/zkk/task 新建演示。
         self.workbench_url = (workbench_url or "").rstrip("/")
+        self.request_lock = threading.Lock()
+        self.listeners = []
 
     # ---------------- 11_safe ----------------
-    def handle_zkk_task(self, payload: Any) -> Dict[str, Any]:
+    def handle_zkk_task(self, payload: Any, *, timing=None) -> Dict[str, Any]:
         top = parse_top_task(payload, self.link.config)
         from .workbench_defaults import load_defaults
-        from .urban_maps import _map_items, MAP_IDS
+        from .urban_maps import load_map, MAP_IDS
         from map_coordinates import validate_message
         defaults=load_defaults()
         options=payload.get("demo_options",{}) if isinstance(payload,dict) else {}
         if not isinstance(options,dict) or options.get('map_id',defaults['default_map']) not in MAP_IDS:
             raise WireError('demo_options.map_id 必须选择已登记的米制地图')
-        validate_message(top.to_message(self.link.config),_map_items(options.get("map_id",defaults["default_map"]))["bounds"])
+        validate_message(top.to_message(self.link.config),load_map(options.get("map_id",defaults["default_map"]))["bounds"])
         message = top.to_message(self.link.config)
         if self.formation is not None:
             # 只做 4.1 契约校验；校验失败不写状态，避免坏任务覆盖当前对局。
             from .message import parse_message
             parse_message(message, self.formation)
-        self.top_task = top
-        self.message = message
-        self.link.set_top_task(top)
         task = message["tasks"][0]
+        if timing is not None:
+            timing.finish()
         auto_run = self._start_workbench(top, payload)
+        # 工作台明确拒绝新运行时，保留当前已登记的任务和平台上下文。
+        if auto_run.get('workbench_status') != 409:
+            self.top_task = top
+            self.message = message
+            self.link.set_top_task(top)
         if auto_run.get('started') and isinstance(auto_run.get('formation'),dict):
             self.formation=auto_run['formation']
             self.link=PlatformLink.from_formation(self.formation,config=self.link.config,battle_id=top.battle_id,team_id=top.team_id)
@@ -106,6 +116,8 @@ class Gateway:
         if auto_run.get('started') and isinstance(auto_run.get('message'), dict):
             message = self.message = auto_run['message']
             task = message['tasks'][0]
+        LOG.info("顶级任务 goal_id=%s started=%s run=%s", top.goal_id,
+                 auto_run.get('started'), (auto_run.get('run') or {}).get('id'))
         return success_payload(data={
             "battle_id": top.battle_id,
             "team_id": top.team_id,
@@ -141,11 +153,28 @@ class Gateway:
                     "run": body.get("run"), "top_task": body.get("top_task"),
                     "message": body.get("message"), "adaptation": body.get("adaptation"), "formation": body.get("formation"),
                     "viewer_url": body.get("viewer_url")}
+        except HTTPError as exc:
+            return self._workbench_http_error(exc)
         except Exception as exc:  # 任务已接收；工作台不可用不能吞掉任务
+            LOG.error("顶级任务工作台启动失败: %s", exc)
             return {"started": False, "workbench": self.workbench_url,
                     "error": str(exc)}
 
-    def handle_zkk_command(self, payload: Any) -> Dict[str, Any]:
+    def _workbench_http_error(self, error):
+        """向发送端保留工作台的具体错误和 HTTP 状态。"""
+        detail = error.read().decode('utf-8', errors='replace')
+        try:
+            response = json.loads(detail)
+            if isinstance(response, dict):
+                detail = response.get('error') or detail
+        except ValueError:
+            pass
+        detail = detail or str(error)
+        LOG.error("工作台拒绝请求 status=%s: %s", error.code, detail)
+        return dict(started=False, workbench=self.workbench_url,
+                    workbench_status=error.code, error=detail)
+
+    def handle_zkk_command(self, payload: Any, *, timing=None) -> Dict[str, Any]:
         normalization = None
         try:
             command = parse_manual_command(payload, self.link.config)
@@ -161,9 +190,9 @@ class Gateway:
             raise WireError("人工命令只能下发己方（当前 %d，收到 %d）"
                             % (self.link.team_id, command.team_id))
         from .workbench_defaults import load_defaults
-        from .urban_maps import _map_items
+        from .urban_maps import load_map
         from map_coordinates import check_point
-        bounds=_map_items(load_defaults()['default_map'])['bounds']
+        bounds=load_map(load_defaults()['default_map'])['bounds']
         if self.workbench_url:
             with urlopen(self.workbench_url+'/api/interfaces/status',timeout=10) as response:
                 state=json.loads(response.read().decode('utf-8'))
@@ -175,6 +204,11 @@ class Gateway:
                     record.yaw_rad=value.get('heading_rad',record.yaw_rad)
         for value in ([command.params['point']] if 'point' in command.params else command.params.get('region',[])):
             check_point(value,bounds,'params')
+        for car_id in command.command_ids:
+            if self.link.record_for_car_id(car_id) is None:
+                raise WireError("commandIds 中的 CarID %d 未在编成/平台状态中登记" % car_id)
+        if timing is not None:
+            timing.finish()
         frames = command.to_frames(self.link, now=self.link.sim_s)
         data: Dict[str, Any] = {
             "battle_id": command.battle_id,
@@ -227,13 +261,9 @@ class Gateway:
             with urlopen(request, timeout=60) as response:
                 body = json.loads(response.read().decode("utf-8"))
         except HTTPError as exc:
-            try:
-                detail = exc.read().decode("utf-8")
-            except Exception:
-                detail = ""
-            return {"started": False, "workbench": self.workbench_url,
-                    "error": detail or str(exc)}
+            return self._workbench_http_error(exc)
         except Exception as exc:  # 命令已翻译成帧；工作台不可用不能吞掉命令
+            LOG.error("人工命令工作台连接失败: %s", exc)
             return {"started": False, "workbench": self.workbench_url,
                     "error": str(exc)}
         return {"started": True, "workbench": self.workbench_url,
@@ -303,24 +333,38 @@ def make_handler(gateway: Gateway):
     class Handler(BaseHTTPRequestHandler):
         server_version = "MARLPlatformGateway/1.0"
 
+        def setup(self):
+            self.request.settimeout(REQUEST_TIMEOUT_S)
+            super().setup()
+
         def log_message(self, fmt, *args):
-            pass
+            LOG.info("client=%s port=%s %s", self.client_address[0],
+                     self.server.server_port, fmt % args)
 
         def _send(self, status: int, body: Any):
+            timing = getattr(self, 'validation_timing', None)
+            if timing is not None and isinstance(body, dict):
+                body = dict(body, timing=timing.finish('invalid' if status == 400 else 'not_validated'))
             data = _json_bytes(body)
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Connection", "close")
-            self.end_headers()
-            self.wfile.write(data)
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(data)
+            except (ConnectionError, TimeoutError):
+                LOG.warning("响应连接已断开 client=%s path=%s",
+                            self.client_address[0], self.path)
 
         def _query(self) -> Dict[str, Any]:
             parsed = parse_qs(urlparse(self.path).query)
             return {key: values[-1] for key, values in parsed.items()}
 
         def _read_json(self) -> Any:
+            if self.headers.get('Transfer-Encoding'):
+                raise WireError("请使用 Content-Length 发送完整 JSON 请求体")
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
@@ -330,8 +374,13 @@ def make_handler(gateway: Gateway):
             if length > MAX_BODY:
                 raise WireError("请求体超过 %d 字节上限" % MAX_BODY)
             raw = self.rfile.read(length)
+            if len(raw) != length:
+                raise WireError("请求体不完整：声明 %d 字节，收到 %d 字节" % (length, len(raw)))
+            timing = getattr(self, 'validation_timing', None)
+            if timing is not None:
+                timing.body_received()
             try:
-                return json.loads(raw.decode("utf-8"))
+                return json.loads(raw.decode("utf-8-sig"))
             except (UnicodeDecodeError, ValueError) as exc:
                 raise WireError("请求体不是合法 JSON: %s" % exc)
 
@@ -340,33 +389,58 @@ def make_handler(gateway: Gateway):
             try:
                 if path == "/health":
                     return self._send(200, success_payload(
-                        service="marl-platform-gateway"))
-                if path in ("/api/zkk/command", "/api/zkk/summary"):
-                    return self._send(200, gateway.handle_summary(self._query()))
-                if path == "/api/zkk/normal":
-                    return self._send(200, gateway.handle_detail(self._query()))
-                if path == "/api/link/outbox":
-                    return self._send(200, gateway.handle_outbox(self._query()))
-                if path == "/api/link/state":
-                    return self._send(200, gateway.handle_state())
-                return self._send(404, error_payload("接口不存在: %s" % path))
+                        service="marl-platform-gateway", listeners=gateway.listeners,
+                        workbench=gateway.workbench_url,
+                        busy=gateway.request_lock.locked()))
+                if not gateway.request_lock.acquire(blocking=False):
+                    return self._send(409, error_payload("接口正在处理指令，请等待当前响应后再发送"))
+                try:
+                    return self._get(path)
+                finally:
+                    gateway.request_lock.release()
             except (WireError, ValueError) as exc:
                 return self._send(400, error_payload(str(exc)))
 
+        def _get(self, path):
+            if path in ("/api/zkk/command", "/api/zkk/summary"):
+                return self._send(200, gateway.handle_summary(self._query()))
+            if path == "/api/zkk/normal":
+                return self._send(200, gateway.handle_detail(self._query()))
+            if path == "/api/link/outbox":
+                return self._send(200, gateway.handle_outbox(self._query()))
+            if path == "/api/link/state":
+                return self._send(200, gateway.handle_state())
+            return self._send(404, error_payload("接口不存在: %s" % path))
+
         def do_POST(self):
             path = urlparse(self.path).path.rstrip("/") or "/"
+            self.validation_timing = (ValidationTiming(path, self.client_address[0])
+                if path in TOP_GOAL_PATHS + COMMAND_PATHS else None)
             try:
                 payload = self._read_json()
-                if path in TOP_GOAL_PATHS:
-                    return self._send(200, gateway.handle_zkk_task(payload))
-                if path in COMMAND_PATHS:
-                    return self._send(200, gateway.handle_zkk_command(payload))
-                if path == "/api/link/message":
-                    return self._send(200, gateway.handle_message(payload))
-                return self._send(404, error_payload("接口不存在: %s" % path))
+                if not gateway.request_lock.acquire(blocking=False):
+                    return self._send(409, error_payload("接口正在处理指令，请等待当前响应后再发送"))
+                try:
+                    if path in TOP_GOAL_PATHS:
+                        return self._send(200, gateway.handle_zkk_task(payload, timing=self.validation_timing))
+                    if path in COMMAND_PATHS:
+                        return self._send(200, gateway.handle_zkk_command(payload, timing=self.validation_timing))
+                    if path == "/api/link/message":
+                        return self._send(200, gateway.handle_message(payload))
+                    return self._send(404, error_payload("接口不存在: %s" % path))
+                finally:
+                    gateway.request_lock.release()
+            except TimeoutError:
+                return self._send(408, error_payload("读取请求超时，请发送完整 JSON"))
+            except ConnectionError:
+                LOG.warning("请求连接已中断 client=%s path=%s", self.client_address[0], path)
             except (WireError, ValueError) as exc:
                 return self._send(400, error_payload(str(exc)))
+            except URLError as exc:
+                LOG.error("工作台连接失败: %s", exc)
+                return self._send(502, error_payload("工作台连接失败: %s" % exc))
             except Exception as exc:  # pragma: no cover - 兜底，避免服务退出
+                LOG.exception("接口处理失败 path=%s", path)
                 return self._send(500, error_payload("内部错误: %s" % exc))
 
     return Handler
@@ -381,7 +455,63 @@ class GatewayServer(ThreadingHTTPServer):
         self.gateway = gateway
 
 
-def serve_ports(gateway: Gateway, host: str = "127.0.0.1",
+class GatewayService:
+    """双端口接收资源；全部绑定成功后启动，停止时回收监听线程。"""
+
+    def __init__(self, gateway, host="0.0.0.0",
+                 ports=(DEFAULT_TOP_PORT, DEFAULT_COMMAND_PORT)):
+        self.gateway, self.host, self.ports = gateway, host, ports
+        self.servers, self.threads = [], []
+
+    def start(self):
+        if self.servers:
+            raise RuntimeError("接收服务已启动")
+        if not self.ports or any(type(p) is not int or not 0 <= p <= 65535 for p in self.ports):
+            raise ValueError("接收端口必须在 0~65535 范围；0 用于自动分配测试端口")
+        logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
+        unique = []
+        for port in self.ports:
+            if port == 0 or port not in unique:
+                unique.append(port)
+        try:
+            for port in unique:
+                self.servers.append(GatewayServer((self.host, port), self.gateway))
+        except OSError:
+            for server in self.servers:
+                server.server_close()
+            self.servers.clear()
+            raise
+        self.gateway.listeners = [dict(host=s.server_address[0], port=s.server_port)
+                                  for s in self.servers]
+        for server in self.servers:
+            thread = threading.Thread(target=server.serve_forever,
+                kwargs=dict(poll_interval=.1), daemon=True,
+                name='interface-%d' % server.server_port)
+            thread.start()
+            self.threads.append(thread)
+            LOG.info("接收端已监听 http://%s:%d，健康检查 /health",
+                     server.server_address[0], server.server_port)
+        LOG.info("顶级任务 POST /api/sendTopGoal；人工命令 POST /api/sendCommand；转发工作台 %s",
+                 self.gateway.workbench_url or '未配置')
+        return self
+
+    def stop(self):
+        for server in self.servers:
+            server.shutdown()
+            server.server_close()
+        for thread in self.threads:
+            thread.join(timeout=2)
+        self.servers.clear()
+        self.threads.clear()
+        self.gateway.listeners = []
+
+    def wait(self):
+        while any(thread.is_alive() for thread in self.threads):
+            for thread in self.threads:
+                thread.join(.2)
+
+
+def serve_ports(gateway: Gateway, host: str = "0.0.0.0",
                 ports: Tuple[int, ...] = (DEFAULT_TOP_PORT,
                                           DEFAULT_COMMAND_PORT)) -> None:
     """同时监听多个端口，共用同一个 Gateway 实例。
@@ -389,47 +519,13 @@ def serve_ports(gateway: Gateway, host: str = "127.0.0.1",
     默认 8075（顶级任务 `/api/sendTopGoal`）和 50000（人工命令
     `/api/sendCommand`）；两个端口都保留旧路径别名，状态互通。
     """
-    unique = []
-    for port in ports:
-        if port not in unique:
-            unique.append(port)
-    servers = []
+    service = GatewayService(gateway, host, ports).start()
     try:
-        for port in unique:
-            servers.append(GatewayServer((host, port), gateway))
-    except OSError:
-        for server in servers:
-            server.server_close()
-        raise
-    print("MARL platform gateway (11_safe):", flush=True)
-    for server in servers:
-        address, actual_port = server.server_address[:2]
-        print("  http://%s:%d  POST /api/sendTopGoal, POST /api/sendCommand"
-              % (address, actual_port), flush=True)
-    print("  兼容旧路径: /api/zkk/task, /api/zkk/command", flush=True)
-    print("  22_need: POST /api/link/message, GET /api/link/outbox, "
-          "GET /api/link/state", flush=True)
-    if gateway.workbench_url:
-        print("  顶级任务自动新建工作台运行: %s/api/zkk/task"
-              % gateway.workbench_url, flush=True)
-    threads = [threading.Thread(target=server.serve_forever, daemon=True)
-               for server in servers]
-    for thread in threads:
-        thread.start()
-    try:
-        while any(thread.is_alive() for thread in threads):
-            for thread in threads:
-                thread.join(0.2)
+        service.wait()
     except KeyboardInterrupt:
         pass
     finally:
-        for server in servers:
-            try:
-                server.shutdown()
-            except Exception:
-                pass
-        for server in servers:
-            server.server_close()
+        service.stop()
 
 
 def serve(gateway: Gateway, host: str = "127.0.0.1", port: int = 8770) -> None:
@@ -440,8 +536,8 @@ def serve(gateway: Gateway, host: str = "127.0.0.1", port: int = 8770) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m interop.gateway",
-        description="11_safe 与 22_need 本地接口网关")
-    parser.add_argument("--host", default="127.0.0.1")
+        description="11_safe 与 22_need 局域网接口网关")
+    parser.add_argument("--host", default="0.0.0.0", help="监听地址，默认所有 IPv4 网络接口")
     parser.add_argument("--port", type=int, default=None,
                         help="单端口兼容模式；给出时只监听该端口")
     parser.add_argument("--top-port", type=int, default=DEFAULT_TOP_PORT,
@@ -469,7 +565,11 @@ def main(argv: Optional[list] = None) -> int:
                       workbench_url=args.workbench_url or None)
     ports = ((args.port,) if args.port is not None
              else (args.top_port, args.command_port))
-    serve_ports(gateway, host=args.host, ports=ports)
+    try:
+        serve_ports(gateway, host=args.host, ports=ports)
+    except (OSError, ValueError) as error:
+        parser = build_parser()
+        parser.exit(2, '接口启动失败：%s\n' % error)
     return 0
 
 

@@ -6,6 +6,7 @@ import os
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import logging
 import math
 import mimetypes
 from pathlib import Path
@@ -1311,14 +1312,19 @@ def make_handler(app):
         def send(self, body, content_type='application/json; charset=utf-8', code=200):
             if not isinstance(body, bytes):
                 body = json.dumps(body, ensure_ascii=False).encode('utf-8')
-            self.send_response(code)
-            self.send_header('Content-Type', content_type)
-            self.send_header('Content-Length', str(len(body)))
-            self.send_header('Cache-Control', 'no-store')
-            self.send_header('X-Content-Type-Options', 'nosniff')
-            self.send_header('Connection', 'close')
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.send_response(code)
+                self.send_header('Content-Type', content_type)
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.send_header('Connection', 'close')
+                self.end_headers()
+                self.wfile.write(body)
+            except (ConnectionError, TimeoutError):
+                self.close_connection = True
+                logging.getLogger(__name__).warning('响应连接已中断 client=%s path=%s',
+                    self.client_address[0], self.path)
 
         def do_GET(self):
             path = unquote(urlparse(self.path).path)
@@ -1533,6 +1539,10 @@ def make_handler(app):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8766)
+    parser.add_argument('--lan', action='store_true', help='同时启动局域网顶级任务和人工ZKK命令接收服务')
+    parser.add_argument('--gateway-host', default='0.0.0.0', help='--lan 接收监听地址')
+    parser.add_argument('--top-port', type=int, default=8075)
+    parser.add_argument('--command-port', type=int, default=50000)
     parser.add_argument('--open', action='store_true')
     parser.add_argument('--open-path', default='/',
                         help='--open 时打开的页面路径，例如 /?new=interop')
@@ -1560,7 +1570,7 @@ def main():
             try:
                 with urlopen(url + '/api/catalog', timeout=2) as response:
                     existing = json.load(response)
-                if (existing.get('service') == 'planning-middle-workbench/v1'
+                if (not args.lan and existing.get('service') == 'planning-middle-workbench/v1'
                         and existing.get('version') == WORKBENCH_VERSION
                         and 'interop_bench_multitask' in (existing.get('templates') or {})
                         and (existing.get('features') or {}).get('planner')
@@ -1569,7 +1579,8 @@ def main():
                           % (existing.get('version', 'unknown'), url), flush=True)
                     webbrowser.open(url + args.open_path)
                     return
-                print('端口 %d 上是旧版工作台，改在下一个可用端口启动。' % port,
+                print(('端口 %d 已有服务，改在下一端口启动本次局域网工作台。' if args.lan
+                       else '端口 %d 上是旧版工作台，改在下一个可用端口启动。') % port,
                       flush=True)
             except (OSError, ValueError):
                 print('端口 %d 已被其他程序占用，尝试下一个端口。' % port,
@@ -1579,6 +1590,15 @@ def main():
         parser.exit(2, '端口 %s 均被占用；请用 --port 指定其他端口。\n'
                     % '/'.join(str(p) for p in tried))
     url = 'http://127.0.0.1:%d' % server.server_port
+    gateway_service = None
+    if args.lan:
+        from interop.gateway import Gateway, GatewayService
+        try:
+            gateway_service = GatewayService(Gateway(workbench_url=url),
+                host=args.gateway_host, ports=(args.top_port,args.command_port)).start()
+        except (OSError, ValueError) as error:
+            server.server_close()
+            parser.exit(2, '接口端口启动失败：%s；请检查监听IP、端口占用与权限。\n' % error)
     print('MARL workbench %s: %s' % (WORKBENCH_VERSION, url), flush=True)
     if args.open:
         webbrowser.open(url + args.open_path)
@@ -1587,6 +1607,8 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        if gateway_service is not None:
+            gateway_service.stop()
         server.server_close()
 
 

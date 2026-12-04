@@ -6,6 +6,9 @@ import re
 class InterfaceWorkbench:
     def start_upper_task(self, payload):
         """Receive JSON, assemble a matching local demo template, start one replay."""
+        with self.lock:
+            if self.process is not None and self.process.poll() is None:
+                raise RuntimeError('已有运行正在执行，请等待结束，或在工作台结束当前运行后再下发新的顶级任务')
         from interop.top_task_demo import build_demo_input
         prepared = build_demo_input(payload)
         # 上级任务从 0 秒开始实时计时；人工命令到达时从当前实时状态续算，
@@ -225,7 +228,7 @@ class InterfaceWorkbench:
 
     def interface_status(self):
         from interop.workbench_defaults import load_defaults
-        from interop.urban_maps import _map_items, MAP_IDS
+        from interop.urban_maps import load_map, MAP_IDS
         from map_coordinates import STANDARD
         defaults=load_defaults();map_id=getattr(self,'interface_map',defaults['default_map'])
         current=getattr(self,'current',None)
@@ -236,7 +239,7 @@ class InterfaceWorkbench:
             except (OSError,ValueError):
                 pass
         return dict(success=True,defaults=defaults,map_id=map_id,
-            coordinate_system=dict(STANDARD,bounds=_map_items(map_id)['bounds']),
+            coordinate_system=dict(STANDARD,bounds=list(load_map(map_id)['bounds'])),
             battle_id=getattr(self,'interface_battle',None),
             feedback=self.feedback.snapshot(),
             endpoints=dict(top='/api/zkk/task',command='/api/zkk/command',feedback='/api/platform/feedback'))

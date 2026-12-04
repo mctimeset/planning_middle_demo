@@ -511,7 +511,7 @@ def build_parser() -> argparse.ArgumentParser:
     gateway.add_argument("--battle-id", default="")
     gateway.add_argument("--team-id", type=int, choices=(1, 2), default=1)
     gateway.add_argument("--workbench-url", default="http://127.0.0.1:8766")
-    gateway.add_argument("--host", default="127.0.0.1")
+    gateway.add_argument("--host", default="0.0.0.0")
     gateway.add_argument("--port", type=int, default=None,
                          help="单端口兼容模式；给出时只监听该端口")
     gateway.add_argument("--top-port", type=int, default=8075,
