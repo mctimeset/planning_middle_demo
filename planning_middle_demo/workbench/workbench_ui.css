@@ -14,3 +14,20 @@ main{margin:0 auto;max-width:1800px;padding:16px 24px 0}.run-strip{margin-bottom
 @media(max-width:800px){.sidebar .brand>span{display:block}.ck-hint span{flex:0 1 auto}.overview-grid>.right-column{align-items:stretch;width:100%}.right-column>.layout-fold,.rail-selector{width:100%}main{padding:12px}.sidebar{padding:10px 12px;gap:12px;flex-wrap:wrap}.sidebar nav{order:3;flex-basis:100%;overflow:auto}.sidebar .nav{min-width:60px;padding:6px 12px;font-size:12px}.sidebar .connection{margin-left:auto}.run-choice{flex-wrap:wrap}.run-choice select{max-width:100%}.run-right{width:100%;justify-content:flex-end}.map-legend{gap:5px 9px}.overview-tabs{flex-wrap:wrap}}
 
 .layout-height-handle{height:12px;position:relative;cursor:row-resize;touch-action:none;background:#fff;flex:none}.layout-height-handle:before{content:"";position:absolute;width:56px;height:3px;left:calc(50% - 28px);top:4px;border-radius:3px;background:#bdcec3}.layout-height-handle:hover:before,.layout-height-handle:focus-visible:before{background:var(--green)}
+/* Per-platform execution details share the replay clock and task-order style. */
+.platform-execution-tile {text-align:left;cursor:default}
+.platform-execution-tile h3 .text-button {font-size:inherit;font-weight:700}
+.platform-process {border-top:1px solid #dce7e2;margin-top:12px;padding-top:12px}
+.platform-process summary {cursor:pointer;color:#267762;font-weight:600}
+.platform-process-body {padding-top:12px}
+.platform-process-phase {font-size:25px;line-height:1.3;margin:18px 0;color:#218977}
+.platform-process-metrics {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px;margin:18px 0}
+.platform-process-metrics dt {font-size:12px;color:#81968a;margin-bottom:6px}
+.platform-process-metrics dd {margin:0;color:#245963;overflow-wrap:anywhere}
+.platform-process-heading {font-size:13px;color:#648275;margin:18px 0 8px}
+.platform-process-events {display:grid;gap:5px;max-height:240px;overflow:auto}
+.platform-process-event {display:flex;gap:10px;text-align:left;border:1px solid #e0eae4;border-radius:7px;background:#f8fbf8;padding:8px 10px;color:#355e56;cursor:pointer;font:inherit;font-size:12px}
+.platform-process-event time {flex:0 0 64px;color:#789287;font-variant-numeric:tabular-nums}
+.platform-process-note {font-size:11px;line-height:1.6;color:#81968a;margin-top:12px}
+#rail-platform-execution .order-meta {flex-wrap:wrap}
+#rail-platform-execution .order-meta span {white-space:normal;overflow-wrap:anywhere}

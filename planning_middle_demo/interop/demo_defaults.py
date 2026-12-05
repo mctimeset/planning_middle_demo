@@ -379,6 +379,20 @@ def platform_runtime_inputs(message, formation):
         if spec['min_altitude_agl_m'] is not None:
             unit['altitude_m'] = max(spec['min_altitude_agl_m'],
                 min(float(unit.get('altitude_m') or 0),spec['max_altitude_m']))
+    if len(message.get('tasks') or []) > 1:
+        # Independent task runners used to assign their first aircraft the
+        # same 300 m layer. Concurrent departures then collided before either
+        # could climb to a task-local layer. New multi-task templates need
+        # fleet-wide separation from their initial airborne state onward.
+        from flight_altitudes import assign_air_altitudes
+        caps = {unit['unit_id']: dict(kind=unit['platform_class'],
+                can_climb=True, start_z=unit.get('altitude_m', 0),
+                speed=unit['speed_mps']) for unit in units
+                if unit['platform_class'] in ('PLANE', 'QUAV')}
+        altitudes, _ = assign_air_altitudes({}, caps)
+        for unit in units:
+            if unit['unit_id'] in altitudes:
+                unit['altitude_m'] = altitudes[unit['unit_id']]
     def remap(value):
         if isinstance(value,dict):
             return {renamed.get(k,k):remap(v) for k,v in value.items()}

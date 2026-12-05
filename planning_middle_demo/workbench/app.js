@@ -16,7 +16,7 @@ function statusLabel(s){
 const types = {patrol:'巡逻警戒',blockade:'区域封控',recon:'协同侦察',assault:'机动突击',hold:'要点坚守'};
 function taskLabel(j){const source=state.run?.scenario?.jobs?.find(x=>x.job_id===j.job_id);const wire=source?._task_type;if(state.run?.manifest?.workbench_config?.scenario==='interop_overture_navigation'&&source?._target?.point)return '到点巡检';return types[j.jtype||j.type]||({'T-PTL':'巡逻警戒','T-RCN':'协同侦察','T-SEC':'区域封控','T-HLD':'要点坚守'}[wire])||wire||j.jtype||j.type||'未标注任务';}
 const icons = {patrol:'↻',blockade:'◇',recon:'⌕',assault:'↗',hold:'⌂'};
-const kindNames = {UGV:'轮式车',TANK:'履带车',PLANE:'固定翼',QUAV:'四旋翼'};
+const kindNames = {UGV:'履带无人车',TANK:'主战坦克',PLANE:'固定翼',QUAV:'四旋翼'};
 function buildingName(id){const k=String(id||'').replace(/^env[ _]city[ _]/,'').replace(/#\d+$/,'').replace(/_/g,' ').trim();const h=k.match(/^house\s*(\d+)/i);if(h)return '民居 '+Number(h[1]);const o=k.match(/^office\s*(\d+)/i);if(o)return '办公楼 '+Number(o[1]);return k;}
 const taskPalette=['#288d79','#bd8534','#7264cb','#c27158','#478cac','#9a6b99'];
 const events = {run_stopped:'手动结束并保存',config_updated:'配置已更新',recording_start:'专项片段开始',recording_end:'专项片段结束',plan_emitted:'生成规划方案',job_dispatched:'下发作业',job_succeeded:'作业完成',job_requeued:'作业重新排队',job_reassignment_pending:'等待重新分配',job_failed:'作业失败',member_lost:'平台失联',timeout:'作业超时',deviation:'进度偏差',cancel_sent:'发出取消请求',command_abandoned:'终止失联成员指令',feedback_ignored:'反馈未采纳',subtask_deviation:'子任务偏差',subtask_timeout:'子任务超时',subtask_failed:'子任务失败',subtask_reassigned:'子任务改派',subtask_abandoned:'子任务放弃',behavior_event:'到位行为'};
@@ -33,7 +33,7 @@ function num(value,d=2){if(value==null)return '未知';const n=Number(value),f=1
 Object.assign(behaviorEvents,{post_occupancy:'阵位占用变化',hold_result:'坚守结果',recon_search_arrived:'成员已到侦察区',recon_search_started:'开始区域搜索'});
 behaviorEvents.air_motion_infeasible='飞机运动条件不满足';
 behaviorEvents.target_withdraw_started='目标开始撤离';
-function no(pid){return '#'+String(pid||'').replace('rover_','');}
+function no(pid){return window.WorkbenchPlatforms.label(state.run?.replay.workers.find(w=>w.pid===pid)||pid);}
 function reconTargetAt(jobId,t){
   const samples=state.run.replay.recon_target_tracks?.[jobId];
   if(!samples?.length||t<samples[0].t)return null;
@@ -254,7 +254,7 @@ function updateReplayAvailability(){
   if(message){setPlaying(false);$('#play-state').textContent='无执行轨迹';}
   window.WorkbenchUI?.status(message,!!message);
 }
-function setPlaying(yes){if(state.run?.live||replayUnavailableReason())yes=false;state.playing=!!yes;if(yes&&state.t>=(state.taskWindow?.end??state.run.replay.end))state.t=state.taskWindow?.start??0;$('#play').textContent=yes?'Ⅱ 暂停':'▶ 播放';$('#play-state').textContent=yes?'播放中':'已暂停';}
+function setPlaying(yes){if(state.run?.live||replayUnavailableReason())yes=false;state.playing=!!yes;if(yes&&state.t>=(state.taskWindow?.end??state.run.replay.end))state.t=state.taskWindow?.start??0;$('#play').textContent=yes?'Ⅱ 暂停':'▶ 执行';$('#play-state').textContent=yes?'执行中':'已暂停';}
 function phaseName(phase){return ({travel:'前往作业区',work:'到达作业区',formation_return:'编队返程',formation_wait:'集结等待',return:'返航中',loiter:'盘旋等待',safe_loiter:'空中待命',recovered:'空中回收完成',landing:'降落中',returned:'已返回出发点'})[phase]||phase||'尚未开始';}
 function taskUsesBehavior(jid){
   return state.run.report.behavior||state.run.replay.behaviors?.some(b=>b.job_id===jid);
@@ -401,7 +401,23 @@ function renderTasks(){
 function renderPlatforms(){
   if(!state.run){$('#platform-grid').textContent='尚未载入运行记录';return;}
   const filter=$('#platform-filter').value;
-  $('#platform-grid').innerHTML=state.run.replay.workers.filter(w=>filter==='all'||w.kind===filter).map(w=>{const p=workerAt(w);return `<button class="platform-tile" data-worker="${esc(w.pid)}" data-locate><h3><i style="background:${taskColor(activeWorkerJob(w))}"></i>${esc(w.pid)}<span>${p.lost?'失联':'可用'}</span></h3><p>${esc(w.kind_name)} · ${esc(w.kind)}</p><dl><div><dt>位置</dt><dd>${num(p.x)}, ${num(p.y)}</dd></div><div><dt>高度</dt><dd>${num(p.z)}</dd></div><div><dt>模型电量</dt><dd>${num(p.battery)}</dd></div><div><dt>最近作业</dt><dd>${esc(p.job||'—')}</dd></div><div><dt>动作阶段</dt><dd>${esc(phaseName(p.phase))}</dd></div></dl></button>`;}).join('');
+  const grid=$('#platform-grid'),workers=state.run.replay.workers.filter(w=>filter==='all'||w.kind===filter);
+  const key=state.run.id+'|'+filter+'|'+workers.map(w=>w.pid).join(',');
+  if(grid.dataset.runKey!==key){
+    grid.dataset.runKey=key;
+    grid.innerHTML=workers.map(w=>`<article class="platform-tile platform-execution-tile" data-platform-card="${esc(w.pid)}"><h3><button class="text-button" data-worker="${esc(w.pid)}" data-locate>${esc(no(w.pid))}</button><span class="platform-availability"></span></h3><p>${esc(kindNames[w.kind]||w.kind)}</p><p class="platform-current-task"></p><details class="platform-process"><summary>执行过程</summary><div class="platform-process-body"></div></details></article>`).join('');
+    for(const details of grid.querySelectorAll('details'))details.addEventListener('toggle',()=>{if(details.open)renderPlatforms();});
+  }
+  for(const w of workers){
+    const tile=[...grid.children].find(n=>n.dataset.platformCard===w.pid),p=workerAt(w);
+    tile.querySelector('.platform-availability').textContent=p.lost?'失联':'可用';
+    tile.querySelector('.platform-current-task').textContent=(p.job||'待命')+' · '+phaseName(p.phase);
+    if(tile.querySelector('details').open){
+      const body=tile.querySelector('.platform-process-body');
+      const html=window.PlatformExecution.html(state.run,w,state.t,p);
+      if(body.innerHTML!==html)body.innerHTML=html;
+    }
+  }
 }
 function renderRuns(){
   $('#runs-table').innerHTML=(state.catalog?.runs||[]).map(r=>`<tr class="${r.id===state.run?.id?'selected':''}"><td><button class="text-button" data-load-run="${esc(r.id)}">${esc(shortRun(r.id))}</button><small>${esc(objectives[r.objective]||r.objective)} · ${r.recording?'记录已保存':r.settled?'已结算':'达到步数上限，未结算'}</small></td><td>${modes[r.mode]||esc(r.mode)}<small>${r.motion==='real'?'逐步运动':'瞬移'}${r.avoid?' · 建筑绕障':''}${r.behavior?' · 到位行为':''}${r.planner==='interop'?' · 融合规划':''}</small></td><td>${r.done} / ${r.total}</td><td>${r.end} s</td><td>${num(r.energy)}</td><td>${r.recording?'未记录':r.retries+' / '+r.timeouts}</td><td><button class="text-button" data-load-run="${esc(r.id)}">载入回放 ↗</button></td></tr>`).join('');
@@ -1749,8 +1765,9 @@ document.addEventListener('DOMContentLoaded', () => {
 function drawPlatformIcon(c,kind,x,y,r,yaw,color){
   c.save();c.translate(x,y);c.rotate(-yaw);c.scale(r/10,r/10);c.fillStyle=color||'#667780';c.strokeStyle=color||'#667780';c.lineWidth=1.5;c.lineJoin='round';
   if(kind==='UGV'){
-    for(const a of [-6,4])for(const b of [-9,5])c.fillRect(a,b,3,4);
-    c.beginPath();c.roundRect(-7,-5,14,10,2);c.fill();c.fillStyle='#fff';c.fillRect(2,-3,3,6);
+    c.beginPath();c.roundRect(-9,-9,18,5,2);c.roundRect(-9,4,18,5,2);c.fill();
+    c.fillRect(-7,-4,14,8);c.fillStyle='#fff';c.fillRect(2,-2,3,4);
+    c.strokeStyle='#ffffff99';c.lineWidth=.6;for(const a of [-6,-2,2,6]){c.beginPath();c.moveTo(a,-8);c.lineTo(a,-5);c.moveTo(a,5);c.lineTo(a,8);c.stroke();}
   }else if(kind==='TANK'){
     c.beginPath();c.roundRect(-8,-9,16,5,2);c.roundRect(-8,4,16,5,2);c.fill();c.fillRect(-7,-4,13,8);
     c.beginPath();c.arc(0,0,4,0,Math.PI*2);c.fill();c.lineWidth=3;c.beginPath();c.moveTo(0,0);c.lineTo(12,0);c.stroke();

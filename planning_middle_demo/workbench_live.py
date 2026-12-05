@@ -327,7 +327,13 @@ class LiveRun:
             if old_state is not None:
                 old_state.update(pos=platform.pos, yaw=platform.yaw, z=float(row['altitude_m']),
                                  disabled=row['status'] != 'READY')
+                # OFFLINE removes the member from allocation, but a member
+                # already deployed still has a physical body and must get home.
+                old_state['withdrawing'] = bool(
+                    row['status'] == 'OFFLINE' and old_state.get('return_profile'))
                 fleet.return_state.pop(platform.pid, None)
+                for key in ('_return_agent', '_wait_agent', '_return_watch'):
+                    old_state.pop(key, None)
             else:
                 # Keep the original return location for dispatched platforms.
                 fleet.platforms[platform.pid] = dict(pos=platform.pos, yaw=platform.yaw, z=float(row['altitude_m']), battery=platform.battery, ammo=platform.ammo, active=False, dead=False)

@@ -1586,6 +1586,9 @@ class BehaviorRunner:
 
     def _advance_behavior(self, t, dt):
         poses = {pid: (a.x, a.y, a.yaw) for pid, a in self.agents.items()}
+        self.behavior.current_speeds = {
+            pid: (a.air_v if a.can_climb else a.ground_v)
+            for pid, a in self.agents.items()}
         out = self.behavior.step(poses, t, dt)
         self._speed_scale = out.get('speed_scale') or {}
         self._air_speed_scale = out.get('air_speed_scale') or {}

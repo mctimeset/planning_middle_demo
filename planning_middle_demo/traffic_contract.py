@@ -742,7 +742,9 @@ class Traffic:
         result=[]
         for pid,st in self.fleet.platforms.items():
             p=st.get('return_profile') or {}
-            if pid in exclude or st.get('dead') or st.get('disabled') or not p.get('enforce_profiles'):
+            if (pid in exclude or st.get('dead')
+                    or (st.get('disabled') and not st.get('withdrawing'))
+                    or not p.get('enforce_profiles')):
                 continue
             pose=(*st['pos'],st['z'],st['yaw'])
             for t,dt,a,b in self.rows.get(pid,[]):
@@ -761,6 +763,22 @@ class Traffic:
             end=ends[other_id]
             if not separated(a,b,kind,(other.x,other.y,other.z,other.yaw),(end.x,end.y,end.z,end.yaw),other.kind):
                 raise TrafficConflict(other_id)
+            if kind in ('UGV', 'TANK'):
+                # Crews advance a whole second sequentially. A safe 0.1 s
+                # move can still park inside a peer's already committed
+                # later sweep, leaving no legal stationary fallback. Reserve
+                # this stoppable endpoint through the rest of that second.
+                finish=t+dt
+                horizon=math.ceil(finish-1e-8)
+                for at,duration,first,last in self.rows.get(other_id,[]):
+                    lo,hi=max(finish,at),min(horizon,at+duration)
+                    if hi<=lo+1e-8:
+                        continue
+                    u,v=(lo-at)/duration,(hi-at)/duration
+                    p=tuple(x+u*(y-x) for x,y in zip(first,last))
+                    q=tuple(x+v*(y-x) for x,y in zip(first,last))
+                    if not separated(b,b,kind,p,q,other.kind):
+                        raise TrafficConflict(other_id)
 
     def commit(self,pid,t,dt,a,b):
         self.rows.setdefault(pid,[]).append((t,dt,a,b))

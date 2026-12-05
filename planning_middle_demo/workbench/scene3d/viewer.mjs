@@ -1,6 +1,7 @@
 import {worldToScene,worldYawToScene} from './coordinates.mjs';
 import {taskRegions,modelDimensions,groundDisplayOffset} from './data.mjs';
 import {wideLine,regionFill,overlayStyle} from './overlays.mjs';
+import {trackedUGV} from './tracked_ugv.mjs';
 
 const card=document.querySelector('.map-card'), canvas=document.getElementById('scene');
 const wrap=canvas?.closest('.canvas-wrap');
@@ -92,10 +93,12 @@ async function init(){
 async function loadModels(next){
   const loaded=await Promise.all(Object.entries(next.models).map(async([kind,record])=>{
     if(templates.has(kind)&&JSON.stringify(manifest?.models[kind])===JSON.stringify(record))return [kind,templates.get(kind)];
-    return [kind,(await loader.loadAsync('/assets3d/'+record.path)).scene];
+    const source=(await loader.loadAsync('/assets3d/'+record.path)).scene;
+    return [kind,kind==='UGV'&&record.shape==='wheeled'?trackedUGV(THREE,source,record.size_m):source];
   }));
   for(const [kind,template] of templates)if(!loaded.some(([key,value])=>key===kind&&value===template))retiredTemplates.push(template);
   templates=new Map(loaded);manifest=next;qa.assetKinds=[...templates.keys()];
+  qa.ugvPresentation=templates.get('UGV')?.userData.presentationShape||next.models.UGV?.shape;
 }
 async function refreshModels(){
   const response=await fetch('/assets3d/manifest.json',{cache:'no-store'});

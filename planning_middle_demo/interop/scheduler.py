@@ -782,10 +782,48 @@ class Planner(object):
         if len(cache)>128:cache.popitem(last=False)
         return result
 
+    def _gate_interception_clear(self, subtask, platform):
+        """A gate guard must fit an advertised pre-entry interception point."""
+        if (subtask.task_type != 'T-SEC' or not subtask.role.startswith('gate:')
+                or platform.is_air or not self.router.enforce_profiles):
+            return True
+        parent = next(task for task in self.scenario.tasks
+                      if task.task_id == subtask.parent_task_id)
+        if (parent.params.get('control_level', 'block') != 'block'
+                or parent.params.get('engagement_authority') == 'none'):
+            return True
+        from .templates import task_polygon, _sec_gates
+        import containment_geom as geom
+        polygon = task_polygon(parent, ('area', 'defense_area', 'sector'))
+        gates = _sec_gates(parent)
+        scale = self.scenario.cell_size_m
+        for intruder in parent.params.get('intruders') or []:
+            if intruder.get('authorized') or intruder.get('compliance'):
+                continue
+            start, goal = intruder.get('start'), intruder.get('goal')
+            if not isinstance(start, (list, tuple)) or not isinstance(goal, (list, tuple)):
+                continue
+            fraction = geom.first_entry_fraction(polygon, start, goal)
+            if fraction is None or not gates:
+                continue
+            entry = [a + fraction*(b-a) for a,b in zip(start,goal)]
+            gate = min(gates, key=lambda item: math.dist(entry,item['point']))
+            if (subtask.role != 'gate:'+str(gate['gate_id'])
+                    or math.dist(entry,gate['point'])*scale > float(gate.get('width',12))/2):
+                continue
+            length = math.dist(start,goal)*scale
+            before = max(0.0, fraction-float(intruder.get('speed_mps',1))/max(length,EPS))
+            points = [[(a+f*(b-a))*scale for a,b in zip(start,goal)]
+                      for f in (before,.75*fraction,.5*fraction,.25*fraction,0.0)]
+            if not any(self.router.profile_segment_free(point,point,platform)
+                       for point in points):
+                return False
+        return True
+
     def _candidate_bound(self, subtask: Subtask, platform: Platform,
                          dep_ready: float,
                          start_override: Optional[float] = None):
-        """Cheap, geometry-free feasibility screen returning a cost proxy.
+        """Cheap feasibility screen without a full route search.
 
         Every rejection here is independent of the exact route (capability,
         no-go point, time window, endurance), so screening before A* cannot
@@ -804,6 +842,8 @@ class Planner(object):
             getattr(self, 'obstacle_index', None))
         if not ok:
             return None, (reason, detail)
+        if not self._gate_interception_clear(subtask, platform):
+            return None, ('NO_ROUTE', '门哨平台包络容不下该门的进入前截获点')
 
         state = self.states[platform.unit_id]
         strict = bool((self.scenario.meta or {}).get('enforce_platform_profiles'))
@@ -1126,6 +1166,9 @@ class Planner(object):
                               subtask: Optional[Subtask] = None):
         if not rejects:
             return "NO_CAPABILITY", "没有可用平台"
+        if subtask is not None and subtask.pinned_unit in rejects:
+            reason, detail = rejects[subtask.pinned_unit]
+            return reason, "%s: %s" % (subtask.pinned_unit, detail)
         if subtask is not None and subtask.pinned_class:
             class_rejects = {
                 unit_id: failure
@@ -1144,6 +1187,12 @@ class Planner(object):
             # Expected rejections from the other three quota classes cannot
             # obscure the actual failure of the required class.
             rejects = relevant
+        executable = {unit_id: failure for unit_id, failure in rejects.items()
+                      if failure[0] not in ('NO_CAPABILITY', 'PAYLOAD', 'STATUS')}
+        if executable:
+            # Ineligible aircraft must not mask the route failure of ground
+            # vehicles which actually satisfy this seat's capability gate.
+            rejects = executable
         counts = {}
         for reason, _ in rejects.values():
             counts[reason] = counts.get(reason, 0) + 1

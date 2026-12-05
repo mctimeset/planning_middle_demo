@@ -519,6 +519,13 @@ class PatrolBehavior(Behavior):
         corner_radius = min(
             turn_radius + 1.0, max(1.0, (x1 - x0) * 0.5),
             max(1.0, (y1 - y0) * 0.5))
+        if strict and corner_radius < turn_radius - 1e-6:
+            # Frozen/imported plans can bypass the current planning gate.
+            # Never silently shrink an aircraft's physical turning radius.
+            self.result = dict(success=False, overall='failed', constraint_failure=True,
+                               termination='air_patrol_turn_infeasible')
+            self._finish('air_patrol_turn_infeasible')
+            return
         route = []
 
         def append_point(point):
@@ -2624,7 +2631,19 @@ class ContainmentBehavior(Behavior):
             # 在岗不等于钉在原地：沿负责的边界段来回巡视（门哨在通道口横向
             # 游走、机动组在待机点小圈待机），监视扇面随时间扫过，比站着
             # 不动更接近"持续监视/占位"，也能看出覆盖缺口。
-            targets_out[pid] = self._patrol_target(pid, t) or post
+            on_station = bool(self._on_post.get(pid))
+            role = str(self.roles.get(pid, '')).split(':')[0]
+            if role in ('intercept', 'reserve'):
+                station_radius = max(0.0, float(p['standby_loop_radius_m']))
+                if role == 'reserve':
+                    station_radius *= 0.75
+                on_station = distance(tuple(poses[pid])[:2], post) <= (
+                    station_radius + float(p['occupy_tol']))
+            # Keep the long ingress leg stationary. Chasing the post's local
+            # patrol motion from a kilometre away repeatedly rebuilt A* and
+            # reset the acceleration-limited follower before arrival.
+            if on_station:
+                targets_out[pid] = self._patrol_target(pid, t) or post
 
         if self.control_established_at is not None and not self.done:
             if t - self.control_established_at >= float(p['duration_s']):
@@ -2666,7 +2685,10 @@ class ContainmentBehavior(Behavior):
                         1.0, patrol_speed / max(self._speed_of(pid), 0.1))
         return dict(targets=targets_out, loiter_radius=loiter_radius,
                     phase=self.phase, done=self.done,
-                    speed_scale=speed_scale, pursuit_pids=tuple(self.intercept_tasks))
+                    speed_scale=speed_scale,
+                    pursuit_pids=tuple(pid for pid in self.intercept_tasks
+                        if self._target_of(pid) is not None
+                        and self._target_of(pid).intercept_point is None))
 
     def _speed_of(self, pid):
         return float((getattr(self, 'speeds', None) or {}).get(pid, 8.0) or 8.0)
@@ -2987,34 +3009,56 @@ class ContainmentBehavior(Behavior):
         return best
 
     def _pick_interceptor(self, poses, target):
-        """优先派能及时到达的机动组；赶不及时由可更早到达的门哨支援。"""
+        """派能最早及时到达的平台；估时相同时优先机动组。"""
         busy = set(self.intercept_tasks)
         fraction = geom.first_entry_fraction(self.polygon, target.pos, target.goal)
         entry_eta, point = None, None
+        leads = [(None, target.pos)]
         if fraction is not None:
             (vx, vy), length = target.velocity()
             entry_eta = fraction * length / target.speed
             ahead = max(0.0, entry_eta - min(1.0, entry_eta / 2.0))
             point = self._free_point([target.pos[0] + vx * ahead, target.pos[1] + vy * ahead])
+            leads = [(lead, self._free_point([
+                target.pos[0] + vx * lead, target.pos[1] + vy * lead]))
+                for lead in dict.fromkeys((ahead, .75*entry_eta,
+                                          .5*entry_eta, .25*entry_eta, 0.0))]
         options = []
         for pid in self.interceptors:
             if pid in busy or pid in self.lost_pids:
                 continue
             mobile = self.roles.get(pid, '').startswith('intercept:')
-            estimate = self._intercept_eta(pid, poses[pid], point or target.pos)
-            if not math.isfinite(estimate):
-                continue
-            timely = entry_eta is None or estimate <= entry_eta
-            options.append((not timely, not mobile if timely else False, estimate, pid))
+            for lead, intercept in leads:
+                estimate = self._intercept_eta(pid, poses[pid], intercept)
+                if not math.isfinite(estimate):
+                    continue
+                timely = lead is None or estimate <= lead
+                options.append((not timely, estimate, not mobile,
+                                pid, intercept))
         if not options:
             return None, None, None, None
-        _, _, eta, pid = min(options)
+        _, eta, _, pid, point = min(options)
         return pid, point, round(eta, 2), None if entry_eta is None else round(entry_eta, 2)
 
     def _intercept_eta(self, pid, pose, point):
         start = pose[:2]
         length, heading_to = distance(start, point), point
-        if hasattr(self.nav, 'plan') and length > 1e-6:
+        speed = self._speed_of(pid)
+        kind = (getattr(self, 'platform_caps', {}).get(pid) or {}).get('kind') or 'UGV'
+        router = getattr(self.nav, 'route_router', None)
+        if router is not None and getattr(self.nav, 'enforce_platform_profiles', False):
+            from types import SimpleNamespace
+            from interop.routing import NoRouteError
+            platform = SimpleNamespace(kind=kind, platform_class=kind,
+                                       speed_mps=speed, is_air=False)
+            try:
+                route = router.route(start, point, platform=platform)
+            except NoRouteError:
+                return math.inf
+            length = route.length_m
+            if len(route.path) > 1:
+                heading_to = route.path[1]
+        elif hasattr(self.nav, 'plan') and length > 1e-6:
             try:
                 path = self.nav.plan(start, point, densify=0)
             except NavError:
@@ -3024,16 +3068,23 @@ class ContainmentBehavior(Behavior):
                 heading_to = path['path'][1]
         if length <= 1e-6:
             return 0.0
-        speed = self._speed_of(pid)
-        kind = (getattr(self, 'platform_caps', {}).get(pid) or {}).get('kind') or 'UGV'
         limits = limits_for(kind, speed)
         heading = math.atan2(heading_to[1] - start[1], heading_to[0] - start[0])
-        turn_time = abs(clamp_angle(heading - (pose[2] if len(pose) > 2 else 0.0))) / limits.max_yaw_rate
+        turn_angle = abs(clamp_angle(heading - (pose[2] if len(pose) > 2 else 0.0)))
+        turn_time = turn_angle / limits.max_yaw_rate
+        # The bounded ground follower brakes before a sharp heading change.
+        # Ignoring its current speed made a moving standby unit appear able
+        # to intercept in 8 s while it actually spent 6 s braking/pivoting.
+        braking_time = 0.0
+        current_speed = abs(float(getattr(self, 'current_speeds', {}).get(pid, 0)))
+        if not limits.min_continuous_speed and turn_angle > 0.35:
+            braking_time = current_speed / limits.max_decel
+            length += current_speed * braking_time / 2.0
         accel = limits.max_accel
         accel_distance = speed * speed / (2 * accel)
         travel = (math.sqrt(2 * length / accel) if length < accel_distance else
                   speed / accel + (length - accel_distance) / speed)
-        return travel + turn_time
+        return braking_time + travel + turn_time
 
     # ---------------- 控制状态时间线 ----------------
     def _track_control(self, poses, t, dt):
@@ -5911,6 +5962,18 @@ class AssaultBehavior(Behavior):
         margin = max(0.0, float(self.params.get(
             'staging_zone_margin_m', 8.0
         ) or 0.0))
+        if (len(ground) > 1
+                and getattr(self.nav, 'enforce_platform_profiles', False)):
+            from interop.ground_targets import TRAFFIC_SEPARATION_MARGIN_M
+            from interop.platform_profiles import envelope_for
+            radii = sorted(float(envelope_for(self._ground_kind(pid))[
+                'footprint_radius_m']) for pid in ground)
+            # A queue stops behind the occupied body's traffic envelope,
+            # not at its point centre. The default 8 m allowance left a
+            # trailing tank 5 m outside the assembly zone forever even after
+            # all vehicles had reached their clear road queue.
+            margin = max(margin, radii[-1] + radii[-2]
+                         + TRAFFIC_SEPARATION_MARGIN_M)
         zone_radius = max(
             float(self.params.get('staging_radius') or 0.0),
             max(radial, default=0.0),

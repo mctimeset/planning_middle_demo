@@ -8,6 +8,18 @@ from traffic_contract import recover_traffic, detour_after_wait
 
 
 class TrafficRecoveryTests(unittest.TestCase):
+    def test_ground_stop_endpoint_cannot_block_a_committed_later_sweep(self):
+        from traffic_contract import Traffic, TrafficConflict
+        peer=dict(pos=(2,0),z=0,yaw=0,dead=False,
+                  return_profile=dict(kind='TANK',speed=3,enforce_profiles=True))
+        traffic=Traffic(NS(platforms={'peer':peer}))
+        traffic.commit('peer',0,1,(0,0,0,0),(2,0,0,0))
+        # Both the current 0.1 s sweep and the peer's final pose clear this
+        # point, but the peer will cross its safety circle halfway through.
+        with self.assertRaises(TrafficConflict):
+            traffic.check('own','TANK',0,.1,(1,12.8,0,0),(1,12.36,0,0))
+        traffic.check('own','TANK',0,.1,(1,12.8,0,0),(1,12.8,0,0))
+
     def test_parked_quad_braking_margin_escape_finishes_without_path_growth(self):
         import math
         from motion_contract import advance_stoppable

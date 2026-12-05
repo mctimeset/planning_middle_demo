@@ -305,6 +305,10 @@ def _sec_derived_clear_points(task: Dict[str, Any]) -> Iterable[Sequence[float]]
             yield post["post"]
 
     gates = params.get("gates") or []
+    for gate in gates[:int(roles.get('gate', 0))]:
+        arc = geom.arc_of_point(area, gate['point'])['s']
+        post, _ = geom.point_at(area, arc, float(params.get('gate_standoff_m',6.0)))
+        yield post
     if isinstance(gates, list) and roles.get("gate", 0) > len(gates):
         yield center
     if roles.get("reserve", 0):
@@ -704,6 +708,59 @@ def _valid_placement_prepared(
     return True
 
 
+def task_reachability(scenario):
+    """Check generated ground seats on the planner's body-inflated grid.
+
+    A point outside a building can still be in a disconnected courtyard.
+    Air-eligible seats do not require ground connectivity. Match distinct
+    vehicles so several individually reachable seats cannot reuse one unit.
+    """
+    from dataclasses import replace
+    from .assignment import hungarian
+    from .gate import gate_platform, prepare_no_go
+    from .routing import Router, NoRouteError
+    from .templates import decompose
+    router = Router(scenario, [])
+    obstacle_index = prepare_no_go(scenario.constraints)
+    originals = {task.task_id: task for task in scenario.tasks}
+    cache = {}
+
+    def reachable(task):
+        parent = replace(originals[task['task_id']], target=task['target'],
+                         params=task.get('params') or {})
+        scene = replace(scenario, tasks=[parent])
+        rows = []
+        for slot in decompose(scene):
+            eligible = [unit for unit in scenario.platforms
+                        if gate_platform(unit, slot, scene, obstacle_index)[0]]
+            # Placement cannot repair a missing capability/class or an
+            # aircraft turning constraint. Leave those to the planner gate.
+            if not eligible or any(unit.is_air for unit in eligible):
+                continue
+            point = slot.target.get('point')
+            if point is None:
+                continue
+            point = tuple(float(v)*scene.cell_size_m for v in point)
+            row = []
+            for unit in scenario.platforms:
+                ok = False
+                if unit in eligible:
+                    key = (unit.unit_id, point)
+                    if key not in cache:
+                        start = tuple(float(v)*scene.cell_size_m for v in unit.position)
+                        try:
+                            cache[key] = (router.profile_segment_free(point, point, unit)
+                                          and router.connected_points(start, point, unit))
+                        except NoRouteError:
+                            cache[key] = False
+                    ok = cache[key]
+                row.append(0.0 if ok else 1e12)
+            rows.append(row)
+        return not rows or sum(rows[r][c] < 1e12 for r, c in hungarian(rows)) == len(rows)
+
+    return reachable
+
+
 def _valid_placement(
     tasks: Sequence[Dict[str, Any]],
     obstacles: Sequence[Sequence[Sequence[float]]],
@@ -735,7 +792,7 @@ def randomize_message(
     map_id: str,
     seed: int,
     scenario_key: str = "", start_point=None, start_positions=None,
-    constraints=None, ground_reachable=None,
+    constraints=None, ground_reachable=None, task_reachable=None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Move task geometry onto clear roads of ``map_id``.
 
@@ -854,6 +911,8 @@ def randomize_message(
             if _valid_placement_prepared(
                 [trial], prepared_obstacles, bounds, clearance
             ):
+                if task_reachable is not None and not task_reachable(trial):
+                    continue
                 if boxes and gap < 20:
                     choices.append((gap, candidate, box))
                     continue
