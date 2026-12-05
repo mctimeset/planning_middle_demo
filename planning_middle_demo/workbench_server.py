@@ -92,7 +92,7 @@ SOURCES = {'entry': ROOT.parent / 'README.md',
            'readme': ROOT / 'README_v2.md', 'planner': ROOT / 'planner_v2.py',
            'coordinator': ROOT / 'coordinator_v2.py', 'fleet': ROOT / 'mock_fleet.py',
            'contracts': ROOT / 'contracts_v2.py'}
-WORKBENCH_VERSION = '2026-12-03-sensor-recon-interfaces-v97'
+WORKBENCH_VERSION = '2026-12-05-platform-execution-ui-v101'
 
 
 class LocalServer(ThreadingHTTPServer):
@@ -1434,7 +1434,7 @@ def make_handler(app):
                 elif path in ('/', '/index.html', '/app.js', '/containment.js',
                               '/hold.js', '/task_details.js', '/styles.css',
                               '/workbench_ui.js', '/workbench_ui.css', '/map_import.js',
-                              '/desktop_bridge.js', '/scene_navigation.js', '/replay_pose.js', '/config_editor.js', '/live_map_adapter.js', '/browser_integration.js', '/favicon.svg'):
+                              '/desktop_bridge.js', '/scene_navigation.js', '/replay_pose.js', '/config_editor.js', '/live_map_adapter.js', '/browser_integration.js', '/platform_identity.js', '/platform_execution.js', '/favicon.svg'):
                     file = STATIC / ('index.html' if path == '/' else path[1:])
                 else:
                     raise FileNotFoundError()

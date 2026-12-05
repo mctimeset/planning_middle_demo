@@ -16,7 +16,7 @@ function statusLabel(s){
 const types = {patrol:'巡逻警戒',blockade:'区域封控',recon:'协同侦察',assault:'机动突击',hold:'要点坚守'};
 function taskLabel(j){const source=state.run?.scenario?.jobs?.find(x=>x.job_id===j.job_id);const wire=source?._task_type;if(state.run?.manifest?.workbench_config?.scenario==='interop_overture_navigation'&&source?._target?.point)return '到点巡检';return types[j.jtype||j.type]||({'T-PTL':'巡逻警戒','T-RCN':'协同侦察','T-SEC':'区域封控','T-HLD':'要点坚守'}[wire])||wire||j.jtype||j.type||'未标注任务';}
 const icons = {patrol:'↻',blockade:'◇',recon:'⌕',assault:'↗',hold:'⌂'};
-const kindNames = {UGV:'轮式车',TANK:'履带车',PLANE:'固定翼',QUAV:'四旋翼'};
+const kindNames = {UGV:'履带无人车',TANK:'主战坦克',PLANE:'固定翼',QUAV:'四旋翼'};
 function buildingName(id){const k=String(id||'').replace(/^env[ _]city[ _]/,'').replace(/#\d+$/,'').replace(/_/g,' ').trim();const h=k.match(/^house\s*(\d+)/i);if(h)return '民居 '+Number(h[1]);const o=k.match(/^office\s*(\d+)/i);if(o)return '办公楼 '+Number(o[1]);return k;}
 const taskPalette=['#288d79','#bd8534','#7264cb','#c27158','#478cac','#9a6b99'];
 const events = {run_stopped:'手动结束并保存',config_updated:'配置已更新',recording_start:'专项片段开始',recording_end:'专项片段结束',plan_emitted:'生成规划方案',job_dispatched:'下发作业',job_succeeded:'作业完成',job_requeued:'作业重新排队',job_reassignment_pending:'等待重新分配',job_failed:'作业失败',member_lost:'平台失联',timeout:'作业超时',deviation:'进度偏差',cancel_sent:'发出取消请求',command_abandoned:'终止失联成员指令',feedback_ignored:'反馈未采纳',subtask_deviation:'子任务偏差',subtask_timeout:'子任务超时',subtask_failed:'子任务失败',subtask_reassigned:'子任务改派',subtask_abandoned:'子任务放弃',behavior_event:'到位行为'};
@@ -33,7 +33,7 @@ function num(value,d=2){if(value==null)return '未知';const n=Number(value),f=1
 Object.assign(behaviorEvents,{post_occupancy:'阵位占用变化',hold_result:'坚守结果',recon_search_arrived:'成员已到侦察区',recon_search_started:'开始区域搜索'});
 behaviorEvents.air_motion_infeasible='飞机运动条件不满足';
 behaviorEvents.target_withdraw_started='目标开始撤离';
-function no(pid){return '#'+String(pid||'').replace('rover_','');}
+function no(pid){return window.WorkbenchPlatforms.label(state.run?.replay.workers.find(w=>w.pid===pid)||pid);}
 function reconTargetAt(jobId,t){
   const samples=state.run.replay.recon_target_tracks?.[jobId];
   if(!samples?.length||t<samples[0].t)return null;
@@ -254,7 +254,7 @@ function updateReplayAvailability(){
   if(message){setPlaying(false);$('#play-state').textContent='无执行轨迹';}
   window.WorkbenchUI?.status(message,!!message);
 }
-function setPlaying(yes){if(state.run?.live||replayUnavailableReason())yes=false;state.playing=!!yes;if(yes&&state.t>=(state.taskWindow?.end??state.run.replay.end))state.t=state.taskWindow?.start??0;$('#play').textContent=yes?'Ⅱ 暂停':'▶ 播放';$('#play-state').textContent=yes?'播放中':'已暂停';}
+function setPlaying(yes){if(state.run?.live||replayUnavailableReason())yes=false;state.playing=!!yes;if(yes&&state.t>=(state.taskWindow?.end??state.run.replay.end))state.t=state.taskWindow?.start??0;$('#play').textContent=yes?'Ⅱ 暂停':'▶ 执行';$('#play-state').textContent=yes?'执行中':'已暂停';}
 function phaseName(phase){return ({travel:'前往作业区',work:'到达作业区',formation_return:'编队返程',formation_wait:'集结等待',return:'返航中',loiter:'盘旋等待',safe_loiter:'空中待命',recovered:'空中回收完成',landing:'降落中',returned:'已返回出发点'})[phase]||phase||'尚未开始';}
 function taskUsesBehavior(jid){
   return state.run.report.behavior||state.run.replay.behaviors?.some(b=>b.job_id===jid);
@@ -359,7 +359,7 @@ function renderInspector(){
   if(f.type==='worker'){
     const w=state.run.replay.workers.find(w=>w.pid===f.id);if(!w)return;const p=workerAt(w);
     const active=p.job&&frame().jobs[p.job]?.status==='running';
-    $('#inspector').innerHTML=`<div class="focus-title"><span style="color:${taskColor(activeWorkerJob(w))}">●</span> ${esc(w.pid)} · ${esc(w.kind_name)}</div><dl><div><dt>当前坐标</dt><dd>${num(p.x)}, ${num(p.y)}</dd></div><div><dt>高度 / 场景单位</dt><dd>${num(p.z)}</dd></div><div><dt>当前作业</dt><dd>${p.lost?'成员失联':active?esc(p.job):'空闲 / 最近反馈'}</dd></div><div><dt>当前动作阶段</dt><dd>${esc(phaseName(p.phase))}</dd></div><div><dt>模型电量</dt><dd>${num(p.battery)}</dd></div><div><dt>累计反馈路程</dt><dd>${num(p.distance)}</dd></div><div><dt>最近位置反馈</dt><dd>${p.t==null?'仅场景初始位':num(p.t,0)+' s'}</dd></div></dl>`;
+    $('#inspector').innerHTML=`<div class="focus-title"><span style="color:${taskColor(activeWorkerJob(w))}">●</span> ${esc(no(w.pid))} · ${esc(kindNames[w.kind]||w.kind_name)}</div><dl><div><dt>当前坐标</dt><dd>${num(p.x)}, ${num(p.y)}</dd></div><div><dt>高度 / 场景单位</dt><dd>${num(p.z)}</dd></div><div><dt>当前作业</dt><dd>${p.lost?'成员失联':active?esc(p.job):'空闲 / 最近反馈'}</dd></div><div><dt>当前动作阶段</dt><dd>${esc(phaseName(p.phase))}</dd></div><div><dt>模型电量</dt><dd>${num(p.battery)}</dd></div><div><dt>累计反馈路程</dt><dd>${num(p.distance)}</dd></div><div><dt>最近位置反馈</dt><dd>${p.t==null?'仅场景初始位':num(p.t,0)+' s'}</dd></div></dl>`;
   }else if(f.type==='observation-target'){
     const version=observationVersion();
     const target=version?.targets.find(item=>item.target_id===f.id);
@@ -401,7 +401,23 @@ function renderTasks(){
 function renderPlatforms(){
   if(!state.run){$('#platform-grid').textContent='尚未载入运行记录';return;}
   const filter=$('#platform-filter').value;
-  $('#platform-grid').innerHTML=state.run.replay.workers.filter(w=>filter==='all'||w.kind===filter).map(w=>{const p=workerAt(w);return `<button class="platform-tile" data-worker="${esc(w.pid)}" data-locate><h3><i style="background:${taskColor(activeWorkerJob(w))}"></i>${esc(w.pid)}<span>${p.lost?'失联':'可用'}</span></h3><p>${esc(w.kind_name)} · ${esc(w.kind)}</p><dl><div><dt>位置</dt><dd>${num(p.x)}, ${num(p.y)}</dd></div><div><dt>高度</dt><dd>${num(p.z)}</dd></div><div><dt>模型电量</dt><dd>${num(p.battery)}</dd></div><div><dt>最近作业</dt><dd>${esc(p.job||'—')}</dd></div><div><dt>动作阶段</dt><dd>${esc(phaseName(p.phase))}</dd></div></dl></button>`;}).join('');
+  const grid=$('#platform-grid'),workers=state.run.replay.workers.filter(w=>filter==='all'||w.kind===filter);
+  const key=state.run.id+'|'+filter+'|'+workers.map(w=>w.pid).join(',');
+  if(grid.dataset.runKey!==key){
+    grid.dataset.runKey=key;
+    grid.innerHTML=workers.map(w=>`<article class="platform-tile platform-execution-tile" data-platform-card="${esc(w.pid)}"><h3><button class="text-button" data-worker="${esc(w.pid)}" data-locate>${esc(no(w.pid))}</button><span class="platform-availability"></span></h3><p>${esc(kindNames[w.kind]||w.kind)}</p><p class="platform-current-task"></p><details class="platform-process"><summary>执行过程</summary><div class="platform-process-body"></div></details></article>`).join('');
+    for(const details of grid.querySelectorAll('details'))details.addEventListener('toggle',()=>{if(details.open)renderPlatforms();});
+  }
+  for(const w of workers){
+    const tile=[...grid.children].find(n=>n.dataset.platformCard===w.pid),p=workerAt(w);
+    tile.querySelector('.platform-availability').textContent=p.lost?'失联':'可用';
+    tile.querySelector('.platform-current-task').textContent=(p.job||'待命')+' · '+phaseName(p.phase);
+    if(tile.querySelector('details').open){
+      const body=tile.querySelector('.platform-process-body');
+      const html=window.PlatformExecution.html(state.run,w,state.t,p);
+      if(body.innerHTML!==html)body.innerHTML=html;
+    }
+  }
 }
 function renderRuns(){
   $('#runs-table').innerHTML=(state.catalog?.runs||[]).map(r=>`<tr class="${r.id===state.run?.id?'selected':''}"><td><button class="text-button" data-load-run="${esc(r.id)}">${esc(shortRun(r.id))}</button><small>${esc(objectives[r.objective]||r.objective)} · ${r.recording?'记录已保存':r.settled?'已结算':'达到步数上限，未结算'}</small></td><td>${modes[r.mode]||esc(r.mode)}<small>${r.motion==='real'?'逐步运动':'瞬移'}${r.avoid?' · 建筑绕障':''}${r.behavior?' · 到位行为':''}${r.planner==='interop'?' · 融合规划':''}</small></td><td>${r.done} / ${r.total}</td><td>${r.end} s</td><td>${num(r.energy)}</td><td>${r.recording?'未记录':r.retries+' / '+r.timeouts}</td><td><button class="text-button" data-load-run="${esc(r.id)}">载入回放 ↗</button></td></tr>`).join('');
@@ -555,7 +571,7 @@ document.body.classList.toggle('recording-data',!!data.report.recording);state.t
     $('#run-select').value=id;$('#run-mode').textContent=modes[data.report.mode]||data.report.mode;$('#run-semantic').textContent=data.report.recording?data.report.recording_source.note:(data.report.motion==='real'?'逐步运动':'瞬移')+(data.report.avoid?' · 静态建筑绕障':'')+(data.report.behavior?' · 到位行为':'')+' · '+(data.report.objective||'makespan');
     $('#stat-end').textContent=data.replay.end;$('#duration').textContent=data.replay.end;$('#scrubber').max=data.replay.end;$('#timeline-mid').textContent=stamp(data.replay.end/2);$('#timeline-end').textContent=stamp(data.replay.end);$('#task-count').textContent=data.report.jobs.length;$('#side-jobs').textContent=String(data.report.jobs.length).padStart(2,'0');
     for(const icon of document.querySelectorAll('.legend-platform')) icon.parentElement.hidden=!data.replay.workers.some(w=>w.kind===icon.dataset.kind);
-    $('#fleet-note').textContent=[...new Set(data.replay.workers.map(w=>w.kind_name))].join(' · ');
+    $('#fleet-note').textContent=[...new Set(data.replay.workers.map(w=>kindNames[w.kind]||w.kind_name))].join(' · ');
     const options=data.report.jobs.map(j=>`<option value="${esc(j.job_id)}">${esc(j.job_id)} · ${esc(taskLabel(j))}</option>`).join('');$('#task-select').innerHTML='<option value="">选择一项任务，观看执行过程</option>'+options;$('#theater-task').innerHTML=options;$('#model-note').textContent='选任务后打开大画幅执行回放';setBounds();renderTime();renderRuns();renderFiles();draw();if(window.ContainmentPage)window.ContainmentPage.load(data);if(window.HoldPage)window.HoldPage.load(data);
     const ckBtn=$('#open-containment');if(ckBtn)ckBtn.hidden=!data.replay.containment;
     // 只含区域封控/要点坚守一个作业的运行，默认就站在对应的任务视图：这个
@@ -794,7 +810,7 @@ function taskExecutionHtml(jid){
 function renderTheater(){
   if(!state.taskWindow)return;const jid=state.taskWindow.jobId,j=state.run.report.jobs.find(j=>j.job_id===jid),s=frame().jobs[jid],b=(state.run.replay.behaviors||[]).find(b=>b.job_id===jid&&b.sim_s<=state.t);
   $('#theater-details').innerHTML=taskExecutionHtml(jid);
-  $('#theater-members').innerHTML=s.pids.map(pid=>{const w=state.run.replay.workers.find(w=>w.pid===pid),p=w?workerAt(w):{};return `<button class="theater-member ${state.focus?.id===pid?'selected':''}" data-worker="${esc(pid)}"><b>${esc(pid)}<span>${esc(w?.kind_name||'')}</span></b><strong>${esc(phaseName(p.phase))}</strong><small>坐标 ${num(p.x,2)}, ${num(p.y,2)} · 高度 ${num(p.z)}</small></button>`;}).join('')||'<p class="empty">尚未下发成员</p>';
+  $('#theater-members').innerHTML=s.pids.map(pid=>{const w=state.run.replay.workers.find(w=>w.pid===pid),p=w?workerAt(w):{};return `<button class="theater-member ${state.focus?.id===pid?'selected':''}" data-worker="${esc(pid)}"><b>${esc(no(pid))}<span>${esc(kindNames[w?.kind]||w?.kind_name||'')}</span></b><strong>${esc(phaseName(p.phase))}</strong><small>坐标 ${num(p.x,2)}, ${num(p.y,2)} · 高度 ${num(p.z)}</small></button>`;}).join('')||'<p class="empty">尚未下发成员</p>';
   const rows=state.eventRows.filter(e=>e.job_id===jid&&e.kind==='behavior_event'&&e.sim_s<=state.t&&e.event?.kind!=='phase');$('#theater-event-count').textContent=rows.length;
   $('#theater-events').innerHTML=rows.slice(-6).reverse().map(e=>`<button data-task-time="${e.sim_s}"><time>${e.sim_s} s</time><b>${esc(eventTitle(e))}</b><small>${esc(eventDetail(e))}</small></button>`).join('')||'<p>等待本任务的执行反馈</p>';
   renderExecutionEvidence(jid);renderTaskDetailChrome(jid);
@@ -869,7 +885,7 @@ function renderExecutionEvidence(jid){
   if(isHold){const hold=workbenchHold(jid);
     $('#workbench-hold-status').innerHTML=`<p class="hold-narrative">${esc(hold.message)}</p><div class="handover-count">已确认交接 <b>${s.behavior.handovers||0}</b> 次</div>${s.pids.map(pid=>`<div class="hold-role" style="border-left-color:${teamColor(pid,jid)}"><b>${esc(pid)}</b><span>${esc(hold.roles[pid])}</span><small>颜色与地图成员标记一致</small></div>`).join('')}`;
     $('#hold-chapters').innerHTML=state.eventRows.filter(e=>e.job_id===jid&&['on_post','handover_start','handover_complete','withdraw_started','withdrawn','withdraw_timeout','hold_result'].includes(e.event?.kind)).map(e=>`<button class="${e.sim_s>state.t?'future':''}" data-task-time="${e.sim_s}"><small>+${num(e.sim_s-state.taskWindow.execution,0)} s${e.sim_s>state.t?' · 未播放':''}</small>${esc(eventTitle(e))}${e.event.incoming?' · '+no(e.event.outgoing)+' → '+no(e.event.incoming):''}</button>`).join('');
-    $('#theater-members').innerHTML=s.pids.map(pid=>{const worker=state.run.replay.workers.find(w=>w.pid===pid),pos=worker?workerAt(worker):{};return `<button class="theater-member" data-worker="${esc(pid)}" style="border-left:3px solid ${teamColor(pid,jid)}"><b>${esc(pid)}<span>${esc(worker?.kind_name)}</span></b><strong>${esc(hold.roles[pid])}</strong><small>当前坐标 ${num(pos.x,2)}, ${num(pos.y,2)}</small></button>`;}).join('');
+    $('#theater-members').innerHTML=s.pids.map(pid=>{const worker=state.run.replay.workers.find(w=>w.pid===pid),pos=worker?workerAt(worker):{};return `<button class="theater-member" data-worker="${esc(pid)}" style="border-left:3px solid ${teamColor(pid,jid)}"><b>${esc(no(pid))}<span>${esc(kindNames[worker?.kind]||worker?.kind_name)}</span></b><strong>${esc(hold.roles[pid])}</strong><small>当前坐标 ${num(pos.x,2)}, ${num(pos.y,2)}</small></button>`;}).join('');
   }
   $('#workbench-route-status').innerHTML=taskRoutesHtml(jid);
 }
@@ -1050,7 +1066,7 @@ function renderStage(){
   const index=s.status==='succeeded'?3:started?2:s.phase?1:s.attempts?0:-1;
   const phase=s.status==='succeeded'?'已完成':s.status==='failed'?'执行失败':s.status==='cancelling'?'取消中':!s.attempts?'等待分配':started?phaseName(s.phase):s.phase==='work'?'等待成员到齐':'前往作业区';
   const ck=!!(state.run.replay.containment&&state.run.replay.containment.job_id===jid);
-  panel.innerHTML=`<div class="stage-top"><div><span class="stage-dot"></span><b>${esc(jid)} · ${esc(taskLabel(j))}</b><span class="stage-phase">${esc(phase)}</span>${ck?'<button class="text-button" data-containment>◎ 区域封控视图</button>':''}</div><button class="text-button" data-global>返回全局 ↗</button></div><div class="stage-steps">${['已分配','前往作业区','执行动作','已完成'].map((v,i)=>`<span class="${i<index?'done':i===index?'current':''}"><i>${i<index?'✓':i+1}</i>${v}</span>`).join('')}</div><div class="stage-detail"><span>${esc(behaviorSummary(j,s))}</span><div class="force-chips">${s.pids.map(pid=>{const w=state.run.replay.workers.find(x=>x.pid===pid),role=(state.run.replay.behaviors||[]).find(x=>x.job_id===jid)?.roles?.[pid]||'';return `<button class="member-chip ${state.focus?.id===pid?'selected':''}" data-worker="${esc(pid)}" title="${esc((w?.kind_name||'')+(role?' · '+role:''))}">${no(pid)}<small>${esc(kindNames[w?.kind]||'')}${role?' · '+esc(role):''}</small></button>`;}).join('')||'<small>尚未分配成员</small>'}</div></div>`;
+  panel.innerHTML=`<div class="stage-top"><div><span class="stage-dot"></span><b>${esc(jid)} · ${esc(taskLabel(j))}</b><span class="stage-phase">${esc(phase)}</span>${ck?'<button class="text-button" data-containment>◎ 区域封控视图</button>':''}</div><button class="text-button" data-global>返回全局 ↗</button></div><div class="stage-steps">${['已分配','前往作业区','执行动作','已完成'].map((v,i)=>`<span class="${i<index?'done':i===index?'current':''}"><i>${i<index?'✓':i+1}</i>${v}</span>`).join('')}</div><div class="stage-detail"><span>${esc(behaviorSummary(j,s))}</span><div class="force-chips">${s.pids.map(pid=>{const w=state.run.replay.workers.find(x=>x.pid===pid),role=(state.run.replay.behaviors||[]).find(x=>x.job_id===jid)?.roles?.[pid]||'';return `<button class="member-chip ${state.focus?.id===pid?'selected':''}" data-worker="${esc(pid)}" title="${esc((kindNames[w?.kind]||w?.kind_name||'')+(role?' · '+role:''))}">${no(pid)}<small>${esc(kindNames[w?.kind]||'')}${role?' · '+esc(role):''}</small></button>`;}).join('')||'<small>尚未分配成员</small>'}</div></div>`;
 }
 function trailsFor(w){
   const full = $('#full-trails').checked;
@@ -1611,7 +1627,7 @@ function draw(){
     drawPlatformIcon(ctx,w.kind,x,y,relevant?10:8,p.yaw||0,p.lost?'#aab3ac':c);
     if(relevant&&!air&&p.yaw!=null){ctx.beginPath();ctx.moveTo(x+Math.cos(p.yaw)*(R+1),y-Math.sin(p.yaw)*(R+1));ctx.lineTo(x+Math.cos(p.yaw)*(R+9),y-Math.sin(p.yaw)*(R+9));ctx.strokeStyle=c;ctx.lineWidth=1.4;ctx.stroke();}
     if(p.lost){ctx.beginPath();ctx.moveTo(x-5,y-5);ctx.lineTo(x+5,y+5);ctx.moveTo(x+5,y-5);ctx.lineTo(x-5,y+5);ctx.strokeStyle='#a04a3f';ctx.lineWidth=1.6;ctx.stroke();}
-    if(relevant){relevantWorkers++;if(showLabels){const st=structureFor(jid),role=st?.roles?.[w.pid]||'';const kindTxt=(w.kind_name||'').replace('无人','');workerLabels.push({text:no(w.pid)+(state.focus?.type==='worker'&&state.focus.id===w.pid?' '+kindTxt+(role?' · '+role:''):'')+(p.lost?' · 失联':''),x,y,color:c,priority:true});}}
+    if(relevant){relevantWorkers++;if(showLabels){const st=structureFor(jid),role=st?.roles?.[w.pid]||'';const kindTxt=(kindNames[w.kind]||w.kind_name||'').replace('无人','');workerLabels.push({text:no(w.pid)+(state.focus?.type==='worker'&&state.focus.id===w.pid?' '+kindTxt+(role?' · '+role:''):'')+(p.lost?' · 失联':''),x,y,color:c,priority:true});}}
     else if(showLabels&&!focused&&scale>1.15){
       const phase=['return','landing'].includes(p.phase)?' · '+phaseName(p.phase):'';
       workerLabels.push({text:no(w.pid)+phase,x,y,color:c,priority:false,small:true});
@@ -1673,7 +1689,7 @@ function draw(){
     const ccx=(bx0+bx1)/2,ccy=(by0+by1)/2,clusterInView=ccx>0&&ccx<W&&ccy>0&&ccy<H;
     if(clusterInView&&bx1-bx0>18&&by1-by0>10){
       ctx.save();ctx.setLineDash([4,4]);ctx.strokeStyle='#7f9b8b88';ctx.lineWidth=1;ctx.beginPath();ctx.roundRect(bx0,by0,bx1-bx0,by1-by0,7);ctx.stroke();ctx.setLineDash([]);
-      const kinds={};for(const w of state.run.replay.workers)kinds[w.kind_name]=(kinds[w.kind_name]||0)+1;
+      const kinds={};for(const w of state.run.replay.workers)kinds[kindNames[w.kind]||w.kind_name]=(kinds[kindNames[w.kind]||w.kind_name]||0)+1;
       const summary='出发阵地 · '+state.run.replay.workers.length+' 台（'+Object.entries(kinds).map(([k,v])=>k+' '+v).join(' · ')+'）';
       ctx.font='10px "Segoe UI","Microsoft YaHei"';const tw=ctx.measureText(summary).width+10,ly=Math.max(6,by0-18);
       ctx.fillStyle='#ffffffec';ctx.fillRect(bx0,ly,tw,16);ctx.fillStyle='#4f6f5f';ctx.fillText(summary,bx0+5,ly+12);
@@ -1749,8 +1765,9 @@ document.addEventListener('DOMContentLoaded', () => {
 function drawPlatformIcon(c,kind,x,y,r,yaw,color){
   c.save();c.translate(x,y);c.rotate(-yaw);c.scale(r/10,r/10);c.fillStyle=color||'#667780';c.strokeStyle=color||'#667780';c.lineWidth=1.5;c.lineJoin='round';
   if(kind==='UGV'){
-    for(const a of [-6,4])for(const b of [-9,5])c.fillRect(a,b,3,4);
-    c.beginPath();c.roundRect(-7,-5,14,10,2);c.fill();c.fillStyle='#fff';c.fillRect(2,-3,3,6);
+    c.beginPath();c.roundRect(-9,-9,18,5,2);c.roundRect(-9,4,18,5,2);c.fill();
+    c.fillRect(-7,-4,14,8);c.fillStyle='#fff';c.fillRect(2,-2,3,4);
+    c.strokeStyle='#ffffff99';c.lineWidth=.6;for(const a of [-6,-2,2,6]){c.beginPath();c.moveTo(a,-8);c.lineTo(a,-5);c.moveTo(a,5);c.lineTo(a,8);c.stroke();}
   }else if(kind==='TANK'){
     c.beginPath();c.roundRect(-8,-9,16,5,2);c.roundRect(-8,4,16,5,2);c.fill();c.fillRect(-7,-4,13,8);
     c.beginPath();c.arc(0,0,4,0,Math.PI*2);c.fill();c.lineWidth=3;c.beginPath();c.moveTo(0,0);c.lineTo(12,0);c.stroke();

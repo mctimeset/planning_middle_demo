@@ -10,15 +10,22 @@
   function render(){
     if(!ready||document.hidden||state.page!=='overview')return;
     const run=state.run;
-    if(!run){dom.task.replaceChildren();for(const id of ['rail-execution','rail-path','rail-members','rail-events'])dom[id].textContent='尚未载入运行记录';dom.altitudeReading.textContent='尚未载入运行记录';dom.chart.replaceChildren();return;}
-    if(lastRun!==run){lastRun=run;aircraft=null;dom.task.replaceChildren(...run.report.jobs.map(j=>new Option(j.job_id+' · '+taskLabel(j),j.job_id)));dom.aircraft.replaceChildren(...run.replay.workers.filter(w=>w.kind==='QUAV').map(w=>new Option(w.pid+' · '+w.kind,w.pid)));}
+    if(!run){dom.task.replaceChildren();dom.platform.replaceChildren();dom.platformBody.textContent='尚未载入运行记录';for(const id of ['rail-execution','rail-path','rail-members','rail-events'])dom[id].textContent='尚未载入运行记录';dom.altitudeReading.textContent='尚未载入运行记录';dom.chart.replaceChildren();return;}
+    if(lastRun!==run){lastRun=run;aircraft=null;dom.task.replaceChildren(...run.report.jobs.map(j=>new Option(j.job_id+' · '+taskLabel(j),j.job_id)));dom.aircraft.replaceChildren(...run.replay.workers.filter(w=>w.kind==='QUAV').map(w=>new Option(no(w.pid)+' · '+w.kind,w.pid)));}
+    if(dom.platform.dataset.run!==run.id){
+      dom.platform.dataset.run=run.id;
+      dom.platform.replaceChildren(...run.replay.workers.map(w=>new Option(window.WorkbenchPlatforms.label(w),w.pid)));
+    }
+    if(state.focus?.type==='worker'&&run.replay.workers.some(w=>w.pid===state.focus.id))dom.platform.value=state.focus.id;
+    const platform=run.replay.workers.find(w=>w.pid===dom.platform.value);
+    setHtml(dom.platformBody,platform?window.PlatformExecution.html(run,platform,state.t,workerAt(platform)):'本轮没有平台记录');
     const jid=state.selectedTaskId;
     dom.task.value=jid||'';
     const j=run.report.jobs.find(j=>j.job_id===jid),s=frame()?.jobs[jid];
     if(j&&s){
       setHtml(dom['rail-execution'],taskExecutionHtml(jid));
       setHtml(dom['rail-path'],taskRoutesHtml(jid));
-      setHtml(dom['rail-members'],s.pids.map(pid=>{const w=run.replay.workers.find(w=>w.pid===pid),p=w?workerAt(w):{};return '<button class="theater-member" data-worker="'+esc(pid)+'"><b>'+esc(pid)+'<span>'+esc(w?.kind_name||'')+'</span></b><strong>'+esc(phaseName(p.phase))+'</strong><small>坐标 '+num(p.x)+', '+num(p.y)+' · z '+num(p.z)+'</small></button>';}).join('')||'<p>尚未分配成员</p>');
+      setHtml(dom['rail-members'],s.pids.map(pid=>{const w=run.replay.workers.find(w=>w.pid===pid),p=w?workerAt(w):{};return '<button class="theater-member" data-worker="'+esc(pid)+'"><b>'+esc(no(pid))+'<span>'+esc(kindNames[w?.kind]||w?.kind||'')+'</span></b><strong>'+esc(phaseName(p.phase))+'</strong><small>坐标 '+num(p.x)+', '+num(p.y)+' · z '+num(p.z)+'</small></button>';}).join('')||'<p>尚未分配成员</p>');
       const rows=state.eventRows.filter(e=>e.job_id===jid&&e.sim_s<=state.t).slice(-8).reverse();
       setHtml(dom['rail-events'],rows.map(e=>'<button class="text-button" data-event-time="'+e.sim_s+'"><time>'+num(e.sim_s)+' s</time> '+esc(eventTitle(e))+'</button>').join('')||'<p>当前时刻暂无任务事件</p>');
     }else{for(const id of ['rail-execution','rail-path','rail-members','rail-events'])dom[id].textContent='请选择任务查看记录';}
@@ -80,7 +87,13 @@
     document.querySelectorAll('.layer-options input').forEach(input=>input.addEventListener('change',()=>{if(state.run)updateLayerOptions();}));
     const drawer=document.querySelector('.right-column');
     const label=document.createElement('label');label.className='rail-selector';label.textContent='当前任务';dom.task=document.createElement('select');dom.task.id='rail-task';dom.task.setAttribute('aria-label','当前任务');label.append(dom.task);drawer.prepend(label);dom.task.onchange=()=>selectTask(dom.task.value);
-    drawer.append(panel('执行细节','rail-execution'));
+    const platformPanel=panel('单平台执行过程','rail-platform-execution');
+    const platformLabel=document.createElement('label');platformLabel.className='rail-selector';platformLabel.textContent='平台';
+    dom.platform=document.createElement('select');dom.platform.id='rail-platform';dom.platform.setAttribute('aria-label','选择平台查看执行过程');
+    platformLabel.append(dom.platform);dom.platformBody=document.createElement('div');dom.platformBody.id='rail-platform-body';
+    platformPanel.lastChild.append(platformLabel,dom.platformBody);
+    dom.platform.onchange=()=>focus('worker',dom.platform.value);
+    drawer.append(platformPanel,panel('执行细节','rail-execution'));
     const altitude=panel('飞机高度','rail-altitude');altitude.lastChild.className='altitude-content';altitude.lastChild.innerHTML='<label>飞机 <select id="altitude-aircraft" aria-label="选择飞机"></select></label><div id="altitude-reading"></div><svg id="altitude-chart" viewBox="0 0 320 100" role="img" aria-label="历史高度反馈，阶梯线连接采样点"></svg><small>场景坐标 z · 场景单位，未标定海拔；仅显示已记录采样。</small>';
     drawer.append(altitude,panel('当前路径与避障记录','rail-path'),panel('参与成员','rail-members'),panel('任务事件','rail-events',false));
     dom.aircraft=document.getElementById('altitude-aircraft');dom.chart=document.getElementById('altitude-chart');dom.altitudeReading=document.getElementById('altitude-reading');dom.aircraft.onchange=()=>{aircraft=dom.aircraft.value;render();};

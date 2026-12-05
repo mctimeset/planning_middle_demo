@@ -1193,7 +1193,7 @@
           const unit = unitRow.getConfig(false);
           return unit?.status === 'READY'
             ? [[unit.unit_id, {kind: unit.platform_class,
-                label: unit.unit_id + ' · ' + (classNames[unit.platform_class] || unit.platform_class)}]]
+                label: window.WorkbenchPlatforms.label(unit) + ' · ' + (classNames[unit.platform_class] || unit.platform_class)}]]
             : [];
         } catch { return []; }
       }));
@@ -1206,7 +1206,7 @@
           !latestSlots.some(other => other !== slot && other.pinned_unit === id));
         const kinds = new Set(eligible.map(id => ready.get(id).kind));
         for (const kind of kinds) {
-          const selected = slot.pinned_class === kind && assigned ? ' · ' + slot.unit_id : '';
+          const selected = slot.pinned_class === kind && assigned ? ' · ' + assigned.label : '';
           options['class:' + kind] = classNames[kind] + ' · 自动选台' + selected;
         }
         for (const id of eligible) options['unit:' + id] = ready.get(id).label;
@@ -1901,8 +1901,12 @@
         ? {...profile.sensor, type: unit.sensor}
         : profile.sensor;
     const motionValue = unit.motion || profile.motion;
-    const id = textRow('平台编号', unit.unit_id);
+    const id = textRow('平台关联标识', unit.unit_id);
+    id.el.hidden = true;
     const robot = numberRow('机器人编号', unit.robot_id);
+    const displayId = textRow('平台编号', window.WorkbenchPlatforms.label(unit));
+    displayId.input.readOnly = true;
+    fields.append(displayId.el);
     const platform = selectRow('平台类别', unit.platform_class, classNames);
     const type = textRow('平台类型字段（platform_type）', unit.platform_type ?? '');
     const status = selectRow('可用状态', unit.status || 'READY', statuses);
@@ -1956,7 +1960,9 @@
     let groupClass = cls;
     let dirty = false;
     const updateTitle = () => {
-      const unitId = id.input.value.trim() || '新平台';
+      const unitId = window.WorkbenchPlatforms.label({unit_id: id.input.value.trim(),
+        robot_id: robot.input.value, platform_class: platform.get()});
+      displayId.input.value = unitId;
       details.querySelector('summary').textContent =
         unitId + ' · ' + (row.pendingDelete ? '待删除' : statuses[status.get()]);
       ready.checked = status.get() === 'READY';
@@ -1987,6 +1993,7 @@
         '）。腾出名额后填写空闲编号。';
     }
     robot.input.addEventListener('change', () => {
+      updateTitle();
       placeUnitInGroup(row, groupClass);
       updateNumberHint();
     });
@@ -1994,6 +2001,7 @@
       const previous = groupClass;
       groupClass = platform.get();
       robot.input.value = nextRobotId(groupClass, row) ?? '';
+      updateTitle();
       placeUnitInGroup(row, groupClass).details.open = true;
       platform.input.focus();
       updatePlatformGroup(previous);
