@@ -23,8 +23,8 @@ function snapshot(){
 }
 window.Workbench3DSource={snapshot,select(type,id){focus={type,id};$('map-selection').hidden=false;}};
 function paint(){
-  $('map-clock').value=time.toFixed(1)+' / '+(run?.replay.end||0).toFixed(1)+' s';$('map-timeline').value=time;$('map-play').textContent=playing?'暂停':'播放';
-  if(focus){const worker=run?.replay.workers.find(w=>w.pid===focus.id);const p=worker&&poseAt(worker);$('map-object').textContent=p?`${focus.id} · ${worker.kind_name||worker.kind} · X ${p.x.toFixed(1)} / Y ${p.y.toFixed(1)} / Z ${(p.z||0).toFixed(1)} m`:focus.id;}
+  $('map-clock').value=time.toFixed(1)+' / '+(run?.replay.end||0).toFixed(1)+' s';$('map-timeline').value=time;$('map-play').textContent=playing?'暂停':'执行';
+  if(focus){const worker=run?.replay.workers.find(w=>w.pid===focus.id);const p=worker&&poseAt(worker);$('map-object').textContent=p?`${window.WorkbenchPlatforms.label(worker)} · ${window.WorkbenchPlatforms.names[worker.kind]||worker.kind} · X ${p.x.toFixed(1)} / Y ${p.y.toFixed(1)} / Z ${(p.z||0).toFixed(1)} m`:focus.id;}
 }
 async function load(id,initialTime=0,wantLive=false){
   const request=++token;clearTimeout(pollTimer);liveMode=wantLive;liveVersion='';playing=false;notice('');$('map-summary').textContent='正在加载…';
