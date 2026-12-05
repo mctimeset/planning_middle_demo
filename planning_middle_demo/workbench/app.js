@@ -410,8 +410,10 @@ function renderPlatforms(){
   }
   for(const w of workers){
     const tile=[...grid.children].find(n=>n.dataset.platformCard===w.pid),p=workerAt(w);
-    tile.querySelector('.platform-availability').textContent=p.lost?'失联':'可用';
-    tile.querySelector('.platform-current-task').textContent=(p.job||'待命')+' · '+phaseName(p.phase);
+    const activity=window.PlatformExecution.activity(state.run,w,state.t,p);
+    tile.querySelector('.platform-availability').textContent=activity.dispatched?'已派出':'未派出';
+    tile.querySelector('.platform-availability').classList.toggle('is-dispatched',activity.dispatched);
+    tile.querySelector('.platform-current-task').textContent=(activity.jobId||'待命')+' · '+activity.label;
     if(tile.querySelector('details').open){
       const body=tile.querySelector('.platform-process-body');
       const html=window.PlatformExecution.html(state.run,w,state.t,p);
