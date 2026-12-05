@@ -158,12 +158,18 @@ class EditorObstaclePositionsTests(unittest.TestCase):
         self.assertEqual(scene,before)
         self.assertEqual(len(Planner(scene).plan().assignments),1)
 
-    def test_unreachable_physical_post_is_still_rejected_by_planning(self):
+    def test_blocked_post_derives_a_clear_approach_without_changing_input(self):
         msg,frm=inputs();msg['tasks'][0]['params']['positions'][0]['point']=[15,0]
         scene=parse_message(msg,frm)
         validate_positions(scene) # Editable reference geometry is retained.
-        self.assertFalse(Planner(scene).plan().assignments)
-        with self.assertRaises(ValueError):check_task_drafts(scene)
+        original=deepcopy((msg,frm))
+        plan=Planner(scene).plan()
+        self.assertEqual(len(plan.assignments),1)
+        self.assertNotEqual(plan.assignments[0].target['point'],[15,0])
+        router=Router(scene,[]);unit=scene.platforms[0]
+        self.assertTrue(all(router.profile_segment_free(a,b,unit) for a,b in zip(plan.assignments[0].path,plan.assignments[0].path[1:])))
+        check_task_drafts(scene)
+        self.assertEqual((msg,frm),original)
 
 
 if __name__=='__main__':unittest.main()

@@ -186,7 +186,7 @@ function containsMapPoint(polygon, x, y) {
 }
 
 function formatMapXYZ(x, y, z) {
-  return [x, y, z].map(value => Number.isFinite(value) ? value.toFixed(2) : '—').join(', ');
+  return [x, y, z].map(value => DisplayFormat.number(value)).join(', ');
 }
 
 function drawMapKeyPoints(context, project, inView, placeLabel) {

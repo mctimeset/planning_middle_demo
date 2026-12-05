@@ -49,29 +49,28 @@ def edited_draft(backend, edit, request, *, prepare=True):
     from interop.message import parse_message
     from workbench_patrol_editor import check_task_drafts
     from interop.runtime import OBJECTIVE_MAP
-    if not isinstance(edit, dict) or set(edit) - {'source_run', 'tasks', 'units', 'targets', 'threats'}:
+    if not isinstance(edit, dict) or set(edit) - {'source_run', 'tasks', 'units', 'targets', 'threats', 'formation', 'message'}:
         raise ValueError('仅支持初始配置编辑；不支持暂停续算参数')
     if not {'tasks', 'units'} <= set(edit):
         raise ValueError('配置缺少任务或平台')
-    if prepare or edit.get('source_run'):
+    if isinstance(edit.get('message'),dict) and isinstance(edit.get('formation'),dict):
+        base=dict(message=edit['message'],formation=edit['formation'])
+    elif prepare or edit.get('source_run'):
         base = configuration(backend, request['scenario'], edit.get('source_run'), request['map_id'])
     else:
         # Queue new edited runs without selecting/deploying the template a second time.
         message, formation = backend.interop_inputs_for(request['scenario'])
         base = dict(message=message, formation=formation)
     message, formation = deepcopy(base['message']), deepcopy(base['formation'])
+    if 'formation' in edit:
+        # Carry the editor's prepared map snapshot through the queue unchanged.
+        if not isinstance(edit['formation'],dict):raise ValueError('编成快照格式无效')
+        formation=deepcopy(edit['formation'])
     message['tasks'] = deepcopy(edit['tasks'])
     formation['formation']['units'] = deepcopy(edit['units'])
     if 'threats' in edit:
-        threats = deepcopy(edit['threats'])
-        if not isinstance(threats, list) or len(threats) > 30 or any(
-                not isinstance(zone, dict) or zone.get('type') != 'threat' for zone in threats):
-            raise ValueError('威胁区最多 30 个，且只允许 threat 类型')
-        fixed = [zone for zone in formation.get('constraints', []) if zone.get('type') != 'threat']
-        ids = [zone.get('constraint_id') for zone in fixed + threats]
-        if any(not isinstance(ident, str) or not ident.strip() for ident in ids) or len(ids) != len(set(ids)):
-            raise ValueError('威胁区编号不能为空或与现有约束重复')
-        formation['constraints'] = fixed + threats
+        from workbench_constraints import replace_threats
+        formation=replace_threats(formation,edit['threats'])
     # User-edited geometry is authoritative; never randomize it again at save.
     request = dict(request, randomize_tasks=False, reseed_on_run=False)
     payload = dict(request=request, message=message, formation=formation)

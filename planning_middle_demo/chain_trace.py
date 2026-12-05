@@ -541,6 +541,7 @@ def _build_archive(out, recorder, scenario, initial_message, initial_formation,
         manual_stopped=bool(report.get('manual_stopped')),
         termination_reason=report.get('termination_reason','normal'),
         timing_resolution=deepcopy(report.get("timing_resolution")),
+        config_switch_resolution=deepcopy(report.get("config_switch_resolution")),
         scheduler_timing_resolution=deepcopy(report.get("scheduler_timing_resolution")),
     )
 
@@ -571,6 +572,7 @@ def _build_archive(out, recorder, scenario, initial_message, initial_formation,
         planning=deepcopy(recorder.planning),
         commands=commands, feedback=feedback, changes=changes,
         timing_resolution=deepcopy(report.get("timing_resolution")),
+        config_switch_resolution=deepcopy(report.get("config_switch_resolution")),
         scheduler_timing_resolution=deepcopy(report.get("scheduler_timing_resolution")),
     )
     final_message = (deepcopy(recorder.config_events[-1]["message"])
@@ -706,7 +708,7 @@ def verify_chain(out):
     return result
 
 
-def build_chain_viewer(out):
+def build_chain_viewer(out, write=True):
     out = Path(out)
     archive = out / "archive"
     scenario = json.loads((archive / "scenario_snapshot.json").read_text(encoding="utf-8"))
@@ -718,6 +720,12 @@ def build_chain_viewer(out):
     changes = _read_jsonl(archive / "change_events.jsonl")
     report = json.loads((archive / "report.json").read_text(encoding="utf-8"))
     verification = json.loads((out / "chain_verification.json").read_text(encoding="utf-8"))
+    from interop.replan_resolution import display_report, resolution_text
+    if (out/'trace.jsonl').is_file():
+        raw=json.loads((out/'report.json').read_text(encoding='utf8'))
+        source=json.loads((out/'scenario.json').read_text(encoding='utf8'))
+        trace=_read_jsonl(out/'trace.jsonl')
+        report['timing_resolution']=display_report(raw,trace,source.get('K',8)).get('timing_resolution')
     status = {row["task_id"]: row.get("status") for row in tasks
               if row["action"] == "STATUS"}
     task_type = {}
@@ -754,7 +762,7 @@ details{{border:1px solid var(--line);border-radius:6px;margin:7px 0;background:
 <header><h1>{title}<span class="badge {'ok' if passed else 'bad'}">{'校验通过' if passed else '校验未通过'}</span></h1>
 <div class="sub">run_id <span class="mono">{html.escape(scenario['run_id'])}</span> · 配置 {report['config_version_final']} · 编组 {report['group_version_final']} · 指令 {report['commands']['total']} · 反馈 {report['feedback']['total']} · 动态事件 {report['change_events']['total']}</div></header>
 <section class="summary">
-<div class="metric"><b>{html.escape(str((report.get("timing_resolution") or {}).get("rate_percent")))+"%" if (report.get("timing_resolution") or {}).get("rate_percent") is not None else "—"}</b>20回合内有效切换消解率</div>
+<div class="metric"><b>{html.escape(resolution_text(report.get('timing_resolution')))}</b>20回合内重规划消解率</div>
 <div class="metric">任务<b>{report['tasks']['succeeded']}/{len(report['tasks']['ids'])}</b></div>
 <div class="metric">子任务<b>{report['subtasks']['succeeded']}/{report['subtasks']['final_snapshot']}</b></div>
 <div class="metric">平台<b>{report['platforms']['initial']}</b></div>
@@ -764,19 +772,21 @@ details{{border:1px solid var(--line);border-radius:6px;margin:7px 0;background:
 <main><div>
 <section class="panel" style="margin-bottom:14px"><h2>动态事件与版本</h2><div id="events"></div></section>
 <section class="panel"><h2>平台编成</h2><div id="platforms"></div></section>
-</div><section class="panel"><h2>任务 → 子任务 → 指令 → 反馈</h2><div class="sub">20回合时序冲突指标：{('未记录，暂不判定是否达到95%阈值。')}</div><div id="chain"></div></section></main>
-<footer>本页数据来自同轮运行归档。校验通过表示任务、子任务、指令和反馈的关联及哈希一致，不代表外部平台联调或全部任务成功。生成时间 {html.escape(report.get('generated_at') or '')}。</footer>
+</div><section class="panel"><h2>任务 → 子任务 → 指令 → 反馈</h2><div class="sub">消解口径：首次规划之后每次重规划发布计一次消解；无重规划或冲突证据时显示无冲突；指标缺失时显示指标尚未生成。</div><div id="chain"></div></section></main>
+<footer>本页数据来自同轮运行归档。校验通过表示任务、子任务、指令和反馈的关联及哈希一致，任务执行结果由各任务终态记录给出。生成时间 {html.escape(report.get('generated_at') or '')}。</footer>
 <script>
 const DATA={viewer_data};
+const fmt=x=>Number.isFinite(Number(x))?String(Math.round((Number(x)+Number.EPSILON)*100)/100):'未记录';
 const $=s=>document.querySelector(s);
 function node(tag,cls,text){{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;}}
-function table(headers,rows){{const t=node('table'),h=node('tr');headers.forEach(x=>h.appendChild(node('th',null,x)));t.appendChild(h);rows.forEach(values=>{{const r=node('tr');values.forEach(x=>r.appendChild(node('td',null,x==null?'—':String(x))));t.appendChild(r);}});return t;}}
+function table(headers,rows){{const t=node('table'),h=node('tr');headers.forEach(x=>h.appendChild(node('th',null,x)));t.appendChild(h);rows.forEach(values=>{{const r=node('tr');values.forEach(x=>r.appendChild(node('td',null,x==null?'未记录':typeof x==='number'?String(Math.round((x+Number.EPSILON)*100)/100):String(x))));t.appendChild(r);}});return t;}}
 function renderEvents(){{const box=$('#events');if(!DATA.changes.length){{box.appendChild(node('div','empty','本轮没有动态变更或异常事件。'));return;}}
-DATA.changes.forEach(e=>{{const d=node('div','event');d.appendChild(node('b',null,e.kind+' @'+e.sim_s+'s'));d.appendChild(node('div','sub',[e.task_id&&('任务 '+e.task_id),e.robot_id&&('平台 '+e.robot_id),e.config_version_before+'→'+e.config_version_after,e.observed_reason].filter(Boolean).join(' · ')));box.appendChild(d);}});}}
-function renderPlatforms(){{$('#platforms').appendChild(table(['平台','类别','初始','终态'],DATA.platforms.platforms.map(p=>[p.pid,p.platform_class,p.position?('('+p.position.x+', '+p.position.y+')'):'—',(p.final||{{}}).alive===false?'LOST':((p.final||{{}}).return_status||p.status||'—')])));}}
-function renderChain(){{const box=$('#chain');const ids=[...new Set(DATA.tasks.map(t=>t.task_id))];ids.forEach(id=>{{const subs=DATA.subtasks.filter(s=>s.task_id===id),d=node('details'),s=node('summary'),st=DATA.status_by_task[id];s.appendChild(node('span','tag '+(st==='succeeded'?'ok':st==='failed'?'bad':'warn'),st||'—'));s.appendChild(document.createTextNode(' '+id+' · '+DATA.taskType[id]+' · 子任务 '+subs.length));d.appendChild(s);const inner=node('div','inner');subs.forEach(sub=>{{const sd=node('details'),ss=node('summary');const cmds=DATA.commands.filter(c=>c.task_id===id&&c.subtask_id===sub.subtask_id&&c.action==='start');ss.appendChild(node('span','tag',sub.role||'席位'));ss.appendChild(document.createTextNode(' '+sub.subtask_id+' · '+sub.duration_s+'s · 指令 '+cmds.length));sd.appendChild(ss);const si=node('div','inner');cmds.forEach(c=>{{const cd=node('details'),cs=node('summary');cs.appendChild(node('span','tag',c.attempt_id));cs.appendChild(document.createTextNode(' '+c.worker_id+' / '+c.command_id+' @'+c.dispatched_sim_s+'s'));cd.appendChild(cs);const fb=DATA.feedback.filter(f=>f.command_id===c.command_id);const ci=node('div','inner');ci.appendChild(table(['时刻','状态','任务进度','子任务进度','相位','接收','处理'],fb.map(f=>[f.sim_s,f.status+(f.accepted?'':'（未采纳）'),f.progress,f.subtask_progress,f.phase,f.received_utc,f.processed_utc])));cd.appendChild(ci);si.appendChild(cd);}});sd.appendChild(si);inner.appendChild(sd);}});d.appendChild(inner);box.appendChild(d);}});}}
+DATA.changes.forEach(e=>{{const d=node('div','event');d.appendChild(node('b',null,e.kind+' @'+fmt(e.sim_s)+'s'));d.appendChild(node('div','sub',[e.task_id&&('任务 '+e.task_id),e.robot_id&&('平台 '+e.robot_id),e.config_version_before+'→'+e.config_version_after,e.observed_reason].filter(Boolean).join(' · ')));box.appendChild(d);}});}}
+function renderPlatforms(){{$('#platforms').appendChild(table(['平台','类别','初始','终态'],DATA.platforms.platforms.map(p=>[p.pid,p.platform_class,p.position?('('+fmt(p.position.x)+', '+fmt(p.position.y)+')'):'—',(p.final||{{}}).alive===false?'LOST':((p.final||{{}}).return_status||p.status||'—')])));}}
+function renderChain(){{const box=$('#chain');const ids=[...new Set(DATA.tasks.map(t=>t.task_id))];ids.forEach(id=>{{const subs=DATA.subtasks.filter(s=>s.task_id===id),d=node('details'),s=node('summary'),st=DATA.status_by_task[id];s.appendChild(node('span','tag '+(st==='succeeded'?'ok':st==='failed'?'bad':'warn'),st||'—'));s.appendChild(document.createTextNode(' '+id+' · '+DATA.taskType[id]+' · 子任务 '+subs.length));d.appendChild(s);const inner=node('div','inner');subs.forEach(sub=>{{const sd=node('details'),ss=node('summary');const cmds=DATA.commands.filter(c=>c.task_id===id&&c.subtask_id===sub.subtask_id&&c.action==='start');ss.appendChild(node('span','tag',sub.role||'席位'));ss.appendChild(document.createTextNode(' '+sub.subtask_id+' · '+sub.duration_s+'s · 指令 '+cmds.length));sd.appendChild(ss);const si=node('div','inner');cmds.forEach(c=>{{const cd=node('details'),cs=node('summary');cs.appendChild(node('span','tag',c.attempt_id));cs.appendChild(document.createTextNode(' '+c.worker_id+' / '+c.command_id+' @'+fmt(c.dispatched_sim_s)+'s'));cd.appendChild(cs);const fb=DATA.feedback.filter(f=>f.command_id===c.command_id);const ci=node('div','inner');ci.appendChild(table(['时刻','状态','任务进度','子任务进度','相位','接收','处理'],fb.map(f=>[f.sim_s,f.status+(f.accepted?'':'（未采纳）'),f.progress,f.subtask_progress,f.phase,f.received_utc,f.processed_utc])));cd.appendChild(ci);si.appendChild(cd);}});sd.appendChild(si);inner.appendChild(sd);}});d.appendChild(inner);box.appendChild(d);}});}}
 renderEvents();renderPlatforms();renderChain();
 </script></body></html>"""
+    if not write:return body.encode('utf8')
     path = out / "chain_viewer.html"
     path.write_text(body, encoding="utf-8")
     return path
@@ -798,6 +808,7 @@ def export_chain(out, recorder, scenario, initial_message, initial_formation,
         feedback=result["stats"]["feedback"],
         viewer="chain_viewer.html",
         timing_resolution=deepcopy(report.get("timing_resolution")),
+        config_switch_resolution=deepcopy(report.get("config_switch_resolution")),
         note="全链路校验只检查归档关联与哈希；不表示外部平台联调或任务成功。",
     )
     _write_json(out / "chain_summary.json", summary)
