@@ -34,6 +34,28 @@ python planning_middle_demo/workbench_server.py --open
 
 固定翼在返航进近时就按画像爬升或下降到已分配的回收高度层，避免进入盘旋后才穿越附近成员已占用的高度。爬升率、最低连续速度、地图净空和动态包络检查仍逐拍执行。
 
+## 多任务计算加速
+
+规划与执行复用静态寻路结果、平台限幅和同类出发点净空查询；缓存区分完整几何、类别、高度与风险配置。短控制段和长路线分别查询细、粗两级障碍索引，静态查询缓存按固定容量直接淘汰最早项。曲线求值保留原来的浮点累加方式，地面停车空间、逐拍交通、预算和完整指令导出继续核验。
+
+可选本机内核加速同一套八邻域 A*、障碍膨胀栅格和确定安全的几何查询。相同代价仍按原排序选择节点；风险加权搜索和边界不确定的几何查询继续使用 Python 判据。内核缺失、源码指纹不符或校验失败时使用 Python 回退。
+
+在仓库根目录用已安装的 C 编译器构建；例如使用 [Zig 官方发行版](https://ziglang.org/download/)：
+
+```powershell
+python planning_middle_demo/tools/build_native_navigation.py --cc C:/tools/zig/zig.exe
+```
+
+生成的库及校验清单保存在 `.work/native_navigation/`。修改原生源码后需重新构建并重启工作台；`/api/catalog` 的 `features.native_navigation` 表示内核是否已启用。诊断时可设置 `MARL_NAV_NATIVE=off` 验证 Python 回退，恢复后重启进程。
+
+完整计时对照使用相同解释器、固定输入及各自独立的空导航缓存，覆盖新建准备、规划、执行、返航与全部导出。除任务和回收结果外，还核对输入快照、反馈、运动指令和净空栅格；示例：
+
+```powershell
+python planning_middle_demo/tools/benchmark_multitask_runtime.py --source planning_middle_demo/outputs/某次运行 --out .work/perf_check --fresh
+```
+
+`--fresh` 按保存的请求重新生成；省略时冻结已有消息和编成。计时结果、阶段耗时与采样写入新目录，不覆盖历史记录。性能结论以对应本机和工况的完整对照为准。
+
 ## 目录
 
 - `planning_middle_demo/`：规划、执行、接口、场景、地图、三维资源及浏览器工作台。

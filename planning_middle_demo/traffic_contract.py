@@ -173,8 +173,11 @@ def centre(pose,kind):
 def separated(a0,a1,kind_a,b0,b1,kind_b):
     ea,eb=envelope(kind_a),envelope(kind_b)
     vertical=(ea['height_m']+eb['height_m'])/2+ea['vertical_margin_m']+eb['vertical_margin_m']
-    z0=centre(a0,kind_a)-centre(b0,kind_b)
-    dz=centre(a1,kind_a)-centre(b1,kind_b)-z0
+    air_a,air_b=kind_a in ('PLANE','QUAV'),kind_b in ('PLANE','QUAV')
+    za0,za1=(a0[2],a1[2]) if air_a else (float(ea['height_m'])/2,)*2
+    zb0,zb1=(b0[2],b1[2]) if air_b else (float(eb['height_m'])/2,)*2
+    z0=za0-zb0
+    dz=za1-zb1-z0
     lo,hi=0.0,1.0
     if abs(dz)<1e-10:
         if abs(z0)>vertical:return True
@@ -187,6 +190,18 @@ def separated(a0,a1,kind_a,b0,b1,kind_b):
     norm=vx*vx+vy*vy
     t=max(lo,min(hi,-(x*vx+y*vy)/norm)) if norm>1e-12 else lo
     return math.hypot(x+vx*t,y+vy*t)>=ea['footprint_radius_m']+eb['footprint_radius_m']-1e-7
+
+
+def _outside_speed_horizon(agent,other,wanted,v,deceleration,radius,dt):
+    """A sufficient bound for a peer to leave both speed rules unchanged."""
+    radius=max(radius,radius+_occupancy_window(other))
+    forward=2*radius+abs(v)*dt+.1+max(0.,wanted)**2/(2*deceleration)
+    horizon=max(4.,v/max(deceleration,.01)+radius/max(v,1.))
+    other_speed=max(abs(getattr(other,'ground_v',0.)),abs(getattr(other,'air_v',0.)))
+    relative=max(abs(v),abs(wanted)*.25)+other_speed
+    reach=max(forward,radius+relative*horizon)+1e-7
+    dx,dy=other.x-agent.x,other.y-agent.y
+    return dx*dx+dy*dy>reach*reach
 
 
 def safe_speed(agent,others,wanted,dt=.1):
@@ -205,6 +220,8 @@ def safe_speed(agent,others,wanted,dt=.1):
         if abs(centre(own,agent.kind)-centre((other.x,other.y,other.z,other.yaw),other.kind))>(e['height_m']+f['height_m'])/2+e['vertical_margin_m']+f['vertical_margin_m']:
             continue
         radius=e['footprint_radius_m']+f['footprint_radius_m']+.25
+        if _outside_speed_horizon(agent,other,wanted,v,deceleration,radius,dt):
+            continue
         other_v=getattr(other,'ground_v',0.0) if limits_for(other,other.speed).can_pivot else getattr(other,'air_v',0.0)
         peer_target=getattr(other,'target',None)
         peer_parked = peer_is_parked(other)
@@ -738,6 +755,14 @@ class Traffic:
     def reset(self):
         self.rows={}
 
+    def _pose_at(self,pid,st,at_s):
+        for t,dt,a,b in self.rows.get(pid,()):
+            if t-1e-8<=at_s<=t+dt+1e-8:
+                u=max(0.0,min(1.0,(at_s-t)/dt))
+                return (a[0]+u*(b[0]-a[0]),a[1]+u*(b[1]-a[1]),
+                        a[2]+u*(b[2]-a[2]),a[3]+u*(b[3]-a[3]))
+        return (*st['pos'],st['z'],st['yaw'])
+
     def subjects(self,at_s,exclude=()):
         result=[]
         for pid,st in self.fleet.platforms.items():
@@ -746,22 +771,26 @@ class Traffic:
                     or (st.get('disabled') and not st.get('withdrawing'))
                     or not p.get('enforce_profiles')):
                 continue
-            pose=(*st['pos'],st['z'],st['yaw'])
-            for t,dt,a,b in self.rows.get(pid,[]):
-                if t-1e-8<=at_s<=t+dt+1e-8:
-                    u=max(0.0,min(1.0,(at_s-t)/dt));pose=tuple(a[i]+u*(b[i]-a[i]) for i in range(4));break
+            pose=self._pose_at(pid,st,at_s)
             result.append(SimpleNamespace(pid=pid,x=pose[0],y=pose[1],z=pose[2],yaw=pose[3],
                 kind=p['kind'],speed=p['speed'],ground_v=st.get('_motion_v',0.0),air_v=st.get('_motion_v',0.0),target=st.get('_motion_target'),
                 arrive_tol=st.get('_arrive_tol',0.0)))
         return result
 
     def check(self,pid,kind,t,dt,a,b,exclude=()):
-        starts={s.pid:s for s in self.subjects(t,exclude)}
-        ends={s.pid:s for s in self.subjects(t+dt,exclude)}
-        for other_id,other in starts.items():
-            if other_id==pid:continue
-            end=ends[other_id]
-            if not separated(a,b,kind,(other.x,other.y,other.z,other.yaw),(end.x,end.y,end.z,end.yaw),other.kind):
+        # Use the same timestamp interpolation without constructing two full
+        # fleets of namespaces/dictionaries for every 0.1 s transition.
+        for other_id,st in self.fleet.platforms.items():
+            profile=st.get('return_profile') or {}
+            if (other_id==pid or other_id in exclude or st.get('dead')
+                    or (st.get('disabled') and not st.get('withdrawing'))
+                    or not profile.get('enforce_profiles')):
+                continue
+            other_kind=profile['kind']
+            start=self._pose_at(other_id,st,t)
+            end=(self._pose_at(other_id,st,t+dt)
+                 if self.rows.get(other_id) else start)
+            if not separated(a,b,kind,start,end,other_kind):
                 raise TrafficConflict(other_id)
             if kind in ('UGV', 'TANK'):
                 # Crews advance a whole second sequentially. A safe 0.1 s
@@ -777,7 +806,7 @@ class Traffic:
                     u,v=(lo-at)/duration,(hi-at)/duration
                     p=tuple(x+u*(y-x) for x,y in zip(first,last))
                     q=tuple(x+v*(y-x) for x,y in zip(first,last))
-                    if not separated(b,b,kind,p,q,other.kind):
+                    if not separated(b,b,kind,p,q,other_kind):
                         raise TrafficConflict(other_id)
 
     def commit(self,pid,t,dt,a,b):
