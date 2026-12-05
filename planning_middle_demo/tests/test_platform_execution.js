@@ -29,18 +29,34 @@ const run={report:{jobs:[{job_id:'FIRST',window:[0,100]},{job_id:'FUTURE',window
 const api=sandbox.window.PlatformExecution;
 const early=api.snapshot(run,worker,4,{});
 assert.equal(early.status,'idle');assert.equal(early.jobId,null);assert.equal(early.history.length,0);
+const idleWorker={pid:'rover_03',no:3,kind:'UGV'};
+run.replay={workers:[idleWorker,worker]};
+const getPose=()=>({});
+assert.equal(api.summaries(run,4,getPose).filter(s=>s.dispatched).length,0);
+assert.equal(api.summaries(run,8,getPose).filter(s=>s.dispatched).length,1);
+assert.equal(api.activity(run,idleWorker,20,{}).label,'未派出 · 待命');
+assert.equal(api.activity(run,worker,8,{}).label,'前往作业区');
 const current=api.snapshot(run,worker,20,{command:'C1',job:'FIRST',phase:'work',progress:3});
 assert.equal(current.tasks[0].subtask_id,'FIRST-S1');assert.equal(current.progress,3);
+assert.equal(current.stages[0].at,5);
+assert.equal(current.stages[1].at,6);
+assert.equal(current.stages[2].at,15);
+assert.equal(current.stages[3].at,null);
+assert.equal(current.activeStage,2);
 assert(current.history.every(r=>r.sim_s<=20));
 const html=api.html(run,worker,20,{command:'C1',job:'FIRST',phase:'work',progress:3});
 assert(html.includes('UGV-01'));assert(html.includes('FIRST-S1'));
 assert(!html.includes('FUTURE'));assert(!html.includes('OTHER_PLATFORM'));
+assert(html.includes('已派出'));assert(html.includes('动作时间线'));
+assert(!api.html(run,idleWorker,20,{}).includes('FIRST-S1'));
+assert(!api.activity(run,idleWorker,20,{}).dispatched);
 // A new dispatch must replace stale old-task pose/feedback immediately.
 const awaiting=api.snapshot(run,worker,30,{command:'C1',job:'FIRST',phase:'work',progress:3});
 assert.equal(awaiting.jobId,'FUTURE');assert.equal(awaiting.status,'dispatched');assert.equal(awaiting.phase,null);
 assert.equal(api.snapshot(run,worker,32,{command:'C2',job:'FUTURE',phase:'travel'}).jobId,'FUTURE');
 // Rewinding clears all future execution, rather than retaining the last render.
 assert.equal(api.snapshot(run,worker,4,{}).jobId,null);
+assert.equal(api.summaries(run,4,getPose).filter(s=>s.dispatched).length,0);
 assert.equal(api.snapshot(run,worker,8,{command:'C1',job:'FIRST',phase:'travel'}).phase,'travel');
 // Terminal feedback wins over a stale work/travel phase, while real recovery
 // samples still show recovery after completion of a task command.
@@ -53,4 +69,14 @@ assert(api.html(run,worker,20,{command:'C1',job:'FIRST',phase:'return',status:'s
 // Live appends to the same run are indexed on the next render.
 run.trace.push({kind:'behavior_event',sim_s:40,event:{pid:'rover_01',kind:'return_completed'}});
 assert.equal(api.snapshot(run,worker,41,{phase:'returned'}).history.at(-1).event.kind,'return_completed');
+assert.equal(api.snapshot(run,worker,41,{phase:'returned'}).stages[4].at,40);
+// Late feedback from the previous command must not advance the new command's
+// work stage, even if its timestamp is newer than the redispatch.
+run.trace.push({kind:'feedback_applied',sim_s:32,event:{worker_id:'rover_01',command_id:'C1',job_id:'FIRST',status:'progress',phase:'work'}});
+assert.equal(api.snapshot(run,worker,33,{command:'C2',job:'FUTURE',phase:'travel'}).stages[2].at,null);
+// Actual accepted feedback is sufficient evidence when old recordings omit
+// the dispatch row; saved future plans on their own are not.
+const feedbackOnly={report:{jobs:[]},trace:[run.trace[1]],replay:{workers:[worker]}};
+assert(api.activity(feedbackOnly,worker,8,{}).dispatched);
+assert(!api.activity(feedbackOnly,worker,4,{}).dispatched);
 console.log('Platform identity, execution isolation, clock rewind, redispatch and live append checks passed.');
