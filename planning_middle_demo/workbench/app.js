@@ -20,7 +20,7 @@ const kindNames = {UGV:'履带无人车',TANK:'主战坦克',PLANE:'固定翼',Q
 function buildingName(id){const k=String(id||'').replace(/^env[ _]city[ _]/,'').replace(/#\d+$/,'').replace(/_/g,' ').trim();const h=k.match(/^house\s*(\d+)/i);if(h)return '民居 '+Number(h[1]);const o=k.match(/^office\s*(\d+)/i);if(o)return '办公楼 '+Number(o[1]);return k;}
 const taskPalette=['#288d79','#bd8534','#7264cb','#c27158','#478cac','#9a6b99'];
 const events = {run_stopped:'手动结束并保存',config_updated:'配置已更新',recording_start:'专项片段开始',recording_end:'专项片段结束',plan_emitted:'生成规划方案',job_dispatched:'下发作业',job_succeeded:'作业完成',job_requeued:'作业重新排队',job_reassignment_pending:'等待重新分配',job_failed:'作业失败',member_lost:'平台失联',timeout:'作业超时',deviation:'进度偏差',cancel_sent:'发出取消请求',command_abandoned:'终止失联成员指令',feedback_ignored:'反馈未采纳',subtask_deviation:'子任务偏差',subtask_timeout:'子任务超时',subtask_failed:'子任务失败',subtask_reassigned:'子任务改派',subtask_abandoned:'子任务放弃',behavior_event:'到位行为'};
-const behaviorEvents = {target_stopped:'目标已停止 · 坐标交接',phase:'行为阶段切换',checkpoint_visited:'到达检查点',cycle_completed:'完成一圈巡逻',posts_occupied:'封控占位就绪',intrusion_detected:'发现入侵',interceptor_assigned:'指派拦截',intercepted:'拦截成功',breach:'越界',map_initialised:'地图初始化',frontier_mapped:'可侦察网格更新',coverage_reached:'可侦察网格覆盖达标',recon_tracking_phase_started:'覆盖达标·进入目标跟踪',recon_track_handoff:'目标跟踪转交',report_sent:'成果回传',recon_target_report:'侦察目标位置上报',recon_track_started:'开始跟踪目标',recon_track_report:'跟踪位置上报',recon_track_completed:'完成区外跟踪',relay_handoff:'任务接力',air_recovery_selected:'分配空中回收区',return_started:'开始返航',return_completed:'返航/安全回收完成',return_failed:'返航失败',return_interrupted:'返航中接到新任务',patrol_position_report:'模拟上报目标位置',patrol_target_started:'移动目标进入场景',patrol_target_lost:'目标离开感知范围',map_shared:'共享地图更新',all_staged:'全员到位',assault_started:'突击开始',effect_started:'效果施加开始',effect_applied:'动作结束',confirmed:'结果确认',salvo_fired:'齐射',ammo_depleted:'平台弹药耗尽',ammo_exhausted:'弹药耗尽终止',restrike_needed:'需要二次打击',control_established:'控制建立',control_lost:'控制丢失',suppression_gap:'压制中断',handover:'移交',assessment_requested:'评估发起',assessment_received:'评估回传',effect_achieved:'效果达成',deadline_exceeded:'执行超时',terminate:'任务终止',behavior_result:'效果判定结果',result_failed:'结果未达成',result_pending:'结果待评估',on_post:'上岗',handover_start:'接替开始',handover_complete:'接替完成',relief:'换班',behavior_complete:'行为完成',arrived_area:'进入作业区',route_failed:'路径失败',command_received:'受领任务',target_designated:'目标指示',all_in_position:'全员到位执行位',withdraw_started:'撤离开始',withdrawn:'撤离完成',withdraw_timeout:'撤离超时',confirmation_timeout:'确认超时',attack_window_missed:'错过攻击窗口',task_timeout:'任务超时',arrived:'到达点位',energy_depleted:'电量耗尽',start_snapped:'出发点吸附',target_appeared:'目标出现',target_detected:'发现目标',target_authorized:'识别为已授权',target_unauthorized:'识别为未授权',warning_issued:'发出警告',warning_effective:'警告有效·目标撤离',intercept_assigned:'指派拦阻',intercept_denied:'授权不足未拦阻',intercepted:'拦阻到位',breach:'未授权进入',authorized_pass:'授权放行',control_established:'控制建立',control_interrupted:'控制中断',control_restored:'控制恢复',containment_result:'封控结果'};
+const behaviorEvents = {task_station_started:'任务区观察巡行',task_station_hold:'任务区定点观察',target_stopped:'目标已停止 · 坐标交接',phase:'行为阶段切换',checkpoint_visited:'到达检查点',cycle_completed:'完成一圈巡逻',posts_occupied:'封控占位就绪',intrusion_detected:'发现入侵',interceptor_assigned:'指派拦截',intercepted:'拦截成功',breach:'越界',map_initialised:'地图初始化',frontier_mapped:'可侦察网格更新',coverage_reached:'可侦察网格覆盖达标',recon_tracking_phase_started:'覆盖达标·进入目标跟踪',recon_track_handoff:'目标跟踪转交',report_sent:'成果回传',recon_target_report:'侦察目标位置上报',recon_track_started:'开始跟踪目标',recon_track_report:'跟踪位置上报',recon_track_completed:'完成区外跟踪',relay_handoff:'任务接力',air_recovery_selected:'分配空中回收区',return_started:'开始返航',return_completed:'返航/安全回收完成',return_failed:'返航失败',return_interrupted:'返航中接到新任务',patrol_position_report:'模拟上报目标位置',patrol_target_started:'移动目标进入场景',patrol_target_lost:'目标离开感知范围',map_shared:'共享地图更新',all_staged:'全员到位',assault_started:'突击开始',effect_started:'效果施加开始',effect_applied:'动作结束',confirmed:'结果确认',salvo_fired:'齐射',ammo_depleted:'平台弹药耗尽',ammo_exhausted:'弹药耗尽终止',restrike_needed:'需要二次打击',control_established:'控制建立',control_lost:'控制丢失',suppression_gap:'压制中断',handover:'移交',assessment_requested:'评估发起',assessment_received:'评估回传',effect_achieved:'效果达成',deadline_exceeded:'执行超时',terminate:'任务终止',behavior_result:'效果判定结果',result_failed:'结果未达成',result_pending:'结果待评估',on_post:'上岗',handover_start:'接替开始',handover_complete:'接替完成',relief:'换班',behavior_complete:'行为完成',arrived_area:'进入作业区',route_failed:'路径失败',command_received:'受领任务',target_designated:'目标指示',all_in_position:'全员到位执行位',withdraw_started:'撤离开始',withdrawn:'撤离完成',withdraw_timeout:'撤离超时',confirmation_timeout:'确认超时',attack_window_missed:'错过攻击窗口',task_timeout:'任务超时',arrived:'到达点位',energy_depleted:'电量耗尽',start_snapped:'出发点吸附',target_appeared:'目标出现',target_detected:'发现目标',target_authorized:'识别为已授权',target_unauthorized:'识别为未授权',warning_issued:'发出警告',warning_effective:'警告有效·目标撤离',intercept_assigned:'指派拦阻',intercept_denied:'授权不足未拦阻',intercepted:'拦阻到位',breach:'未授权进入',authorized_pass:'授权放行',control_established:'控制建立',control_interrupted:'控制中断',control_restored:'控制恢复',containment_result:'封控结果'};
 const triggerNames = {init:'首次规划',periodic:'周期更新',member_change:'成员变化',exec_fail:'执行失败',timeout:'超时',deviation:'进度偏差',subtask_fail:'子任务改派',timing:'时序冲突修复'};
 const titles = {overview:'演示总览',tasks:'任务与分配',platforms:'平台状态',runs:'实验与报告',files:'项目文件'};
 const sourceFiles = [['entry','README.md','融合版工程入口'],['interop_readme','interop/README.md','融合层接口与使用说明'],['readme','README_v2.md','项目说明与运行方式'],['planner','planner_v2.py','六步规则规划器'],['coordinator','coordinator_v2.py','反馈、调度与重规划'],['fleet','mock_fleet.py','本地执行与反馈替身'],['contracts','contracts_v2.py','场景与消息数据契约']];
@@ -29,7 +29,7 @@ let toastTimer, pollTimer;
 let processPollGeneration = 0;
 function toast(message){$('#toast').textContent=message;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,5000);}
 async function api(url, options){const r=await fetch(url,options);const data=await r.json();if(!r.ok)throw Error(data.error||'读取失败');return data;}
-function num(value,d=2){if(value==null)return '未知';const n=Number(value),f=10**Math.min(2,d);return String(Math.sign(n)*Math.round((Math.abs(n)+Number.EPSILON)*f)/f);}
+function num(value,d=2){return DisplayFormat.number(value,d);}
 Object.assign(behaviorEvents,{post_occupancy:'阵位占用变化',hold_result:'坚守结果',recon_search_arrived:'成员已到侦察区',recon_search_started:'开始区域搜索'});
 behaviorEvents.air_motion_infeasible='飞机运动条件不满足';
 behaviorEvents.target_withdraw_started='目标开始撤离';
@@ -302,7 +302,7 @@ function renderTime(){
   $('#stat-done').textContent=done;$('#stat-total').textContent='/ '+jobs.length;$('#done-bar').style.width=(jobs.length?100*done/jobs.length:0)+'%';const returnTotal=Object.keys(state.run.report.returns||{}).length;
   const returned=state.eventRows.filter(e=>e.sim_s<=state.t&&e.event?.kind==='return_completed').length;
   $('#done-note').textContent=done===jobs.length?(returnTotal?'任务完成 · 已回收 '+returned+'/'+returnTotal:'本轮全部完成'):'按当前反馈统计';
-  $('#stat-alive').textContent=state.run.replay.workers.length-f.lost.length;$('#stat-plans').textContent=state.run.report.recording?'未记录':f.plans;$('#plan-note').textContent=state.run.report.recording?'保存的专项串行记录':'整任务重试 '+f.retries+' 次 · 整任务超时 '+f.timeouts+' 次 · 席位改派 '+(f.subtaskReassignments||0)+' 次 · 席位超时 '+(f.subtaskTimeouts||0)+' 次';$('#stat-clock').textContent=state.t.toFixed(1);$('#clock').textContent=(state.taskWindow?state.t-state.taskWindow.start:state.t).toFixed(1);$('#scrubber').value=state.t;
+  $('#stat-alive').textContent=state.run.replay.workers.length-f.lost.length;$('#stat-plans').textContent=state.run.report.recording?'未记录':f.plans;$('#plan-note').textContent=state.run.report.recording?'保存的专项串行记录':'整任务重试 '+f.retries+' 次 · 整任务超时 '+f.timeouts+' 次 · 席位改派 '+(f.subtaskReassignments||0)+' 次 · 席位超时 '+(f.subtaskTimeouts||0)+' 次';$('#stat-clock').textContent=num(state.t);$('#clock').textContent=num(state.taskWindow?state.t-state.taskWindow.start:state.t);$('#scrubber').value=state.t;
   $('#task-list').innerHTML=state.run.report.jobs.map(j=>{const s=f.jobs[j.job_id],pct=Math.min(100,100*s.progress/j.work);return `<button class="task-row ${selectedJobId()===j.job_id?'selected':''}" style="--task-color:${taskColor(j.job_id)}" data-job="${esc(j.job_id)}"><div class="task-line"><span class="job-icon">${icons[j.jtype]||'◇'}</span><b>${esc(taskLabel(j)||j.jtype)}<span class="task-id">${esc(j.job_id)}</span></b><span class="task-status ${s.status}">${statusLabel(s)}</span></div><div class="task-progress"><div class="progress-track"><i style="width:${pct}%"></i></div><span>${Math.round(pct)}%</span></div><div class="task-assigned">${s.pids.length?s.pids.map(no).join(' · '):'等待可行分配'}${state.run.report.behavior?' · '+esc(phaseName(s.phase)):''}</div></button>`;}).join('');
   if(state.page==='overview'){renderInspector();renderEvents();renderBehaviors();renderStage();renderTheater();window.WorkbenchUI?.render();}
   if(state.page==='tasks')renderTasks();if(state.page==='platforms')renderPlatforms();
@@ -381,7 +381,7 @@ function renderInspector(){
       +pos.map(v=>num(v)).join(', ')+'</dd></div>'+rows+'</dl>';
   }else{
     const j=state.run.report.jobs.find(j=>j.job_id===f.id);if(!j)return;const s=frame().jobs[j.job_id];
-    $('#inspector').innerHTML=`<div class="focus-title">${esc(j.job_id)} · ${esc(taskLabel(j))}</div><dl><div><dt>当前状态</dt><dd>${statusLabel(s)}</dd></div><div><dt>工作量</dt><dd>${num(s.progress)} / ${j.work}</dd></div><div><dt>当前动作阶段</dt><dd>${esc(phaseName(s.phase))}</dd></div><div><dt>动作记录</dt><dd>${esc(behaviorSummary(j,s))}</dd></div><div><dt>当前指派</dt><dd>${s.pids.map(no).join(' · ')||'尚未分配'}</dd></div><div><dt>需求人数</dt><dd>${j.crew} 台</dd></div><div><dt>计划开工 / 完工</dt><dd>${s.start==null?'未排程':s.start+' / '+s.end+' s'}</dd></div><div><dt>目标坐标</dt><dd>${j.pos.map(x=>num(x)).join(', ')}</dd></div></dl>`;
+    $('#inspector').innerHTML=`<div class="focus-title">${esc(j.job_id)} · ${esc(taskLabel(j))}</div><dl><div><dt>当前状态</dt><dd>${statusLabel(s)}</dd></div><div><dt>工作量</dt><dd>${num(s.progress)} / ${num(j.work)}</dd></div><div><dt>当前动作阶段</dt><dd>${esc(phaseName(s.phase))}</dd></div><div><dt>动作记录</dt><dd>${esc(behaviorSummary(j,s))}</dd></div><div><dt>当前指派</dt><dd>${s.pids.map(no).join(' · ')||'尚未分配'}</dd></div><div><dt>需求人数</dt><dd>${j.crew} 台</dd></div><div><dt>计划开工 / 完工</dt><dd>${s.start==null?'未排程':num(s.start)+' / '+num(s.end)+' s'}</dd></div><div><dt>目标坐标</dt><dd>${j.pos.map(x=>num(x)).join(', ')}</dd></div></dl>`;
   }
 }
 let lastEventKey='';
@@ -394,9 +394,52 @@ function renderEvents(){
   if(key===lastEventKey)return;lastEventKey=key;
   $('#events').innerHTML=list.map(e=>`<button class="event-item ${eventCategory(e)} ${e.sim_s>state.t?'future':''}" data-event-time="${e.sim_s}"><span class="event-time"><i></i>T + ${num(e.sim_s,0)} s${e.sim_s>state.t?' · 尚未发生':''}</span><strong>${e.job_id?esc(e.job_id)+' · ':''}${esc(eventTitle(e))}</strong><small title="${esc(eventDetail(e))}">${esc(eventDetail(e))}</small></button>`).join('')||'<div class="empty">当前筛选没有事件</div>';
 }
+function recordInfo(record){
+  if(!record)return '运行信息未记录';
+  return '创建 '+DisplayFormat.date(record.created_at)+(record.created_at_source==='run_id'?'（运行编号）':'')
+    +' · 开始 '+DisplayFormat.date(record.started_at)+' · 结束 '+DisplayFormat.date(record.finished_at)
+    +' · 报告生成 '+DisplayFormat.date(record.report_generated_at);
+}
 function renderTasks(){
   if(!state.run){$('#task-table').innerHTML='<tr><td colspan="7">尚未载入运行记录</td></tr>';return;}
-  $('#task-table').innerHTML=state.run.report.jobs.map(j=>{const s=frame().jobs[j.job_id],pct=Math.min(100,100*s.progress/j.work);return `<tr class="${selectedJobId()===j.job_id?'selected':''}"><td><button class="text-button" data-job="${esc(j.job_id)}" data-locate>${esc(j.job_id)} · ${esc(taskLabel(j))}</button><small>协同需求 ${j.crew} 台 · ${esc(j.need_sensor||'无专属传感器')}</small></td><td>${j.pos.map(x=>num(x)).join(', ')}</td><td><span class="pill ${s.status==='failed'?'warning':''}">${statusLabel(s)}</span><small>${esc(phaseName(s.phase))}</small></td><td>${state.run.report.recording?'按记录阶段':num(s.progress)+' / '+j.work}<div class="progress-track table-progress"><i style="width:${pct}%"></i></div></td><td>${s.pids.map(no).join(' · ')||'—'}</td><td>${s.attempts}</td><td>${j.window.join(' – ')} s</td></tr>`;}).join('');
+  const record=state.run.record,latest=state.run.live?state.liveFrame:state.frames.at(-1);
+  $('#page-tasks .card-heading p').textContent=(record?.title||'任务名称未记录')+' · '+state.run.id+' · '+(record?.status_label||'状态未记录')+'。'+recordInfo(record)+'。表内显示保存结果；地图按回放时钟显示。';
+  $('#task-table').innerHTML=state.run.report.jobs.map(j=>{
+    const actual=record?.tasks.find(t=>t.task_id===j.job_id),snapshot=latest?.jobs?.[j.job_id]||{};
+    const saved={...snapshot,...j},pct=j.work>0?Math.min(100,100*j.progress/j.work):0;
+    const status=['running','pending','cancelling','reassigning'].includes(j.status)&&record?.state!=='running'?'记录末态：'+statusLabel(saved)+'（运行已中断或未结算）':statusLabel(saved);
+    return `<tr class="${selectedJobId()===j.job_id?'selected':''}"><td><button class="text-button" data-job="${esc(j.job_id)}" data-locate>${esc(actual?.name||j.job_id)} · ${esc(actual?.type_label||taskLabel(j))}</button><small>${esc(j.job_id)} · 协同需求 ${num(j.crew)} 台</small><small>下发 ${num(actual?.dispatched_s)} / 结束 ${num(actual?.finished_s)} 仿真秒</small></td><td>${j.pos.map(x=>num(x)).join(', ')}</td><td><span class="pill ${j.status==='failed'?'warning':''}">${esc(status)}</span></td><td>${state.run.report.recording?'按记录阶段':num(j.progress)+' / '+num(j.work)}<div class="progress-track table-progress"><i style="width:${Number.isFinite(pct)?pct:0}%"></i></div></td><td>${(snapshot.pids||[]).map(no).join(' · ')||'未记录'}</td><td>${num(j.attempts)}</td><td>${j.window.map(x=>num(x)).join(' – ')} s</td></tr>`;
+  }).join('');
+}
+function performanceHtml(w){
+  const spec=state.run.platform_specs?.[String(w.no)];if(!spec)return '<p>性能参数未记录</p>';
+  const m=spec.motion||{},physical=spec.physical||{},basic=physical.basic_parameters||{},env=m.envelope||{},rows=[];
+  const add=(label,value,unit='')=>{if(value!=null)rows.push([label,(typeof value==='number'?num(value):String(value))+(unit?' '+unit:'')]);};
+  add('基准型号',spec.model);add('参数来源',spec.source);
+  add('最大速度',m.max_speed_mps,'m/s');if(w.kind==='PLANE')add('最小飞行速度',m.min_speed_mps,'m/s');
+  if(w.kind!=='PLANE')add('倒车 / 反向速度',m.max_reverse_speed_mps,'m/s');
+  add('质量',basic.vehicle_mass??basic.combat_mass??basic.max_takeoff_mass??basic.mass,'kg');
+  if(env.length_m!=null&&env.width_m!=null&&env.height_m!=null)add('规划包络 长 × 宽 × 高',[env.length_m,env.width_m,env.height_m].map(v=>num(v)).join(' × '),'m');
+  add('碰撞占用半径',env.footprint_radius_m,'m');add('水平净空',env.horizontal_margin_m,'m');
+  add('任务时长预算',m.mission_time_budget_s,'s');add('任务里程预算',m.mission_path_budget_m,'m');
+  add('实例续航上限',spec.endurance_s,'s');
+  add('基准续航',basic.endurance??basic.hybrid_endurance??basic.max_flight_time,'s');
+  add('配置任务载荷',spec.payload_kg,'kg');add('额定 / 最大载荷',basic.rated_payload??basic.max_payload,'kg');
+  add('动力形式',basic.power_type??basic.engine_type);add('发动机功率',basic.engine_power,'kW');
+  add('电池能量',basic.battery_energy,'Wh');
+  add('传感器范围',spec.sensor?.range_m,'m');add('最小转弯半径',m.min_turn_radius_m,'m');
+  add('最大加 / 减速度',m.max_accel_mps2!=null&&m.max_deceleration_mps2!=null?num(m.max_accel_mps2)+' / '+num(m.max_deceleration_mps2):null,'m/s²');
+  add('最大角速度',m.max_yaw_rate_rad_s,'rad/s');add('最大横向加速度',m.max_lateral_acceleration_mps2,'m/s²');
+  if(['PLANE','QUAV'].includes(w.kind)){
+    add('飞行高度下限 / 上限',m.min_altitude_agl_m!=null&&m.max_altitude_m!=null?num(m.min_altitude_agl_m)+' / '+num(m.max_altitude_m):null,'m');
+    add('最大爬升 / 下降速度',m.max_climb_rate_mps!=null&&m.max_descent_rate_mps!=null?num(m.max_climb_rate_mps)+' / '+num(m.max_descent_rate_mps):null,'m/s');
+    add('起飞 / 回收方式',m.launch_recovery?.launch_method&&m.launch_recovery?.recovery_method?m.launch_recovery.launch_method+' / '+m.launch_recovery.recovery_method:null);
+    add('避障水平速度上限',m.flight?.max_speed_avoidance_mps,'m/s');
+  }else{
+    add('原地转向',m.can_pivot==null?null:m.can_pivot?'支持':'关闭');
+    add('最大坡度',m.terrain?.max_grade_deg,'°');add('越障高度',m.terrain?.max_obstacle_height_m,'m');
+  }
+  return '<h4>性能参数</h4><dl class="platform-specs">'+rows.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')+'</dl>';
 }
 function renderPlatforms(){
   if(!state.run){$('#platform-grid').textContent='尚未载入运行记录';return;}
@@ -422,7 +465,7 @@ function renderPlatforms(){
   }
 }
 function renderRuns(){
-  $('#runs-table').innerHTML=(state.catalog?.runs||[]).map(r=>`<tr class="${r.id===state.run?.id?'selected':''}"><td><button class="text-button" data-load-run="${esc(r.id)}">${esc(shortRun(r.id))}</button><small>${esc(objectives[r.objective]||r.objective)} · ${r.recording?'记录已保存':r.settled?'已结算':'达到步数上限，未结算'}</small></td><td>${modes[r.mode]||esc(r.mode)}<small>${r.motion==='real'?'逐步运动':'瞬移'}${r.avoid?' · 建筑绕障':''}${r.behavior?' · 到位行为':''}${r.planner==='interop'?' · 融合规划':''}</small></td><td>${r.done} / ${r.total}</td><td>${r.end} s</td><td>${num(r.energy)}</td><td>${r.recording?'未记录':r.retries+' / '+r.timeouts}</td><td><button class="text-button" data-load-run="${esc(r.id)}">载入回放 ↗</button></td></tr>`).join('');
+  $('#runs-table').innerHTML=(state.catalog?.runs||[]).map(r=>`<tr class="${r.id===state.run?.id?'selected':''}"><td><button class="text-button" data-load-run="${esc(r.id)}" ${r.available===false?'disabled':''}>${esc(r.record?.title||'任务名称未记录')}</button><small>${esc(r.id)}</small><small>${esc(recordInfo(r.record))}</small><small>${esc(objectives[r.objective]||r.objective||'目标未记录')} · ${esc(r.record?.status_label||'状态未记录')}</small></td><td>${modes[r.mode]||esc(r.mode)}<small>${r.motion==='real'?'逐步运动':'瞬移'}${r.avoid?' · 建筑绕障':''}${r.behavior?' · 到位行为':''}</small></td><td>${num(r.done)} / ${num(r.total)}</td><td>${num(r.end)} s</td><td>${num(r.energy)}</td><td>${r.recording?'未记录':num(r.retries)+' / '+num(r.timeouts)}</td><td><button class="text-button" data-load-run="${esc(r.id)}" ${r.available===false?'disabled':''}>载入回放 ↗</button></td></tr>`).join('');
   renderRunCompare();
   if(!state.run){const previousNote=$('#planning-failure-note');if(previousNote)previousNote.hidden=true;$('#report-status').textContent='尚未载入';$('#report-summary').textContent='选择运行记录后查看整轮最终结果';return;}const r=state.run.report;
   const planningNotStarted=!r.manual_stopped&&!r.all_succeeded&&r.jobs.some(j=>j.status==='failed')
@@ -436,14 +479,15 @@ function renderRuns(){
     const reasons=Object.entries(state.run.reference_plan?.unassigned_counts||{}).map(([code,count])=>(labels[code]||code)+'：'+count+'项');
     planningNote.textContent='任务已创建；规划未找到可执行分配，尚未下发执行。'+(reasons.length?' 原始计划记录：'+reasons.join('；')+'。':' 原因详见原始计划和报告。');
   }
-  $('#report-status').textContent=r.manual_stopped?'手动结束 · 已保存部分结果':r.limit_reached?(r.all_succeeded?'任务完成 · 返航达到运行上限':'达到运行上限 · 未完成'):r.all_succeeded?'全部完成':planningNotStarted?'规划未通过 · 未启动执行':r.settled?'已结算 · 有任务失败':'未结算';$('#report-status').classList.toggle('warning',!r.all_succeeded||r.limit_reached);
+  $('#report-status').textContent=state.run.record?.status_label||'状态未记录';$('#report-status').title=state.run.id+' · '+recordInfo(state.run.record);$('#report-status').classList.toggle('warning',!r.all_succeeded||r.limit_reached);
+  $('#page-runs .report-grid .card-heading h2').textContent='本轮最终结果 · '+(state.run.record?.title||state.run.id);
   const taskGoals=[...new Set(Object.values(r.plan_objective_metrics?.task_objectives||{}))];
   $('#report-objective').textContent=taskGoals.length?'任务级目标 · '+taskGoals.map(goal=>objectives[goal]||goal).join('、'):
     '目标 · '+(objectives[r.objective]||r.objective||'未记录')+(r.plan_objective_metrics?'':'（旧记录）');
   const pm=r.plan_objective_metrics||{};
-  const shown=v=>v==null?'未记录':num(v,v!==0&&Math.abs(v)<10?2:1);
-  const pct=v=>v==null?'未记录':(100*v).toFixed(1)+'%';
-  const summaryRows=[[r.done+'/'+r.jobs.length,r.recording?'记录完成的片段':'工作量达标作业'],[r.simulated_until_s+' s','仿真运行终点'],[num(r.used_energy),'累计模型耗电'],[shown(pm.makespan_s??r.makespan),'计划 makespan / s'],[shown(pm.total_exposure),'总暴露量（计划）'],[pct(pm.detection_probability),'被侦察到的概率（计划）']];
+  const shown=v=>num(v);
+  const pct=v=>v==null?'未记录':num(100*v)+'%';
+  const summaryRows=[[r.done+'/'+r.jobs.length,r.recording?'记录完成的片段':'工作量达标作业'],[num(r.simulated_until_s)+' s','仿真运行终点'],[num(r.used_energy),'累计模型耗电'],[shown(pm.makespan_s??r.makespan),'计划 makespan / s'],[shown(pm.total_exposure),'总暴露量（计划）'],[pct(pm.detection_probability),'被侦察到的概率（计划）']];
   if(pm.scenario_score!=null)summaryRows.push([objectiveScore(pm.scenario_score),'场景目标得分 J（越小越好）']);
   if(Array.isArray(pm.failed_tasks)&&pm.failed_tasks.length)summaryRows.push([pm.failed_tasks.join('、'),'指标失败任务（不参与低分获胜）']);
   summaryRows.push([r.plans??'未记录','规划方案数'],[r.retries??'未记录','整任务重试次数'],[r.timeouts??'未记录','整任务超时次数'],[r.subtask_reassignments??'未记录','席位改派次数'],[r.subtask_timeouts??'未记录','席位超时次数']);
@@ -498,31 +542,31 @@ function renderTaskMetrics(){
 function renderResolution(){
   if(!document.getElementById('resolution-status')){
     const card=document.createElement('article');card.className='card';
-    card.innerHTML='<div class="card-heading"><div><div class="eyebrow">DYNAMIC RESCHEDULING</div><h2>配置变更后的子任务消解率</h2><p>同一平台切换到不同子任务，且在20回合内收到已采纳反馈才计为消解。排除空闲变化和同子任务重发。</p></div><span class="pill" id="resolution-status">—</span></div><div id="resolution-summary" class="report-summary"></div><div class="table-scroll"><table><thead><tr><th>配置生效</th><th>平台</th><th>原子任务 → 新子任务</th><th>下发 / 确认</th><th>判定</th><th>反馈编号</th></tr></thead><tbody id="resolution-table"></tbody></table></div>';
+    card.innerHTML='<div class="card-heading"><div><div class="eyebrow">DYNAMIC RESCHEDULING</div><h2>重规划冲突消解率</h2><p>首次规划之后每次重规划发布计一次消解；触发至发布在20回合内计为按时消解。无重规划或冲突证据时显示无冲突。</p></div><span class="pill" id="resolution-status">—</span></div><div id="resolution-summary" class="report-summary"></div><div class="table-scroll"><table><thead><tr><th>触发时刻</th><th>方案编号</th><th>触发原因</th><th>发布时刻 / 回合</th><th>判定</th><th>统计口径</th></tr></thead><tbody id="resolution-table"></tbody></table></div>';
     document.getElementById('page-runs').append(card);
   }
   const data=state.run?.report?.timing_resolution;
   const status=$('#resolution-status'),summary=$('#resolution-summary'),table=$('#resolution-table');
   if(!status||!summary||!table)return;
   status.classList.remove('warning');
-  if(data?.metric!=='config_subtask_switch_rate_20'){
-    status.textContent='—';summary.innerHTML='';
-    table.innerHTML='<tr><td colspan="6" class="muted">本轮未记录新口径的子任务切换统计。</td></tr>';
+  if(data?.metric!=='replan_resolution_rate_20'||data.state==='not_generated'){
+    status.textContent='指标尚未生成';summary.innerHTML='';
+    table.innerHTML='<tr><td colspan="6" class="muted">本轮缺少重规划统计证据，指标尚未生成。</td></tr>';
     return;
   }
-  const roundText=[1,5,10,20].map(k=>data.by_round[k]==null?'—':(data.by_round[k]*100).toFixed(2)+'%').join(' / ');
+  const roundText=[1,5,10,20].map(k=>data.by_round[k]==null?'—':num(data.by_round[k]*100)+'%').join(' / ');
   status.textContent=data.meets_threshold==null
-    ? (data.insufficient?'观察窗口不足':'无有效切换样本')
+    ? (data.state==='no_conflict'?'无冲突':'观察窗口不足')
     : (data.meets_threshold?'达标':'未达标');
   status.classList.toggle('warning',data.meets_threshold===false);
   summary.innerHTML=[
-    [(data.rate_percent==null?'—':data.rate_percent+'%'),'20回合内消解率'],
-    [data.resolved+' / '+data.total,'已消解 / 有效切换'],
+    [(data.state==='no_conflict'?'无冲突':data.rate_percent==null?'待观察':num(data.rate_percent)+'%'),'20回合内消解率'],
+    [data.resolved+' / '+data.total,'按时消解 / 有效事件'],
     [data.expired+' 超限 · '+data.insufficient+' 待观察','超预算 / 观察窗口不足'],
     ['1 / 5 / 10 / 20 回合',roundText]
   ].map(([v,l])=>`<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
   const labels={resolved:'已消解',expired:'超预算',insufficient:'观察窗口不足'};
-  table.innerHTML=data.switches.map(c=>`<tr><td>${esc(c.config_version)} · ${c.edit_s} s</td><td>${esc(c.unit_id||c.worker_id)}</td><td>${esc(c.from_subtask_id)} → ${esc(c.to_subtask_id)}</td><td>${c.dispatch_s} s / ${c.confirmed_s==null?'—':c.confirmed_s+' s · '+c.rounds_used+' 回合'}</td><td>${labels[c.status]}</td><td>${esc(c.feedback_id||'—')}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">本轮没有符合统计条件的子任务切换。</td></tr>';
+  table.innerHTML=data.resolutions.map(c=>`<tr><td>${num(c.detected_s)} s</td><td>${esc(c.plan_id??'未发布')}</td><td>${esc(c.triggers.join('；'))}</td><td>${num(c.resolved_s)} s / ${num(c.rounds_used)} 回合</td><td>${labels[c.status]}</td><td>重规划发布</td></tr>`).join('')||'<tr><td colspan="6" class="muted">无冲突</td></tr>';
 }
 function renderGazeboCard(files){
   let card=document.getElementById('gazebo-card');
@@ -570,8 +614,8 @@ async function loadRun(id,autoplay=false){
     let mapNote=$('#scene-map-note');if(!mapNote){mapNote=document.createElement('div');mapNote.id='scene-map-note';mapNote.className='scene-map-note';document.querySelector('.map-legend').after(mapNote);}
     mapNote.textContent=data.scene_map?.note||data.geometry_note||'';
 document.body.classList.toggle('recording-data',!!data.report.recording);state.t=0;state.focus=null;state.zoom=1;state.frames=makeFrames(data);state.eventRows=data.trace.map((e,index)=>{if(e.kind==='behavior_event'&&e.event&&e.event.job_id&&!e.job_id)e={...e,job_id:e.event.job_id};return {...e,index};}).filter(e=>events[e.kind]&&!(e.kind==='behavior_event'&&['behavior_structure','behavior_detail','approach_route','relay_target_sample','recon_target_sample','return_sample','air_wait_sample'].includes(e.event?.kind)));lastEventKey='';
-    $('#run-select').value=id;$('#run-mode').textContent=modes[data.report.mode]||data.report.mode;$('#run-semantic').textContent=data.report.recording?data.report.recording_source.note:(data.report.motion==='real'?'逐步运动':'瞬移')+(data.report.avoid?' · 静态建筑绕障':'')+(data.report.behavior?' · 到位行为':'')+' · '+(data.report.objective||'makespan');
-    $('#stat-end').textContent=data.replay.end;$('#duration').textContent=data.replay.end;$('#scrubber').max=data.replay.end;$('#timeline-mid').textContent=stamp(data.replay.end/2);$('#timeline-end').textContent=stamp(data.replay.end);$('#task-count').textContent=data.report.jobs.length;$('#side-jobs').textContent=String(data.report.jobs.length).padStart(2,'0');
+    $('#run-select').value=id;$('#run-mode').textContent=data.record?.status_label||'状态未记录';$('#run-semantic').textContent=data.report.recording?data.report.recording_source.note:(data.report.motion==='real'?'逐步运动':'瞬移')+(data.report.avoid?' · 静态建筑绕障':'')+(data.report.behavior?' · 到位行为':'')+' · '+(data.report.objective||'makespan');
+    $('#stat-end').textContent=num(data.replay.end);$('#duration').textContent=num(data.replay.end);$('#scrubber').max=data.replay.end;$('#timeline-mid').textContent=stamp(data.replay.end/2);$('#timeline-end').textContent=stamp(data.replay.end);$('#task-count').textContent=data.report.jobs.length;$('#side-jobs').textContent=String(data.report.jobs.length).padStart(2,'0');
     for(const icon of document.querySelectorAll('.legend-platform')) icon.parentElement.hidden=!data.replay.workers.some(w=>w.kind===icon.dataset.kind);
     $('#fleet-note').textContent=[...new Set(data.replay.workers.map(w=>kindNames[w.kind]||w.kind_name))].join(' · ');
     const options=data.report.jobs.map(j=>`<option value="${esc(j.job_id)}">${esc(j.job_id)} · ${esc(taskLabel(j))}</option>`).join('');$('#task-select').innerHTML='<option value="">选择一项任务，观看执行过程</option>'+options;$('#theater-task').innerHTML=options;$('#model-note').textContent='选任务后打开大画幅执行回放';setBounds();renderTime();renderRuns();renderFiles();draw();if(window.ContainmentPage)window.ContainmentPage.load(data);if(window.HoldPage)window.HoldPage.load(data);
@@ -602,8 +646,8 @@ async function refreshCatalog(selectId){
     const opt=[...document.querySelectorAll('#config-scenario option')].find(o=>o.value==='interop_hold');
     if(opt){opt.disabled=true;opt.textContent='要点坚守 · 需要重启工作台服务（当前服务版本 '+esc(data.version||'未知')+'）';}
   }
-  $('#run-select').innerHTML=data.runs.map(r=>{const sc=r.scenario?((data.scenarios&&data.scenarios[r.scenario])||r.scenario):null;return `<option value="${esc(r.id)}">${sc?esc(sc)+' · ':''}${r.total} 个任务 · ${r.behavior_details?'动作与避障细节':r.behavior?'到位动作':'到点作业'} · ${modes[r.mode]||r.mode} · ${esc(shortRun(r.id))}</option>`;}).join('');
-  if(selectId||!state.run){const requested=new URLSearchParams(location.search).get('source');const id=selectId||(data.runs.some(r=>r.id===requested)?requested:null)||(data.runs.find(r=>r.id===data.default_run)||data.runs.find(r=>r.behavior)||data.runs[0])?.id;if(id){await loadRun(id);const clockParam=new URLSearchParams(location.search).get('t');if(clockParam!==null&&Number.isFinite(Number(clockParam)))setTime(Number(clockParam));const task=new URLSearchParams(location.search).get('task');if(task&&state.run?.report.jobs.some(j=>j.job_id===task)){openTask(task,false);const params=new URLSearchParams(location.search);if(params.get('view')==='spatial')state.taskView='spatial';else if(params.get('view')==='process')state.taskView='process';if(params.has('t'))setTime(Number(params.get('t')));renderTheater();draw();}}else toast('还没有运行记录，点击新建演示开始。');}
+  $('#run-select').innerHTML=data.runs.filter(r=>r.available!==false).map(r=>`<option value="${esc(r.id)}">${esc(r.record?.title||'任务名称未记录')} · ${esc(r.record?.status_label||'状态未记录')} · ${esc(DisplayFormat.date(r.record?.created_at))}</option>`).join('');
+  if(selectId||!state.run){const requested=new URLSearchParams(location.search).get('source');const id=selectId||(data.runs.some(r=>r.id===requested&&r.available!==false)?requested:null)||(data.runs.find(r=>r.id===data.default_run)||data.runs.find(r=>r.available!==false))?.id;if(id){await loadRun(id);const clockParam=new URLSearchParams(location.search).get('t');if(clockParam!==null&&Number.isFinite(Number(clockParam)))setTime(Number(clockParam));const task=new URLSearchParams(location.search).get('task');if(task&&state.run?.report.jobs.some(j=>j.job_id===task)){openTask(task,false);const params=new URLSearchParams(location.search);if(params.get('view')==='spatial')state.taskView='spatial';else if(params.get('view')==='process')state.taskView='process';if(params.has('t'))setTime(Number(params.get('t')));renderTheater();draw();}}else toast('还没有运行记录，点击新建演示开始。');}
   else{$('#run-select').value=state.run.id;renderRuns();}
   if(data.process?.state==='running')watchProcess(data.process.id);
   updateCkHint();
@@ -742,7 +786,7 @@ function taskRange(jid){
 }
 function updateTaskTimeline(){
   const range=state.taskWindow;if(!range)return;
-  $('#scrubber').min=range.start;$('#scrubber').max=range.end;$('#duration').textContent=range.end-range.start;
+  $('#scrubber').min=range.start;$('#scrubber').max=range.end;$('#duration').textContent=num(range.end-range.start);
   $('.player-clock').title='本任务观看区间经过时间；绝对仿真时刻见右侧';
   $('#timeline-mid').textContent=stamp((range.end-range.start)/2);$('#timeline-end').textContent=stamp(range.end-range.start);$('.timeline-labels>span').textContent='00:00';
 }
@@ -757,7 +801,7 @@ function openTask(jid,autoplay=false){
 function closeTheater(){
   if(!state.taskWindow)return;setPlaying(false);state.taskWindow=null;state.focus=null;$('#hold-chapters').hidden=true;$('#action-chapters').hidden=true;mapCard.classList.remove('process-view','special-task');$('#task-data-warning').hidden=true;
   sceneHome.insertBefore(mapCard,sceneHome.firstChild);if(theater.open)theater.close();$('#task-select').value='';
-  $('#scrubber').min=0;$('#scrubber').max=state.run.replay.end;$('#duration').textContent=state.run.replay.end;$('.timeline-labels>span').textContent='00:00';$('#timeline-mid').textContent=stamp(state.run.replay.end/2);$('#timeline-end').textContent=stamp(state.run.replay.end);
+  $('#scrubber').min=0;$('#scrubber').max=state.run.replay.end;$('#duration').textContent=num(state.run.replay.end);$('.timeline-labels>span').textContent='00:00';$('#timeline-mid').textContent=stamp(state.run.replay.end/2);$('#timeline-end').textContent=stamp(state.run.replay.end);
   state.zoom=1;setBounds();renderTime();draw();
 }
 function metricValue(v){
@@ -806,8 +850,8 @@ function assaultResultHtml(jid){
 }
 function taskExecutionHtml(jid){
   const j=state.run.report.jobs.find(j=>j.job_id===jid),s=frame().jobs[jid],b=(state.run.replay.behaviors||[]).find(b=>b.job_id===jid&&b.sim_s<=state.t),range=taskRange(jid);
-  const bh=j.behavior||{},order=state.run.report.behavior?`<div class="task-order"><div class="eyebrow">TASK ORDER · 任务指令</div><div class="order-head"><b>${esc(jid)} · ${esc(taskLabel(j))}</b><span>${esc(b?.effect||'')}${b?.target_id?' · 目标 '+esc(b.target_id):''}</span></div><div class="order-meta"><span>时间窗 ${j.window[0]}–${j.window[1]} s</span><span>执行截止 ${bh.execute_deadline??'—'} s</span><span>撤离截止 ${bh.withdraw_deadline??'—'} s</span><span>兵力 ${s.pids.length} 台</span></div>${bh.roe?`<p>规则：${esc(bh.roe)}</p>`:''}</div>`:'';
-  const elapsed=Math.max(0,state.t-range.execution);return order+`<div class="detail-phase" style="color:${taskColor(jid)}">${s.status==='succeeded'?'已完成':esc(phaseName(s.phase))}</div><div class="detail-metric">${esc(behaviorSummary(j,s))}</div><dl><div><dt>${state.run.report.recording?'进度依据':'任务工作量'}</dt><dd>${state.run.report.recording?'已记录阶段':num(s.progress)+' / '+j.work}</dd></div><div><dt>执行经过</dt><dd>${num(elapsed)} s</dd></div><div><dt>当前仿真时刻</dt><dd>${num(state.t)} s</dd></div><div><dt>${state.run.report.recording?'片段起点':'任务下发'}</dt><dd>${range.dispatch} s</dd></div></dl><p>画面只显示本任务的日志反馈。${b&&Math.hypot(b.site[0]-j.pos[0],b.site[1]-j.pos[1])>.1?'作业位置按现有避障结果吸附，原目标：'+j.pos.map(x=>num(x)).join(', ')+'。':''}</p>`+assaultResultHtml(jid);
+  const bh=j.behavior||{},order=state.run.report.behavior?`<div class="task-order"><div class="eyebrow">TASK ORDER · 任务指令</div><div class="order-head"><b>${esc(jid)} · ${esc(taskLabel(j))}</b><span>${esc(b?.effect||'')}${b?.target_id?' · 目标 '+esc(b.target_id):''}</span></div><div class="order-meta"><span>时间窗 ${num(j.window[0])}–${num(j.window[1])} s</span><span>执行截止 ${num(bh.execute_deadline)} s</span><span>撤离截止 ${num(bh.withdraw_deadline)} s</span><span>兵力 ${s.pids.length} 台</span></div>${bh.roe?`<p>规则：${esc(bh.roe)}</p>`:''}</div>`:'';
+  const elapsed=Math.max(0,state.t-range.execution);return order+`<div class="detail-phase" style="color:${taskColor(jid)}">${s.status==='succeeded'?'已完成':esc(phaseName(s.phase))}</div><div class="detail-metric">${esc(behaviorSummary(j,s))}</div><dl><div><dt>${state.run.report.recording?'进度依据':'任务工作量'}</dt><dd>${state.run.report.recording?'已记录阶段':num(s.progress)+' / '+num(j.work)}</dd></div><div><dt>执行经过</dt><dd>${num(elapsed)} s</dd></div><div><dt>当前仿真时刻</dt><dd>${num(state.t)} s</dd></div><div><dt>${state.run.report.recording?'片段起点':'任务下发'}</dt><dd>${num(range.dispatch)} s</dd></div></dl><p>画面只显示本任务的日志反馈。${b&&Math.hypot(b.site[0]-j.pos[0],b.site[1]-j.pos[1])>.1?'作业位置按现有避障结果吸附，原目标：'+j.pos.map(x=>num(x)).join(', ')+'。':''}</p>`+assaultResultHtml(jid);
 }
 function renderTheater(){
   if(!state.taskWindow)return;const jid=state.taskWindow.jobId,j=state.run.report.jobs.find(j=>j.job_id===jid),s=frame().jobs[jid],b=(state.run.replay.behaviors||[]).find(b=>b.job_id===jid&&b.sim_s<=state.t);
@@ -936,21 +980,21 @@ function campusMetric(t){
   const rows=state.run.trace.filter(e=>e.kind==='behavior_event'&&e.event.job_id===t.task_id&&e.sim_s<=state.t),last=rows.filter(e=>e.event.kind==='behavior_detail').at(-1)?.event.debug||{};
   if(t.task_type==='T-RCN'){
     let metric=`可侦察网格覆盖目标 ≥${Math.round(t.params.coverage_target*100)}% · 当前 ${Math.round((last.coverage||0)*100)}%`;
-    if(t.params.tracking_target){const e=rows.filter(e=>['recon_track_started','recon_track_report','target_stopped','recon_track_completed'].includes(e.event.kind)).at(-1)?.event;metric+=e?` · ${behaviorEvents[e.kind]} · ${e.pid} · (${e.pos.join(', ')})`:' · 等待发现移动目标';}
+    if(t.params.tracking_target){const e=rows.filter(e=>['recon_track_started','recon_track_report','target_stopped','recon_track_completed'].includes(e.event.kind)).at(-1)?.event;metric+=e?` · ${behaviorEvents[e.kind]} · ${e.pid} · (${e.pos.map(v=>num(v)).join(', ')})`:' · 等待发现移动目标';}
     return metric;
   }
   if(t.task_type==='T-PTL')return `边界巡逻 ${t.params.cycles||1} 圈 · 已完成 ${rows.filter(e=>e.event.kind==='cycle_completed').length} 圈`;
-  if(t.task_type==='T-SEC')return `占位保持 ${t.params.hold_duration_s}s · ${t.params.roles.boundary}边界 / ${t.params.roles.gate}门哨 / ${t.params.roles.reserve}机动`;
-  if(t.task_type==='T-HLD')return `坚守 ${t.params.hold_duration_s}s · ${t.params.roles.post}在岗 / ${t.params.roles.reserve}预备`;
+  if(t.task_type==='T-SEC')return `占位保持 ${num(t.params.hold_duration_s)}s · ${t.params.roles.boundary}边界 / ${t.params.roles.gate}门哨 / ${t.params.roles.reserve}机动`;
+  if(t.task_type==='T-HLD')return `坚守 ${num(t.params.hold_duration_s)}s · ${t.params.roles.post}在岗 / ${t.params.roles.reserve}预备`;
   const stop=state.run.trace.find(e=>e.event?.kind==='target_stopped'&&e.sim_s<=state.t);
-  return stop?`停止位置已交接 (${stop.event.pos.join(', ')}) · 到点协同 ${t.params.duration_s}s`:'等待目标发现 → 跟踪 → 停止位置交接';
+  return stop?`停止位置已交接 (${stop.event.pos.map(v=>num(v)).join(', ')}) · 到点协同 ${num(t.params.duration_s)}s`:'等待目标发现 → 跟踪 → 停止位置交接';
 }
 function renderCampusCase(){
   let panel=document.getElementById('campus-case-panel');const tasks=campusTasks();
   if(!tasks.length){if(panel)panel.hidden=true;return;}
   if(!panel){panel=document.createElement('section');panel.id='campus-case-panel';panel.className='campus-case-panel';document.querySelector('.canvas-wrap').after(panel);}
   panel.hidden=false;const f=frame(),selected=selectedJobId(),names={'T-RCN':'协同侦察','T-SEC':'区域封控','T-PTL':'巡逻警戒','T-HLD':'要点坚守','T-ASL':'机动突击 · 仿真到点'};
-  panel.innerHTML=`<div class="campus-heading"><b>六栋楼综合任务 · 区域与指标</b><a class="button small" href="${artifact('chain_viewer.html')}" target="_blank">查看全链路数据 ↗</a></div><p>20台 / 4类 · 地面起飞 → 28m巡航 · 最小转弯与盘旋半径8m · 全部任务完成后统一返回起点并降落</p><div class="campus-task-grid">${tasks.filter(t=>!selected||selected===t.task_id).map(t=>{const p=campusRegion(t),pt=t.target.point||t.target.key_point,region=p?`${Math.min(...p.map(x=>x[0]))}～${Math.max(...p.map(x=>x[0]))} × ${Math.min(...p.map(x=>x[1]))}～${Math.max(...p.map(x=>x[1]))} m`:`目标 (${pt?.join(', ')}) m`;return `<button data-job="${esc(t.task_id)}" class="campus-task" style="border-left-color:${taskColor(t.task_id)}"><b>${esc(t.task_id)} · ${names[t.task_type]}</b><span>${esc(t.description)} · ${statusLabel(f.jobs[t.task_id])}</span><span>区域 / 点位：${esc(region)}</span><span>${esc(campusMetric(t))}</span><small>先后：${esc(t.depends_on.join(' + ')||'首先执行')} · ${t.min_units}台 · 窗口 ${t.window.start_s}–${t.window.end_s}s</small></button>`;}).join('')}</div>`;
+  panel.innerHTML=`<div class="campus-heading"><b>六栋楼综合任务 · 区域与指标</b><a class="button small" href="${artifact('chain_viewer.html')}" target="_blank">查看全链路数据 ↗</a></div><p>20台 / 4类 · 地面起飞 → 28m巡航 · 最小转弯与盘旋半径8m · 全部任务完成后统一返回起点并降落</p><div class="campus-task-grid">${tasks.filter(t=>!selected||selected===t.task_id).map(t=>{const p=campusRegion(t),pt=t.target.point||t.target.key_point,region=p?`${Math.min(...p.map(x=>x[0]))}～${Math.max(...p.map(x=>x[0]))} × ${Math.min(...p.map(x=>x[1]))}～${Math.max(...p.map(x=>x[1]))} m`:`目标 (${pt?.join(', ')}) m`;return `<button data-job="${esc(t.task_id)}" class="campus-task" style="border-left-color:${taskColor(t.task_id)}"><b>${esc(t.task_id)} · ${names[t.task_type]}</b><span>${esc(t.description)} · ${statusLabel(f.jobs[t.task_id])}</span><span>区域 / 点位：${esc(region)}</span><span>${esc(campusMetric(t))}</span><small>先后：${esc(t.depends_on.join(' + ')||'首先执行')} · ${t.min_units}台 · 窗口 ${num(t.window.start_s)}–${num(t.window.end_s)}s</small></button>`;}).join('')}</div>`;
 }
 function drawCampusAreas(ctx,P){
   const tasks=campusTasks(),selected=selectedJobId();if(!tasks.length)return;
@@ -1744,7 +1788,7 @@ document.addEventListener('click',e=>{
 $('#play').onclick=()=>{if(state.run)setPlaying(!state.playing);};$('#restart').onclick=()=>{setPlaying(false);if(state.taskWindow){state.taskWindow.start=state.taskWindow.dispatch;updateTaskTimeline();}setTime(state.taskWindow?.start??0);setBounds();draw();};$('#step-back').onclick=()=>{setPlaying(false);setTime(Math.floor(state.t)-1);};$('#step-next').onclick=()=>{setPlaying(false);setTime(Math.floor(state.t)+1);};$('#jump-end').onclick=()=>{setPlaying(false);setTime(state.taskWindow?.end??state.run.replay.end);};$('#scrubber').oninput=e=>{setPlaying(false);setTime(Number(e.target.value));};$('#speed').onchange=e=>state.speed=Number(e.target.value);
 for(const id of ['show-trails','show-labels','show-landmarks','show-behaviors','show-starts','show-sensor-range','full-trails','show-obstacles','show-planned','show-blocked-line'])$('#'+id).onchange=draw;
 $('#fit-map').onclick=()=>{state.zoom=1;setBounds();draw();};$('#map-zoom-in').onclick=()=>{state.zoom=Math.min(32,state.zoom*1.4);draw();};$('#map-zoom-out').onclick=()=>{state.zoom=Math.max(.25,state.zoom/1.4);draw();};$('#clear-focus').onclick=globalView;$('#overview-view').onclick=()=>{showOverviewMode('map');globalView();};$('#event-filter').onchange=()=>{lastEventKey='';renderEvents();};$('#platform-filter').onchange=renderPlatforms;
-$('#run-select').onchange=e=>loadRun(e.target.value);$('#refresh').onclick=()=>refreshCatalog().catch(e=>toast(e.message));for(const id of ['open-config','guide-run','runs-new'])$('#'+id).onclick=openConfig;$('#close-config').onclick=()=>$('#config-dialog').close();$('#close-source').onclick=()=>$('#source-dialog').close();$('#config-scenario').onchange=()=>{updateConfig();};$('#config-avoid').onchange=updateConfig;
+$('#run-select').onchange=e=>loadRun(e.target.value);$('#refresh').onclick=()=>refreshCatalog(state.run?.id).catch(e=>toast(e.message));for(const id of ['open-config','guide-run','runs-new'])$('#'+id).onclick=openConfig;$('#close-config').onclick=()=>$('#config-dialog').close();$('#close-source').onclick=()=>$('#source-dialog').close();$('#config-scenario').onchange=()=>{updateConfig();};$('#config-avoid').onchange=updateConfig;
 $('#open-actions').onclick=()=>{setPage('overview');$('#behavior-panel').scrollIntoView({block:'start'});};$$('.ov-tab').forEach(b=>{b.onclick=()=>showOverviewMode(b.dataset.ov);});$('#show-report').onclick=()=>{if(state.run)window.open(artifact('report.html'),'_blank','noopener');};$('#task-select').onchange=e=>{if(e.target.value)selectTask(e.target.value);};
 document.addEventListener('keydown',e=>{if(!state.run||document.querySelector('dialog[open]:not(#task-theater)')||/INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName))return;if(e.code==='Space'){e.preventDefault();setPlaying(!state.playing);}if(e.code==='ArrowRight'){e.preventDefault();setPlaying(false);setTime(state.t+1);}if(e.code==='ArrowLeft'){e.preventDefault();setPlaying(false);setTime(state.t-1);}});
 new ResizeObserver(draw).observe(canvas);
@@ -1825,7 +1869,7 @@ function renderRunCompare(){
   const order={makespan:0,task_auto:0,energy:1,exposure:2,balanced:3,dispersion:4};
   const rows=runs.filter(r=>r.scenario===target).sort((a,b)=>(order[a.objective]??9)-(order[b.objective]??9)||String(a.id).localeCompare(String(b.id)));
   const val=(v,d=1)=>v==null?'—':num(v,d);
-  const pct=v=>v==null?'—':(100*v).toFixed(1)+'%';
+  const pct=v=>v==null?'—':num(100*v)+'%';
   body.innerHTML=rows.map(r=>`<tr><td>${esc(objectives[r.objective]||r.objective||'未记录')}${r.plan_metrics_source==='runtime_dispatch'?' · 已绑定下发':' · 旧静态参考'}</td><td>${r.done} / ${r.total}</td><td>${val(r.makespan)}</td><td>${val(r.plan_energy)}</td><td>${val(r.exposure,2)} / ${val(r.execution_exposure,2)}</td><td>${pct(r.detection_probability)} / ${pct(r.execution_detection_probability)}</td><td>${r.recording?'—':(r.retries??'—')+' / '+(r.timeouts??'—')}</td><td><button class="text-button" data-load-run="${esc(r.id)}">载入 ↗</button></td></tr>`).join('');
   note.textContent='共 '+rows.length+' 次运行；同一目标多行表示重复跑。新记录的计划来自实际下发版本，执行按同次任务尝试的模拟轨迹统计，不含返航，并非另跑一次。旧静态参考未绑定版本；失败、取消和未完成片段不能直接作为完整规划误差。被侦察到的概率由暴露量折算，尚未实测标定。均衡按时效/暴露/能耗 0.5/0.3/0.2 折中，可能与其他目标同解。';
 }

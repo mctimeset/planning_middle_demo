@@ -85,6 +85,11 @@ class SessionWorkbench:
             seed['config'] = dict(seed['config'], live=False)
             stage = original.parent / '.replans' / uuid4().hex / original.name
             stage.mkdir(parents=True, exist_ok=False)
+            from workbench_records import stamp, read, now, run_record
+            prior=read(original/'run_record.json',{})
+            prior.pop('run_id',None)
+            stamp(stage,**dict(prior,created_at=run_record(original).get('created_at') or now(),
+                continuation_requested_at=now(),state='created'))
             for name,value in [(SEED_FILE,seed),('request.json',seed['config'])]:
                 (stage/name).write_text(json.dumps(value,ensure_ascii=False,allow_nan=False),encoding='utf8')
             with (stage/'worker.log').open('w',encoding='utf8') as log:
@@ -183,6 +188,8 @@ class SessionWorkbench:
             row['kind'] == 'behavior_event' and row['event'].get('kind') == 'behavior_detail'
             for row in trace)
         view = self._backend.run_view(run_id, out, scenario, report, trace)
+        from workbench_records import run_record
+        view['record']=run_record(out,report,scenario,trace,result['process'])
         current_pids = {row['pid'] for row in report['platforms']}
         view['replay']['workers'] = [row for row in view['replay']['workers']
                                      if row['pid'] in current_pids]

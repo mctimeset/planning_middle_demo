@@ -82,6 +82,7 @@ ARTIFACTS = {'manifest.json', 'scenario.json', 'report.json', 'trace.jsonl',
              'desktop_input.json', 'input_message.json', 'input_formation.json',
              'agent_tasks.md', 'agent_tasks.csv', 'agent_tasks.json',
              'planning_history.json', 'execution_plan.json'}
+ARTIFACTS.add('run_record.json')
 ARTIFACTS.update({'motion_commands.json', 'motion_commands.csv','planning-preview.html','progress.json'})
 ARTIFACTS.update({
     'chain_viewer.html', 'chain_summary.json', 'chain_verification.json',
@@ -398,6 +399,10 @@ def run_worker(out):
     from reporting_v2 import render_text
     from chain_trace import ChainRecorder, export_chain
     from run_progress import RunProgress
+    from workbench_records import stamp, now, read
+    lifecycle=read(out/'run_record.json',{})
+    stamp(out,created_at=lifecycle.get('created_at') or now(),
+        started_at=lifecycle.get('started_at') or now(),finished_at=None,state='running')
     progress = RunProgress(out)
     progress.update('placement')
     config = validate_config(read_json(out / 'request.json'))
@@ -601,9 +606,11 @@ def run_worker(out):
         exec_x, exec_p = execution_exposure(replay, scenario41.constraints, evidence['intervals'])
         report['execution_exposure'] = round(exec_x, 3)
         report['execution_detection_probability'] = round(exec_p, 4)
+    from interop.replan_resolution import replan_resolution
+    report['timing_resolution']=replan_resolution(audit,report['simulated_until_s'],scenario.get('K',8))
     if chain_recorder is not None:
         from interop.config_resolution import config_resolution
-        report['timing_resolution'] = config_resolution(audit,chain_recorder.commands,chain_recorder.feedback,
+        report['config_switch_resolution'] = config_resolution(audit,chain_recorder.commands,chain_recorder.feedback,
             report['simulated_until_s'],max(1,int(scenario.get('K',8))))
         if chain_recorder.motion is not None:
             report['motion_commands'] = chain_recorder.motion.write(out,report,
@@ -648,6 +655,7 @@ def run_worker(out):
     # The complete simulation trace was atomically published before exports.
     # Do not truncate that file while the user is already viewing the replay.
     (out / 'summary.txt').write_text(render_text(scenario, report, audit, include_events=False), encoding='utf-8')
+    stamp(out,finished_at=now(),state='complete')
     progress.update('complete',result_ready=True)
 
 
@@ -795,6 +803,9 @@ def load_run(run_id):
 
 
 def run_view(run_id, out, scenario, report, trace):
+    from workbench_records import run_record, platform_specs
+    from interop.replan_resolution import display_report
+    report=display_report(report,trace,scenario.get('K',8))
     from trajectory_v2 import build_replay_data
     replay = build_replay_data(scenario, report, trace)
     obstacles, geometry_note = [], ''
@@ -947,6 +958,7 @@ def run_view(run_id, out, scenario, report, trace):
                      if not exports_pending and (out / 'chain_summary.json').is_file() else None)
     from workbench_assets3d import map_binding
     return dict(id=run_id, scenario=scenario, report=report, trace=trace, replay=replay,
+                record=run_record(out,report,scenario,trace),platform_specs=platform_specs(scenario),
                 scene3d_asset=map_binding(backdrop or {}),
                 manifest=read_json(out / 'manifest.json') if (out / 'manifest.json').exists() else {},
                 obstacles=obstacles, geometry_note=geometry_note, scene_map=backdrop,
@@ -1194,6 +1206,8 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
             run_id = datetime.now().strftime('workbench_%Y%m%d_%H%M%S_%f')
             out = OUTPUTS / run_id
             out.mkdir(parents=True, exist_ok=False)
+            from workbench_records import stamp, now
+            stamp(out,created_at=now(),state='created')
             (out / 'request.json').write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding='utf-8')
             if desktop_input is not None:
                 (out / 'desktop_input.json').write_text(json.dumps(desktop_input, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -1230,23 +1244,21 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
         return None
 
     def catalog(self):
+        from workbench_records import run_record, read, history_order
+        process=self.status()
         runs = []
-        for out in sorted((entry for root in run_roots() for entry in root.iterdir()), key=lambda p: p.name, reverse=True):
-            if not out.is_dir() or not (out / 'report.json').is_file():
-                continue
-            if not (out / 'trace.jsonl').is_file():
-                continue
-            if out.name.startswith('workbench_') and not (out / 'report.json').is_file():
-                continue
-            # Do not expose a partial run before the subprocess finishes exporting.
-            if self.process and out.name == self.current and self.process.poll() is None:
-                continue
+        seen=set()
+        for out in (entry for root in run_roots() for entry in sorted(root.iterdir(),key=lambda p:p.name,reverse=True)):
+            if not out.is_dir() or out.name in seen:continue
+            seen.add(out.name)
+            if not (out/'report.json').is_file() and not (out/'run_record.json').is_file():continue
             try:
-                r = read_json(out / 'report.json')
-                if self._scenario_label(out) not in ALL_SCENARIOS or r.get('motion') != 'real':
-                    continue
+                r = read(out/'report.json',{})
+                if r and r.get('motion') != 'real':continue
+                record=run_record(out,report=r,process=process)
                 metrics = r.get('plan_objective_metrics') or plan_objective_metrics(out)
-                runs.append(dict(id=out.name, done=r['done'], total=len(r['jobs']),
+                runs.append(dict(id=out.name, record=record,available=record['available'],
+                                 done=r.get('done'), total=len(record['tasks']),
                                  scenario=self._scenario_label(out),
                                  mode=r.get('mode', 'normal'), motion=r.get('motion', 'real'),
                                  avoid=r.get('avoid', False), behavior=r.get('behavior', False),
@@ -1269,9 +1281,8 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
                                  timeouts=r.get('timeouts', 0)))
             except (OSError, ValueError, KeyError):
                 continue
-        # Prefer a current multi-task relay run, otherwise the latest current run.
-        default_run = next((r['id'] for r in runs if int(r.get('total') or 0) >= 2), None)
-        default_run = default_run or (runs[0]['id'] if runs else None)
+        runs.sort(key=lambda r:history_order(r['record']),reverse=True)
+        default_run=next((r['id'] for r in runs if r['available']),None)
         return dict(service='planning-middle-workbench/v1',
                     platform_profiles=__import__('interop.platform_profiles',fromlist=['editor_profiles']).editor_profiles(),
                     app_root=str(ROOT.resolve()), outputs_root=str(OUTPUTS.resolve()),
@@ -1424,6 +1435,9 @@ def make_handler(app):
                             'request.json','planning-preview.html','progress.json','worker.log') and report_path.is_file():
                         if read_json(report_path).get('exports_pending'):
                             return self.send({'error':'详细报告仍在导出，地图与执行回放已可查看。'},code=409)
+                    if parts[3]=='chain_viewer.html' and (file.parent/'archive/report.json').is_file():
+                        from chain_trace import build_chain_viewer
+                        return self.send(build_chain_viewer(file.parent,write=False),content_type='text/html; charset=utf-8')
                     # Historical plans get a derived export without rewriting their evidence.
                     if not file.is_file() and parts[3] in ('agent_tasks.md', 'agent_tasks.csv', 'agent_tasks.json'):
                         from interop.agent_tasks import agent_artifact
@@ -1432,7 +1446,7 @@ def make_handler(app):
                             raise FileNotFoundError()
                         return self.send(agent_artifact(data, parts[3]), content_type='text/plain; charset=utf-8')
                 elif path in ('/', '/index.html', '/app.js', '/containment.js',
-                              '/hold.js', '/task_details.js', '/styles.css',
+                              '/hold.js', '/task_details.js', '/styles.css', '/display_format.js',
                               '/workbench_ui.js', '/workbench_ui.css', '/map_import.js',
                               '/desktop_bridge.js', '/scene_navigation.js', '/replay_pose.js', '/config_editor.js', '/live_map_adapter.js', '/browser_integration.js', '/platform_identity.js', '/platform_execution.js', '/favicon.svg'):
                     file = STATIC / ('index.html' if path == '/' else path[1:])
@@ -1549,7 +1563,11 @@ def main():
     parser.add_argument('--worker', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.worker:
-        run_worker(args.worker)
+        try:run_worker(args.worker)
+        except Exception:
+            from workbench_records import stamp, now
+            stamp(args.worker,finished_at=now(),state='error')
+            raise
         return
     OUTPUTS.mkdir(exist_ok=True)
     server = None

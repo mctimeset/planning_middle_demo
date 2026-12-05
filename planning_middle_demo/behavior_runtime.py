@@ -154,6 +154,8 @@ class BehaviorRunner:
 
     def _station_holds(self, pid, target, tolerance=0.35):
         agent = self.agents.get(pid)
+        if agent and getattr(agent,'_task_station_loop',None):
+            return distance(target,agent._task_station_anchor)<=tolerance
         return bool(agent and agent.can_climb and agent.z > 0
                     and agent.loiter
                     and (agent.loiter.matches(target, tolerance)
@@ -830,9 +832,8 @@ class BehaviorRunner:
         target = [float(target[0]), float(target[1])]
         agent._requested_target = list(source_target or target)
         now = float(self.time if now is None else now)
-        if source_target is not None and agent.can_climb and agent.altitude > 0:
-            # 行为层保留原始航点，到点判定认安全投影点。否则飞机到达
-            # 威胁区边界后会停在原地，状态机却永远等待区内的原坐标。
+        if source_target is not None:
+            # 原始航点保留在任务中，到点判定使用满足平台约束的实际接近点。
             if hasattr(self.behavior, 'set_effective_target'):
                 self.behavior.set_effective_target(
                     agent.pid, source_target, target)
@@ -1610,6 +1611,8 @@ class BehaviorRunner:
         pursuit_pids = set(out.get('pursuit_pids') or ())
         for pid, agent in self.agents.items():
             if pid in transport:
+                from task_station_motion import finish_station
+                finish_station(agent)
                 endpoint, route, scale = transport[pid]
                 scales = self._air_speed_scale if agent.can_climb else self._speed_scale
                 scales[pid] = scale
@@ -1640,6 +1643,17 @@ class BehaviorRunner:
                 and self._air_segment_clear(agent, (agent.x, agent.y), steering)
                 else None)
             radius = (out.get('loiter_radius') or {}).get(pid)
+            if (radius is None and agent.kind=='QUAV' and pid in getattr(self.behavior,'air_pids',())
+                    and self.behavior.kind=='hold' and phase in ('坚守在位','接替','增援')):
+                radius=float(self.behavior.params.get('air_orbit_radius_m') or 20)
+            if agent.kind=='QUAV':
+                from task_station_motion import quad_station,finish_station
+                if radius is not None and target is not None and not out.get('done'):
+                    if quad_station(self,agent,target,radius):
+                        loop=agent._task_station_loop
+                        self._air_speed_scale[pid]=min(self._air_speed_scale.get(pid,1),loop.speed_mps/max(agent.speed,.1))
+                        continue
+                if finish_station(agent):formation_handoff=True
             if radius is not None and agent.altitude > 0 and target is not None:
                 if (agent.loiter is None
                         or agent.loiter_target is None
@@ -1655,6 +1669,8 @@ class BehaviorRunner:
             self._set_target(agent, target,
                              planned_route=(routes or {}).get(pid),
                              pursuit=pid in pursuit_pids, force=formation_handoff, now=t)
+            if (target is not None and agent.target_moving and phase not in ('机动','进场','展开','撤离')
+                    and pid not in pursuit_pids):agent.continuous_patrol=True
         if getattr(self.behavior,'done',False):
             out['done'] = True
         return out, phase, debug

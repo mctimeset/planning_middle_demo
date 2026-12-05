@@ -87,13 +87,13 @@
     const valid=pts.filter(p=>Number.isFinite(p.z)),latest=pts[pts.length-1];
     if(!valid.length||!Number.isFinite(latest?.z)){dom.altitudeReading.textContent='当前时刻无有效高度反馈';dom.chart.replaceChildren();return;}
     const prev=pts[pts.length-2],dz=Number.isFinite(prev?.z)?latest.z-prev.z:null;
-    dom.altitudeReading.textContent='z '+latest.z.toFixed(2)+' · '+(latest.lost?'反馈已失联':dz===null?'单点反馈':Math.abs(dz)<.001?'高度未变':dz>0?'上升':'下降')+' · 最近反馈 '+latest.t.toFixed(1)+' s';
+    dom.altitudeReading.textContent='z '+DisplayFormat.number(latest.z)+' · '+(latest.lost?'反馈已失联':dz===null?'单点反馈':Math.abs(dz)<.001?'高度未变':dz>0?'上升':'下降')+' · 最近反馈 '+DisplayFormat.number(latest.t)+' s';
     let lo=valid.reduce((v,p)=>Math.min(v,p.z),Infinity),hi=valid.reduce((v,p)=>Math.max(v,p.z),-Infinity);if(hi===lo){lo-=.5;hi+=.5;}
     const end=Math.max(state.t,1),X=t=>42+266*t/end,Y=z=>76-64*(z-lo)/(hi-lo);
     // Points show observed samples; lines are only drawn between adjacent valid records.
     let paths='',prior=null;
     for(const p of pts){if(!Number.isFinite(p.z)){prior=null;continue;}if(prior)paths+='<path d="M'+X(prior.t)+' '+Y(prior.z)+'H'+X(p.t)+'V'+Y(p.z)+'" fill="none" stroke="#217b66" stroke-width="1.5"/>';paths+='<circle cx="'+X(p.t)+'" cy="'+Y(p.z)+'" r="1.6" fill="#217b66"/>';prior=p;}
-    dom.chart.innerHTML='<path d="M42 8V76H310" fill="none" stroke="#dce6df"/>'+paths+'<g font-size="9" fill="#718579"><text x="2" y="15">'+hi.toFixed(1)+'</text><text x="2" y="78">'+lo.toFixed(1)+'</text><text x="42" y="95">0 s</text><text x="260" y="95">'+state.t.toFixed(1)+' s</text></g>';
+    dom.chart.innerHTML='<path d="M42 8V76H310" fill="none" stroke="#dce6df"/>'+paths+'<g font-size="9" fill="#718579"><text x="2" y="15">'+DisplayFormat.number(hi)+'</text><text x="2" y="78">'+DisplayFormat.number(lo)+'</text><text x="42" y="95">0 s</text><text x="260" y="95">'+DisplayFormat.number(state.t)+' s</text></g>';
   }
   function init(){
     const header=document.querySelector('.sidebar');document.querySelector('.brand span').textContent='融合工作台';

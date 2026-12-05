@@ -238,6 +238,10 @@ class LiveRun:
                 message[key] = payload[key]
         formation = deepcopy(base['formation'])
         formation['formation']['units'] = units
+        if 'threats' in payload:
+            from workbench_constraints import replace_threats
+            formation=replace_threats(formation,payload['threats'])
+        constraints_changed=formation.get('constraints',[])!=base['formation'].get('constraints',[])
         from workbench_recon_starts import prepare_recon_starts
         # Completed tasks remain frozen; only the editable pending work is normalized.
         pending_message = dict(message, tasks=[task for task in message['tasks']
@@ -260,6 +264,8 @@ class LiveRun:
             raise ValueError('本轮需启用逐步运动与到位行为，才能添加配置动作')
         candidates = {j.job_id: j for j in build_jobs(updated)}
         changed = {jid for jid, task in incoming.items() if task != old_tasks.get(jid)}
+        if constraints_changed:
+            changed.update(jid for jid in incoming if jid not in core.succeeded_at)
         preempt=payload.get('preempt_tasks',[])
         if not isinstance(preempt,list) or any(j not in incoming or j in core.succeeded_at for j in preempt):raise ValueError('只能重排未完成的现有任务')
         changed.update(preempt)
@@ -381,13 +387,18 @@ class LiveRun:
             self.scenario['_meta']['observation_targets'] = updated['_meta']['observation_targets']
         fleet.interop_jobs = {j['job_id'] for j in updated['jobs']}
         fleet.behavior_params = {j['job_id']: j.get('_behavior', {}) for j in updated['jobs']}
+        if constraints_changed and fleet.nav is not None:
+            from interop.runtime import nav_from_scenario
+            fleet.nav=nav_from_scenario(parsed,avoid_threats=core.custom_planner.objective in ('exposure','dispersion'))
+            from workbench_constraints import invalidate_return_routes
+            invalidate_return_routes(fleet)
 
         bundle.update(message=message, formation=formation)
         core.pending.append(('config_updated', '工作台配置更新'))
         self.revision += 1
         core.record('config_updated', revision=self.revision,
                     interrupted_commands=interrupted_commands,
-                    config_changed=bool(changed or selection_changed or deleted or added or removed or modified), jobs=sorted(changed | selection_changed),
+                    config_changed=bool(constraints_changed or changed or selection_changed or deleted or added or removed or modified), jobs=sorted(changed | selection_changed),
                     platforms=sorted(modified), restarted=sorted(interrupted - deleted),
                     added_platforms=sorted(added), removed_platforms=sorted(removed),
                     deleted=sorted(deleted), excluded=sorted(excluded),
@@ -397,7 +408,7 @@ class LiveRun:
         seed_path = self.directory / SEED_FILE
         if getattr(self, 'persist_history', True) and seed_path.is_file():
             seed = read_json(seed_path)
-            changes = {key: deepcopy(payload[key]) for key in ('tasks','units','targets','delete_tasks','exclude_tasks') if key in payload}
+            changes = {key: deepcopy(payload[key]) for key in ('tasks','units','targets','delete_tasks','exclude_tasks','threats') if key in payload}
             seed['history'].append(dict(at_s=self.paused_sim_s, changes=changes))
             write_json(seed_path, seed)
         self.paused = False

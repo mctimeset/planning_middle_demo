@@ -1146,6 +1146,8 @@ def decompose(scenario: Scenario) -> List[Subtask]:
             raise PlanningError("%s 分解后没有子任务" % task.task_id)
         from .ground_targets import project_ground_targets
         items = project_ground_targets(scenario, items)
+        from .task_access import project_task_access
+        items = project_task_access(scenario,items)
         subtasks.extend(items)
         by_task[task.task_id] = items
 

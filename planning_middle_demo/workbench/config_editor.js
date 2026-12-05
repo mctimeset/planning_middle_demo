@@ -1035,6 +1035,7 @@
     }};
   }
 
+  const taskCameras=new WeakMap();
   function taskMap(canvas, row, slots) {
     if (!config || !row.isConnected) return;
     const context = canvas.getContext('2d');
@@ -1059,11 +1060,18 @@
     const xs = points.map(([x]) => x), ys = points.map(([, y]) => y);
     const extent = editorMap?.bounds || formation.meta?.map_scene_bounds || formation.meta?.scene_bounds ||
       [Math.min(...xs) - 12, Math.min(...ys) - 12, Math.max(...xs) + 12, Math.max(...ys) + 12];
-    const [xmin, ymin, xmax, ymax] = extent;
-    const scale = Math.min((width - 24) / (xmax - xmin), (height - 24) / (ymax - ymin));
-    const left = (width - (xmax - xmin) * scale) / 2;
-    const top = (height - (ymax - ymin) * scale) / 2;
-    const project = ([x, y]) => [left + (x - xmin) * scale, top + (ymax - y) * scale];
+    let camera=taskCameras.get(canvas);
+    if(!camera){
+      camera={bounds:extent.slice(),getBounds(){return this.bounds;},setBounds(bounds){this.bounds=bounds.slice();camera.repaint?.();}};
+      taskCameras.set(canvas,camera);window.SceneNavigation?.bind(canvas,camera);
+    }
+    camera.repaint=()=>taskMap(canvas,row,slots);
+    const bounds=camera.getBounds(),rect=canvas.getBoundingClientRect();
+    if(!(rect.width>0&&rect.height>0))return;
+    const viewport=window.SceneNavigation.project(canvas,bounds);
+    const sx=width/rect.width,sy=height/rect.height,scale=viewport.scale*sx;
+    const project=point=>{const q=viewport.point(point);return [q[0]*sx,q[1]*sy];};
+    canvas.dataset.viewBounds=JSON.stringify(bounds);
     function draw(points, closed, color, fill) {
       context.beginPath();
       points.forEach((point, index) => {
@@ -1107,6 +1115,7 @@
         context.fillStyle = '#245b53'; context.fillText(text, 12, height - 10);
       }
     } catch { /* Incomplete radii are validated when previewing or saving. */ }
+    try{for(const zone of window.ThreatEditor?.get()||[])draw(zone.area?.polygon||zone.area,true,'#b43b50','#b43b5024');}catch{}
     for (const pose of poses) draw([pose], false, '#527bb0', '#dbe9fd');
     for (const target of targetRows().filter(item => row.targetKeys?.has(item.libraryKey))) {
       try {
@@ -1138,9 +1147,9 @@
       context.fillText(String(index + 1), x + 5, y + 12);
     });
     return event => {
-      const box = canvas.getBoundingClientRect();
-      return [xmin + ((event.clientX - box.left) * width / box.width - left) / scale,
-        ymax - ((event.clientY - box.top) * height / box.height - top) / scale];
+      const box=canvas.getBoundingClientRect(),v=window.SceneNavigation.project(canvas,camera.getBounds());
+      return [v.cx+(event.clientX-box.left-box.width/2)/v.scale,
+              v.cy-(event.clientY-box.top-box.height/2)/v.scale];
     };
   }
 
@@ -1154,7 +1163,7 @@
     const hint = document.createElement('p');
     hint.className = 'editor-hint';
     hint.textContent = (fresh ? '已载入' + template.label + '演示模板。' : '') +
-      '绿色为当前任务，棕色为已有任务，灰色为障碍，蓝点为可纳入的平台。感知圈以任务首个点为中心示意半径，编辑数值后同步更新；运行时圆心跟随平台。';
+      '滚轮缩放、拖动平移；绿色为当前任务，棕色为已有任务，灰色为障碍，蓝点为可纳入的平台。感知圈以任务首个点为中心示意半径，编辑数值后同步更新；运行时圆心跟随平台。';
     const actions = document.createElement('div');
     actions.className = 'patrol-actions';
     const recommend = button('推荐任务位置', 'button');
@@ -1271,7 +1280,7 @@
               repair_recon_starts: repairReconStarts} : {}),
             max_ticks: Number($('#editor-ticks').value) || config.max_ticks,
             message: {...config.message, tasks: included},
-            formation: {...config.formation, formation: {...config.formation.formation, units: selectedUnits}},
+            formation: {...config.formation, constraints:currentConstraints(), formation: {...config.formation.formation, units: selectedUnits}},
             targets: selectedTargets.filter(target => selectedIds.has(target.task_id))})
         });
         if (id !== requestId || !row.isConnected) return;
@@ -2151,12 +2160,12 @@
     try {
       if (source.value === 'run' && !id) throw Error('请先选择一条运行记录');
       const data = await api(id ? '/api/editor/' + encodeURIComponent(id) + (source.value === 'run' ? '?at_s=' + replayTime : '')
-        : '/api/editor?preset=' + encodeURIComponent(preset.value) + '&defer_placement=1&map_id=' + encodeURIComponent(window.BrowserIntegration.mapId()));
+        : '/api/editor?preset=' + encodeURIComponent(preset.value) + '&map_id=' + encodeURIComponent(window.BrowserIntegration.mapId()));
       if (token !== loadToken) return;
       config = data;
       syncObjectiveFromConfig();
       if(source.value==='initial')window.BrowserIntegration?.groundRoadMode(config.request?.ground_road_mode||'free');
-      window.ThreatEditor?.load(data,source.value==='preset'||source.value==='initial');
+      window.ThreatEditor?.load(data,data.editable);
       setNewTaskTypes();
       note.textContent = !data.editable ? '已显示该模板或运行保存的配置。' : id
         ? (source.value === 'run' ? '已恢复暂停时刻的运行状态；完成项锁定，修改后从此处续算。' : '已读取初始配置，保存后另建完整运行。')
@@ -2204,7 +2213,7 @@
         config = current.config;
         source.value = 'live';
         syncObjectiveFromConfig();
-        window.ThreatEditor?.load(config,false);
+        window.ThreatEditor?.load(config,config.editable);
         setNewTaskTypes();
         source.disabled = true;
         $('#editor-preset-field').hidden = true;
@@ -2362,6 +2371,7 @@
     libraryTargetCard(entry, true);
     refreshObservationLinks();
   };
+  function currentConstraints(){return [...(config.formation.constraints||[]).filter(zone=>zone.type!=='threat'),...window.ThreatEditor.get()];}
   function collectDraft() {
     const rows = [...tasks.children];
     const definitions = observationRows();
@@ -2416,7 +2426,7 @@
       const request={...(config.request||{}),scenario:config.preset,objective:objectiveInput.value||'makespan',
         map_id:config.request?.map_id||window.BrowserIntegration.mapId(),randomize_tasks:false,reseed_on_run:false};
       const desktopInput={request,message:{...config.message,tasks:draft.selectedTasks},
-        formation:{...config.formation,formation:{...config.formation.formation,units:draft.selectedUnits}},targets:draft.selectedTargets};
+        formation:{...config.formation,constraints:currentConstraints(),formation:{...config.formation.formation,units:draft.selectedUnits}},targets:draft.selectedTargets};
       const result=await api('/api/compare',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({scenario:config.preset,map_id:request.map_id,desktop_input:desktopInput})});
       compareResult.innerHTML='<table><thead><tr><th>方向</th><th>分配</th><th>目标得分 J</th><th>完成时间 / 秒</th><th>能耗</th><th>暴露</th><th>耗时 / 毫秒</th></tr></thead><tbody>'+result.results.map(r=>
@@ -2436,7 +2446,7 @@
           (task.params.search_points || task.params.search_starts))) {
         throw Error('当前服务尚未加载侦察起点避障修复，请打开更新后的工作台服务再保存运行。');
       }
-      const changes={tasks:selectedTasks, units:selectedUnits, targets:selectedTargets,
+      const changes={tasks:selectedTasks, units:selectedUnits, targets:selectedTargets,threats:window.ThreatEditor.get(),
         exclude_tasks:configs.filter(item=>!item.row.included.checked).map(item=>item.task.task_id),
         delete_tasks:rows.filter(row=>row.pendingDelete&&row.originalTaskId).map(row=>row.originalTaskId)};
       if(pausedId){
@@ -2452,7 +2462,7 @@
           objective:$('#config-objective').value||config.objective||'makespan',
           max_ticks:Number($('#editor-ticks').value),motion:'real',avoid:true,behavior:true});
         payload={...request,randomize_tasks:false,reseed_on_run:false,
-          edit:{source_run:source.value==='initial'?config.run_id:null,tasks:selectedTasks,units:selectedUnits,targets:selectedTargets,threats:window.ThreatEditor.get()}};
+          edit:{source_run:source.value==='initial'?config.run_id:null,message:config.message,formation:config.formation,tasks:selectedTasks,units:selectedUnits,targets:selectedTargets,threats:window.ThreatEditor.get()}};
       }
       const response=await api('/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       dialog.close();watchProcess(response.id);

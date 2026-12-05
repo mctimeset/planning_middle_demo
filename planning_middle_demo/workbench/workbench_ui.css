@@ -62,3 +62,8 @@ main{margin:0 auto;max-width:1800px;padding:16px 24px 0}.run-strip{margin-bottom
 .platform-empty-state{padding:22px 10px;text-align:center;color:#72897b;line-height:1.7}
 .platform-empty-state p{font-size:12px}
 .platform-availability.is-dispatched{color:#187b5e;font-weight:600}
+
+
+/* Keep the existing interface entry in the document header flow. */
+.sidebar{flex-wrap:wrap;gap:14px}.sidebar nav{flex-wrap:wrap;min-width:0}.sidebar .connection{min-width:0;overflow-wrap:anywhere}#interfaces-link{flex:none;white-space:nowrap;text-decoration:none}.platform-specs{border-top:1px solid var(--line);padding-top:10px}.platform-tile h4{margin:12px 0 6px}.platform-specs dd{overflow-wrap:anywhere}#runs-table small{max-width:520px}
+@media(max-width:1100px){.sidebar nav{order:3;flex-basis:100%}.sidebar .connection{flex:1;font-size:11px}#interfaces-link{margin-left:auto}}
