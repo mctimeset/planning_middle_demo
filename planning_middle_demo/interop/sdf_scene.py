@@ -3,12 +3,12 @@
 
 只接纳 SDF 里显式的 ``<box>`` 碰撞体：地面/道路/广场按名字排除，
 beacon 作为地标而不是障碍。UGV/TANK/固定翼使用 001–040；SDF 中
-041–050 的旧飞翼条目只作为四旋翼的出生位来源，输出统一重编号为 051–060。
+041–050 使用四旋翼类别，保留源编号与出生位置。
 mesh / include 没有可提取尺寸时登记为 unresolved，不猜几何。
 
 解析结果用于生成 4.1 编成表；也可以单独当工具跑：
 
-    python -m interop.sdf_scene --sdf ... --robots 1,21,31,51 --out ...
+    python -m interop.sdf_scene --sdf ... --robots 1,21,31,41 --out ...
 """
 
 import argparse
@@ -29,7 +29,7 @@ BEACON_PREFIX = "env_beacon"
 ROBOT_PREFIX = "robot_"
 
 CLASS_RANGES = (("UGV", 1, 20), ("TANK", 21, 30),
-                ("PLANE", 31, 40), ("QUAV", 51, 60))
+                ("PLANE", 31, 40), ("QUAV", 41, 50))
 
 def _class_params(kind, platform_type, capabilities):
     planning = planning_for(kind)
@@ -115,8 +115,9 @@ def kind_of(robot_no: int) -> str:
 
 
 def current_robot_no(robot_no: int) -> int:
-    """Map the source SDF's retired 041–050 airframes to QUAV 051–060."""
-    return robot_no + 10 if 41 <= robot_no <= 50 else robot_no
+    """The source's 041–050 slots carry quadrotors; retain all model numbers."""
+    from .identifiers import canonical_robot_no
+    return canonical_robot_no(robot_no)
 
 
 def parse_sdf(path: str) -> SdfScene:
@@ -197,6 +198,7 @@ def build_fleet(scene: SdfScene, robot_numbers: Sequence[int],
                 plan_id: str = "PLAN-INTEROP-001",
                 grid_cell_m: float = 5.0,
                 grid_margin_m: float = 1.0) -> Dict[str, Any]:
+    robot_numbers = [current_robot_no(no) for no in robot_numbers]
     by_no = {r.robot_no: r for r in scene.robots}
     missing = [no for no in robot_numbers if no not in by_no]
     if missing:
@@ -233,7 +235,7 @@ def build_fleet(scene: SdfScene, robot_numbers: Sequence[int],
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="解析 SDF，生成 4.1 编成表骨架")
     parser.add_argument("--sdf", required=True)
-    parser.add_argument("--robots", default="1,21,31,51")
+    parser.add_argument("--robots", default="1,21,31,41")
     parser.add_argument("--out", default="examples")
     args = parser.parse_args(argv)
     scene = parse_sdf(args.sdf)

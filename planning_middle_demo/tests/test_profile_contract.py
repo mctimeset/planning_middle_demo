@@ -88,10 +88,11 @@ class ProfileContractTests(unittest.TestCase):
         message, formation = inputs()
         platform = parse_message(message, formation).platforms[0]
         self.assertTrue(platform.is_air)
-        self.assertEqual(fleet.kind_of(51), 'QUAV')
+        self.assertEqual(fleet.kind_of(41), 'QUAV')
+        self.assertEqual(fleet.kind_of(50), 'QUAV')
         self.assertEqual(fleet.kind_of(31), 'PLANE')
         with self.assertRaises(ValueError):
-            fleet.kind_of(41)
+            fleet.kind_of(51)
         self.assertEqual(platform.motion_spec['mission_path_budget_m'], 14400)
         for key, value in [
                 ('speed_mps', 21), ('altitude_m', 121),

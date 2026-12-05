@@ -87,6 +87,7 @@ def fleet_task_defaults(task):
             polygon = polygon.get('polygon')
         if polygon:
             params['search_points'] = recon_search_points(polygon, task['min_units'])
+            params['_auto_search_points'] = deepcopy(params['search_points'])
     elif kind in ('T-SEC', 'T-HLD'):
         params['roles'] = (dict(boundary=2,gate=2,intercept=1,reserve=0,air=1)
                            if kind=='T-SEC' else dict(post=4,reserve=1,support=0,relay=0,air=1))
@@ -169,6 +170,7 @@ _PARAM_POINT_KEYS = {
     'staging_center', 'assessment_post', 'withdraw_point', 'center',
 }
 _PARAM_NESTED_POINT_KEYS = {
+    '_auto_search_points', '_auto_search_starts',
     'gates', 'intruders', 'positions', 'search_starts', 'search_points',
     'checkpoints', 'tracking_target', 'relay_target', 'observation_target',
 }
@@ -366,7 +368,8 @@ def platform_runtime_inputs(message, formation):
     sixteen-seat demo task defaults or the demo-only window extension.
     Legacy frozen records remain untouched.
     """
-    message, formation = deepcopy(message), deepcopy(formation)
+    from .identifiers import normalize_robot_document
+    message, formation = normalize_robot_document([message,formation])
     formation.setdefault('meta', {}).update(enforce_platform_profiles=True,
         enforce_air_turns=True, motion_model='acceleration_limited')
     units = formation['formation']['units']

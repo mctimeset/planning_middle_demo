@@ -1744,6 +1744,9 @@ class BehaviorRunner:
                 }
             self._control_offset=k*self.dt
             for agent in self.agents.values():
+                if getattr(agent,'_waiting_loop',None):
+                    from waiting_motion import update_wait_motion
+                    update_wait_motion(agent)
                 if self.enforce_profiles and agent.kind == 'QUAV':
                     self._advance_polyline(agent,self._air_speed_scale.get(agent.pid,1.0))
                     limits=limits_for(agent,agent.speed)

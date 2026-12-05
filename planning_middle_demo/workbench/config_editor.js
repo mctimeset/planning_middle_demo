@@ -75,7 +75,7 @@
   else updateLiveSetting();
   const statuses = {READY: '可用', OFFLINE: '停用', LOST: '失联', BUSY: '占用', DAMAGED: '受损'};
   const classNames = {UGV: '无人履带战车（UGV）', TANK: '重型主战坦克（MBT / TANK）', PLANE: '固定翼无人机（FWUAV / PLANE）', QUAV: '四旋翼无人机（QUAV）'};
-  const classRanges = {UGV: [1, 20], TANK: [21, 30], PLANE: [31, 40], QUAV: [51, 60]};
+  const classRanges = {UGV: [1, 20], TANK: [21, 30], PLANE: [31, 40], QUAV: [41, 50]};
   for (const [value, name] of Object.entries(classNames)) newUnitClass.add(new Option(name, value));
   const platformGroups = new Map();
   let unitRows = [];
@@ -1275,7 +1275,7 @@
             targets: selectedTargets.filter(target => selectedIds.has(target.task_id))})
         });
         if (id !== requestId || !row.isConnected) return;
-        if ((choosePlace || center || result.geometry_params?.search_points) && result.target) applyPlacement(result);
+        if ((choosePlace || center || result.geometry_params?.search_points || result.geometry_params?.search_starts) && result.target) applyPlacement(result);
         latestSlots = result.slots || [];
         repaint();
         renderSlots();
@@ -1663,6 +1663,11 @@
           searchPointAdjustments = result.geometry_params._recon_start_adjustments;
           dirty = true;
         }
+        if (result.geometry_params._auto_search_starts) {
+          task.params._auto_search_starts = clone(result.geometry_params._auto_search_starts);
+          task.params._recon_start_adjustments = clone(result.geometry_params._recon_start_adjustments || []);
+          dirty = true;
+        }
         for (const moved of result.targets) {
           const targetRow = [...targets.children].find(item => item.targetRef === row.ref &&
             item.slot === moved.slot && item.targetId?.value.trim() === moved.target_id);
@@ -1777,7 +1782,7 @@
     UGV: '地面机动，转弯半径较小',
     TANK: '地面平台，载荷最高',
     PLANE: '固定翼，需持续前飞并满足转弯和高度限制',
-    QUAV: '四旋翼，可悬停与原地换向，编号51至60为本地模拟扩展',
+    QUAV: '四旋翼，可悬停与原地换向，使用41至50号平台',
   };
 
   function loadPlatformGroups(platforms) {
@@ -1940,6 +1945,17 @@
     row.statusNode = status.input;
     row.included = enabled;
     row.originalRobotId = fresh ? null : unit.robot_id;
+    row.carId = unit.car_id ?? ((unit.team_id ?? config?.formation?.formation?.team_id ?? 1)*100+Number(unit.robot_id));
+    const feedbackDirty = new Set();
+    for(const control of [x,y,z,yaw,status])control.input.addEventListener('input',()=>feedbackDirty.add(control));
+    row.applyFeedback = feedback => {
+      if(row.pendingDelete || Number(row.robotNode.value)!==Number(unit.robot_id))return;
+      const set=(control,value)=>{if(value!=null&&!feedbackDirty.has(control)&&document.activeElement!==control.input)control.input.value=displayNumber(value);};
+      set(x,feedback.position?.x);set(y,feedback.position?.y);set(z,feedback.altitude_m);set(yaw,feedback.heading_rad);
+      if(feedback.status&&!feedbackDirty.has(status)&&document.activeElement!==status.input)status.input.value=feedback.status;
+      updateTitle();
+    };
+
     unitRows.push(row);
     let groupClass = cls;
     let dirty = false;
@@ -2484,6 +2500,12 @@
     }
     poll();
   });
+
+setInterval(async()=>{
+  if(!document.getElementById('editor-dialog')?.open||!config||config.snapshot_token||config.request?.scenario!=='zkk_task')return;
+  try{const result=await api('/api/interfaces/status');if(result.map_id!==config.request.map_id||(config.message?.console?.battle_id&&config.message.console.battle_id!==result.battle_id))return;for(const row of unitRows){const value=result.feedback?.platforms?.[String(row.carId)];if(value)row.applyFeedback?.(value);}}catch(error){/* Keep the editable snapshot when feedback is unavailable. */}
+},1000);
+
 })();
 
 for(const id of ['editor-observation-library','editor-target-library','editor-add-observation','editor-add-library-target','editor-library-slot']) { const node=document.getElementById(id); if(node)node.hidden=true; }

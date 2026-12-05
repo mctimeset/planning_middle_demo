@@ -6,6 +6,7 @@ import os
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import logging
 import math
 import mimetypes
 from pathlib import Path
@@ -53,6 +54,8 @@ INTEROP_SCENARIOS = {
     'interop_recon', 'interop_asl'
 } | set(BENCHMARK_SCENARIOS) | set(CASE_SCENARIOS)
 INTEROP_SCENARIOS.add('interop_overture_navigation')
+INTEROP_SCENARIOS.add('zkk_task')
+ALL_SCENARIOS['zkk_task']='上级任务接收'
 # 4.1 原生场景：工作台直接读消息+编成表，规划走 interop，运行时用派生 v2 视图。
 INTEROP_PAIRS = {'interop_containment': ('area_containment.message.json',
                                          'area_containment.formation.json'),
@@ -83,6 +86,7 @@ ARTIFACTS.update({'motion_commands.json', 'motion_commands.csv','planning-previe
 ARTIFACTS.update({
     'chain_viewer.html', 'chain_summary.json', 'chain_verification.json',
     'chain_raw.json', 'initial_config.json', 'final_config.json', 'run_meta.json'})
+ARTIFACTS.update({'top_task_received.json','top_task_adaptation.json','zkk_command_received.json','zkk_command_adaptation.json','zkk_command_history.jsonl','edit_config.json'})
 SOURCES = {'entry': ROOT.parent / 'README.md',
            'interop_readme': ROOT / 'interop' / 'README.md',
            'readme': ROOT / 'README_v2.md', 'planner': ROOT / 'planner_v2.py',
@@ -205,7 +209,7 @@ def validate_config(data):
         raise ValueError('参数必须是 JSON 对象')
     allowed = {'scenario', 'mode', 'motion', 'avoid', 'max_ticks', 'objective',
                'behavior', 'effect_kind', 'planner', 'map_id',
-               'randomize_tasks', 'task_seed', 'reseed_on_run', 'live', 'ground_road_mode'}
+               'randomize_tasks', 'task_seed', 'reseed_on_run', 'live', 'ground_road_mode', 'platform_link'}
     if set(data) - allowed:
         raise ValueError('存在不支持的参数：' + '、'.join(sorted(set(data) - allowed)))
     result = dict(scenario='interop_containment', mode='normal', motion='real',
@@ -213,6 +217,7 @@ def validate_config(data):
                   effect_kind='damage', planner='interop',
                   randomize_tasks=True, task_seed=0, reseed_on_run=True, live=False,
                   ground_road_mode='free')
+    data=dict(data);data.pop('platform_link',None)
     result.update(data)
     if result['ground_road_mode'] not in ('free','strict'):
         raise ValueError('ground_road_mode 只能是 free 或 strict')
@@ -258,7 +263,7 @@ def validate_config(data):
         raise ValueError(
             '无效地图；请选择地图目录中的内置地图'
         )
-    if result['map_id'] == 'source' and result['scenario'] not in CASES:
+    if result['map_id'] == 'source' and result['scenario'] not in CASES and result['scenario']!='zkk_task':
         raise ValueError('原始地图仅用于同事综合案例')
     for key in ('avoid', 'behavior', 'randomize_tasks', 'reseed_on_run', 'live'):
         if type(result[key]) is not bool:
@@ -1141,7 +1146,9 @@ def desktop_run(run_id, at_s=None):
 from workbench_sessions import SessionWorkbench
 
 
-class Workbench(SessionWorkbench):
+from workbench_interfaces import InterfaceWorkbench, interface_get, interface_post, INTERFACE_POSTS
+
+class Workbench(InterfaceWorkbench, SessionWorkbench):
     def __init__(self):
         self.lock = threading.RLock()
         self.live_lock = threading.Lock()
@@ -1151,6 +1158,8 @@ class Workbench(SessionWorkbench):
         self.process_error = None
         self.process = None
         self.current = None
+        from interop.platform_feedback import PlatformFeedbackStore
+        self.feedback=PlatformFeedbackStore(OUTPUTS / "_feedback")
 
     def start(self, data, desktop_input=None):
         if not isinstance(data, dict):
@@ -1188,6 +1197,10 @@ class Workbench(SessionWorkbench):
             (out / 'request.json').write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding='utf-8')
             if desktop_input is not None:
                 (out / 'desktop_input.json').write_text(json.dumps(desktop_input, ensure_ascii=False, indent=2), encoding='utf-8')
+                demo=(desktop_input['message'].get('_meta') or {}).get('top_task_demo')
+                if demo:
+                    for name,value in [('top_task_received.json',demo['original_payload']),('top_task_adaptation.json',demo['adaptation'])]:
+                        (out/name).write_text(json.dumps(value,ensure_ascii=False,indent=2),encoding='utf-8')
             with (out / 'worker.log').open('w', encoding='utf-8') as log:
                 self.process = subprocess.Popen([sys.executable, '-X', 'utf8', str(Path(__file__).resolve()),
                                                  '--worker', str(out)], stdout=log, stderr=log,
@@ -1282,6 +1295,7 @@ class Workbench(SessionWorkbench):
                                   map_selection=True,
                                   randomized_task_points=True),
                     default_run=default_run,
+                    interfaces=self.interface_status(),
                     scenarios=ALL_SCENARIOS,
                     maps=__import__(
                         'workbench_maps', fromlist=['map_catalog']
@@ -1298,18 +1312,24 @@ def make_handler(app):
         def send(self, body, content_type='application/json; charset=utf-8', code=200):
             if not isinstance(body, bytes):
                 body = json.dumps(body, ensure_ascii=False).encode('utf-8')
-            self.send_response(code)
-            self.send_header('Content-Type', content_type)
-            self.send_header('Content-Length', str(len(body)))
-            self.send_header('Cache-Control', 'no-store')
-            self.send_header('X-Content-Type-Options', 'nosniff')
-            self.send_header('Connection', 'close')
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.send_response(code)
+                self.send_header('Content-Type', content_type)
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.send_header('Connection', 'close')
+                self.end_headers()
+                self.wfile.write(body)
+            except (ConnectionError, TimeoutError):
+                self.close_connection = True
+                logging.getLogger(__name__).warning('响应连接已中断 client=%s path=%s',
+                    self.client_address[0], self.path)
 
         def do_GET(self):
             path = unquote(urlparse(self.path).path)
             try:
+                if interface_get(app,path,self.send):return
                 if path in ('/map3d','/map3d/'):
                     from workbench_assets3d import resource
                     body,mime=resource('/scene3d/map.html')
@@ -1350,11 +1370,11 @@ def make_handler(app):
                         draft=playback_config(run_path(run_id), query['at_s'][0])
                         from interop.platform_profiles import editor_profiles
                         draft['platform_profiles']=editor_profiles()
-                        return self.send(draft)
-                    return self.send(configuration(sys.modules[__name__],
+                        return self.send(app.feedback_config(draft))
+                    return self.send(app.feedback_config(configuration(sys.modules[__name__],
                         query.get('preset', ['interop_containment'])[0], run_id,
                         query.get('map_id', [None])[0],
-                        defer_placement=query.get('defer_placement',['0'])[0]=='1'))
+                        defer_placement=query.get('defer_placement',['0'])[0]=='1')))
                 if path == '/api/maps':
                     from workbench_maps import map_catalog
                     return self.send(map_catalog())
@@ -1371,7 +1391,7 @@ def make_handler(app):
                 if path == '/api/desktop/config':
                     from desktop_workflow import get_config
                     query = parse_qs(urlparse(self.path).query)
-                    return self.send(get_config(sys.modules[__name__], query.get('scenario', ['interop_containment'])[0], query.get('run', [None])[0]))
+                    return self.send(app.feedback_config(get_config(sys.modules[__name__], query.get('scenario', ['interop_containment'])[0], query.get('run', [None])[0])))
                 if path.startswith('/api/desktop/events/'):
                     document = load_run(path.split('/')[-1])
                     return self.send(dict(id=document['id'], events=(document.get('replay') or {}).get('events') or []))
@@ -1442,7 +1462,7 @@ def make_handler(app):
             # reached desktop_workflow. Read up to the same ceiling enforced
             # by the route below; larger bodies are rejected without parsing.
             read_limit = (256 << 20) if self.path.startswith(
-                ('/api/desktop/', '/api/editor/', '/api/live/')
+                ('/api/desktop/', '/api/editor/', '/api/live/', '/api/zkk/', '/api/platform/')
             ) or self.path == '/api/runs' else 4096
             if 0 < length <= read_limit:
                 body = self.rfile.read(length)
@@ -1453,7 +1473,7 @@ def make_handler(app):
             expected = 'http://' + self.headers.get('Host', '')
             if origin and origin != expected:
                 return self.send({'error': '仅允许工作台本身发起运行'}, code=403)
-            if not self.path.startswith('/api/live/') and self.path not in ('/api/editor/task-preview', '/api/runs', '/api/compare', '/api/desktop/validate',
+            if self.path not in INTERFACE_POSTS and not self.path.startswith('/api/live/') and self.path not in ('/api/editor/task-preview', '/api/runs', '/api/compare', '/api/desktop/validate',
                                  '/api/desktop/editor-metadata',
                                  '/api/desktop/editor-targets',
                                  '/api/desktop/editor-preview',
@@ -1461,10 +1481,11 @@ def make_handler(app):
                                  '/api/desktop/delete', '/api/desktop/restore'):
                 return self.send({'error': '接口不存在'}, code=404)
             try:
-                limit = (256 << 20) if self.path.startswith(('/api/desktop/', '/api/editor/', '/api/live/')) or self.path in ('/api/runs','/api/compare') else 4096
+                limit = (256 << 20) if self.path.startswith(('/api/desktop/', '/api/editor/', '/api/live/', '/api/zkk/', '/api/platform/')) or self.path in ('/api/runs','/api/compare') else 4096
                 if length < 1 or length > limit:
                     raise ValueError('请求大小无效')
                 data = json.loads(body)
+                if interface_post(app,self.path,data,self.send):return
                 if self.path.startswith('/api/live/'):
                     return self.send(app.live_command(self.path.split('/')[3], data))
                 if self.path == '/api/editor/task-preview':
@@ -1518,6 +1539,10 @@ def make_handler(app):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8766)
+    parser.add_argument('--lan', action='store_true', help='同时启动局域网顶级任务和人工ZKK命令接收服务')
+    parser.add_argument('--gateway-host', default='0.0.0.0', help='--lan 接收监听地址')
+    parser.add_argument('--top-port', type=int, default=8075)
+    parser.add_argument('--command-port', type=int, default=50000)
     parser.add_argument('--open', action='store_true')
     parser.add_argument('--open-path', default='/',
                         help='--open 时打开的页面路径，例如 /?new=interop')
@@ -1545,7 +1570,7 @@ def main():
             try:
                 with urlopen(url + '/api/catalog', timeout=2) as response:
                     existing = json.load(response)
-                if (existing.get('service') == 'planning-middle-workbench/v1'
+                if (not args.lan and existing.get('service') == 'planning-middle-workbench/v1'
                         and existing.get('version') == WORKBENCH_VERSION
                         and 'interop_bench_multitask' in (existing.get('templates') or {})
                         and (existing.get('features') or {}).get('planner')
@@ -1554,7 +1579,8 @@ def main():
                           % (existing.get('version', 'unknown'), url), flush=True)
                     webbrowser.open(url + args.open_path)
                     return
-                print('端口 %d 上是旧版工作台，改在下一个可用端口启动。' % port,
+                print(('端口 %d 已有服务，改在下一端口启动本次局域网工作台。' if args.lan
+                       else '端口 %d 上是旧版工作台，改在下一个可用端口启动。') % port,
                       flush=True)
             except (OSError, ValueError):
                 print('端口 %d 已被其他程序占用，尝试下一个端口。' % port,
@@ -1564,6 +1590,15 @@ def main():
         parser.exit(2, '端口 %s 均被占用；请用 --port 指定其他端口。\n'
                     % '/'.join(str(p) for p in tried))
     url = 'http://127.0.0.1:%d' % server.server_port
+    gateway_service = None
+    if args.lan:
+        from interop.gateway import Gateway, GatewayService
+        try:
+            gateway_service = GatewayService(Gateway(workbench_url=url),
+                host=args.gateway_host, ports=(args.top_port,args.command_port)).start()
+        except (OSError, ValueError) as error:
+            server.server_close()
+            parser.exit(2, '接口端口启动失败：%s；请检查监听IP、端口占用与权限。\n' % error)
     print('MARL workbench %s: %s' % (WORKBENCH_VERSION, url), flush=True)
     if args.open:
         webbrowser.open(url + args.open_path)
@@ -1572,6 +1607,8 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        if gateway_service is not None:
+            gateway_service.stop()
         server.server_close()
 
 

@@ -732,6 +732,7 @@ def build_chain_viewer(out):
     )
     title = html.escape(str(report.get("label") or scenario.get("case_key")))
     passed = verification.get("passed")
+    viewer_data = json.dumps(data, ensure_ascii=False).replace('</', '<\\/')
     body = f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -766,7 +767,7 @@ details{{border:1px solid var(--line);border-radius:6px;margin:7px 0;background:
 </div><section class="panel"><h2>任务 → 子任务 → 指令 → 反馈</h2><div class="sub">20回合时序冲突指标：{('未记录，暂不判定是否达到95%阈值。')}</div><div id="chain"></div></section></main>
 <footer>本页数据来自同轮运行归档。校验通过表示任务、子任务、指令和反馈的关联及哈希一致，不代表外部平台联调或全部任务成功。生成时间 {html.escape(report.get('generated_at') or '')}。</footer>
 <script>
-const DATA={json.dumps(data, ensure_ascii=False).replace('</','<\\/')};
+const DATA={viewer_data};
 const $=s=>document.querySelector(s);
 function node(tag,cls,text){{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;}}
 function table(headers,rows){{const t=node('table'),h=node('tr');headers.forEach(x=>h.appendChild(node('th',null,x)));t.appendChild(h);rows.forEach(values=>{{const r=node('tr');values.forEach(x=>r.appendChild(node('td',null,x==null?'—':String(x))));t.appendChild(r);}});return t;}}

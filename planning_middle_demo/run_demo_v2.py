@@ -45,6 +45,8 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
     基座 ``build_nav`` 会退到 simple_city 坐标；此时由 ``interop.runtime``
     用编成表的 no_go 约束构造 NavMap 后注入，行为层才在正确的地图上绕障。
     """
+    from interop.identifiers import normalize_robot_document
+    scenario=normalize_robot_document(scenario)
     check_scenario_v2(scenario)
     if type(max_ticks) is not int or max_ticks < 1:
         raise ValueError("max_ticks 必须 >= 1")

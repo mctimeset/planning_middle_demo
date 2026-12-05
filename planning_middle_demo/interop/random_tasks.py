@@ -101,7 +101,7 @@ def new_task_seed() -> int:
 def _pair(value: Any) -> bool:
     return (
         isinstance(value, (list, tuple))
-        and len(value) == 2
+        and len(value) in (2,3)
         and all(
             isinstance(item, (int, float)) and not isinstance(item, bool)
             for item in value
@@ -112,7 +112,7 @@ def _pair(value: Any) -> bool:
 def _translate_point(value: Any, dx: float, dy: float) -> Any:
     if not _pair(value):
         return value
-    return [round(float(value[0]) + dx, 3), round(float(value[1]) + dy, 3)]
+    return [round(float(value[0]) + dx, 3), round(float(value[1]) + dy, 3)]+list(value[2:])
 
 
 def _translate_points(value: Any, dx: float, dy: float) -> Any:
@@ -145,7 +145,7 @@ def _task_anchor(task: Dict[str, Any]) -> Sequence[float]:
             return polygon_centroid(polygon)
         route = target.get("route") or []
         if route and _pair(route[0]):
-            return tuple(route[0])
+            return tuple(route[0][:2])
     if task_type == "T-RCN":
         polygon = target.get("area")
         if isinstance(polygon, dict):
@@ -157,17 +157,17 @@ def _task_anchor(task: Dict[str, Any]) -> Sequence[float]:
                   params.get("search_points") or
                   list((params.get("search_starts") or {}).values()))
         if points and _pair(points[0]):
-            return tuple(points[0])
+            return tuple(points[0][:2])
     if task_type == "T-HLD":
-        return tuple(target.get("key_point") or (0.0, 0.0))
+        return tuple((target.get("key_point") or (0.0, 0.0))[:2])
     if task_type == "T-ASL":
         if "point" in target:
-            return tuple(target["point"])
+            return tuple(target["point"][:2])
         if "key_point" in target:
-            return tuple(target["key_point"])
+            return tuple(target["key_point"][:2])
         values = target.get("target_list") or []
         if values:
-            return tuple(values[0])
+            return tuple(values[0][:2])
     raise ValueError("地图随机化不支持任务类型：%s" % task_type)
 
 
@@ -215,6 +215,9 @@ def _translate_task(task: Dict[str, Any], dx: float, dy: float,
                 _translate_point(point, dx, dy)
                 for point in params["search_points"]
             ]
+        for marker in ('_auto_search_points', '_auto_search_starts'):
+            if marker in params:
+                params[marker] = _translate_points(params[marker], dx, dy)
         for key in ("tracking_target", "relay_target"):
             target = params.get(key) or {}
             for point_key in ("start", "goal"):
@@ -661,7 +664,10 @@ def _orient_recon_start_points(task, obstacles, bounds, clearance, road_nodes=()
                 if result is not None:
                     break
         chosen.append(list(result or point))
+    generated = params.get('_auto_search_points') == points
     params['search_points'] = chosen
+    if generated:
+        params['_auto_search_points'] = deepcopy(chosen)
 
 
 def _scale_patrol_area(task, factor):

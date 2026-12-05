@@ -71,6 +71,8 @@ def config_snapshot(bundle, report, run_id, sim_s):
         unit['altitude_m'] = platform.get('z', unit.get('altitude_m', 0))
         unit['heading_rad'] = platform.get('yaw', unit.get('heading_rad', 0))
         unit['battery'] = platform.get('battery', unit.get('battery', 100))
+        if 'ammo' in platform:
+            unit['ammo'] = platform['ammo']
         if not platform['alive']:
             unit['status'] = 'LOST'
     return dict(message=bundle['message'], formation=formation, run_id=run_id,
@@ -258,6 +260,9 @@ class LiveRun:
             raise ValueError('本轮需启用逐步运动与到位行为，才能添加配置动作')
         candidates = {j.job_id: j for j in build_jobs(updated)}
         changed = {jid for jid, task in incoming.items() if task != old_tasks.get(jid)}
+        preempt=payload.get('preempt_tasks',[])
+        if not isinstance(preempt,list) or any(j not in incoming or j in core.succeeded_at for j in preempt):raise ValueError('只能重排未完成的现有任务')
+        changed.update(preempt)
         previous_targets = {row['target_id']: row for row in bundle['message'].get('target_library', [])}
         new_targets = {row['target_id']: row for row in message.get('target_library', [])}
         changed.update(jid for jid, task in incoming.items() if jid not in core.succeeded_at
@@ -323,9 +328,13 @@ class LiveRun:
             platform = platform_by_no[no]
             platform.pos = (float(row['position']['x']), float(row['position']['y']))
             platform.yaw = float(row['heading_rad'])
+            platform.battery = new_specs[no].battery
+            if new_specs[no].ammo is not None:
+                platform.ammo = new_specs[no].ammo
             old_state = fleet.platforms.get(platform.pid)
             if old_state is not None:
                 old_state.update(pos=platform.pos, yaw=platform.yaw, z=float(row['altitude_m']),
+                                 battery=platform.battery, ammo=platform.ammo,
                                  disabled=row['status'] != 'READY')
                 fleet.return_state.pop(platform.pid, None)
             else:
