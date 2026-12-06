@@ -16,9 +16,10 @@ vm.createContext(context);
 vm.runInContext(app.slice(app.indexOf('function recordInfo('),app.indexOf('function renderPlatforms(')),context);
 context.renderTasks();assert.match(cells['#task-table'].innerHTML,/succeeded/);assert.match(cells['#task-table'].innerHTML,/840 \/ 840/);assert.match(cells['#task-table'].innerHTML,/任务B/);assert.doesNotMatch(cells['#task-table'].innerHTML,/840\.000/);
 context.state.t=90;context.renderTasks();assert.match(cells['#task-table'].innerHTML,/succeeded/);
-for(const [no,kind,model] of [[1,'UGV','THeMIS'],[21,'TANK','MBT'],[31,'PLANE','Integrator'],[41,'QUAV','Skydio']]){
- context.state.run.platform_specs[String(no)]={model,source:'运行快照',motion:{max_speed_mps:5.555555,min_turn_radius_m:5.73,envelope:{length_m:2.5,width_m:2.1,height_m:1.16},flight:{max_speed_avoidance_mps:16},terrain:{max_grade_deg:30.963756}}};
- const html=context.performanceHtml({no,kind});assert.match(html,new RegExp(model));assert.match(html,/5\.56 m\/s/);assert.doesNotMatch(html,/5\.555/);
+context.phaseName=phase=>phase||'尚未开始';
+for(const kind of ['UGV','TANK','PLANE','QUAV']){
+ const card=context.platformCardState({kind,initial_status:'READY'},{t:null});
+ assert.equal(card.status,'可用');assert.equal(card.action,'尚未开始');assert.equal(card.recent,'暂无作业');
 }
 const index=fs.readFileSync(path.join(base,'index.html'),'utf8');assert.equal((index.match(/href="\/interfaces"/g)||[]).length,1);assert(index.indexOf('id="interfaces-link"')<index.indexOf('</aside>'));
 const match=fs.readFileSync(path.join(base,'interfaces.html'),'utf8').match(/<script>([\s\S]*)<\/script>/);new vm.Script(match[1]);

@@ -238,7 +238,7 @@ def _offset_plan(agents, goals, router, formation_id, reference=None, release_m=
     leader = min(agents, key=lambda p: (math.dist((agents[p].x, agents[p].y), center), p))
     first = agents[leader]
     start, goal = (first.x, first.y), tuple(goals[leader])
-    radius = max(envelope(a.kind)['footprint_radius_m'] for a in agents.values())
+    radius = max(envelope(a)['footprint_radius_m'] for a in agents.values())
     spacing = max(8.0, 2*radius+2.0)
     if first.can_climb and limits_for(first,first.speed).can_pivot:
         # The lateral lane must exceed both bodies plus the traffic margin;
@@ -351,7 +351,7 @@ def build_plan(agents, goals, router, formation_id, reference=None, release_m=0.
     if speed<=0 or speed<max(limits_for(a,a.speed).min_continuous_speed for a in agents.values()):return None
     center=tuple(sum(goals[p][i] for p in agents)/len(agents) for i in range(2))
     # Plan the trunk for the widest body in a mixed ground crew.
-    leader=min(agents,key=lambda p:(-envelope(agents[p].kind)['footprint_radius_m'],
+    leader=min(agents,key=lambda p:(-envelope(agents[p])['footprint_radius_m'],
         math.dist((agents[p].x,agents[p].y),center),p))
     first=agents[leader];start=(first.x,first.y);goal=tuple(goals[leader])
     searches=0
@@ -371,7 +371,7 @@ def build_plan(agents, goals, router, formation_id, reference=None, release_m=0.
             from adaptive_formation import adapt_plan
             return adapt_plan(fitted,agents,router)
     cut=length(trunk)-max(0.0,release_m)
-    radius=max(envelope(a.kind)['footprint_radius_m'] for a in agents.values())
+    radius=max(envelope(a)['footprint_radius_m'] for a in agents.values())
     decel=min(limits_for(a,a.speed).max_decel for a in agents.values())
     gap=max(8.0,2*radius+2,speed*speed/(2*decel)+2*radius+speed*.1+1)
     if cut<max(50.0,gap*len(agents)+15):return None
@@ -618,7 +618,7 @@ def _legacy_waiting_path(agent, center, free, scale=None):
             points.append((center[0]+dx*math.cos(angle)-dy*math.sin(angle),
                            center[1]+dx*math.sin(angle)+dy*math.cos(angle)))
     else:
-        r = scale if scale is not None else max(3.0, 2*envelope(agent.kind)['footprint_radius_m'])
+        r = scale if scale is not None else max(3.0, 2*envelope(agent)['footprint_radius_m'])
         if center is None:
             points = [(agent.x+dx*r*math.cos(agent.yaw)-dy*r*math.sin(agent.yaw),
                        agent.y+dx*r*math.sin(agent.yaw)+dy*r*math.cos(agent.yaw))
@@ -670,7 +670,7 @@ class FormationReturns:
         from behavior_runtime import AgentState
         st = self.fleet.platforms[pid]; profile = st['return_profile']
         agent = AgentState(pid, *st['pos'], yaw=st.get('yaw',0.0),
-                           kind=profile['kind'], can_climb=profile['can_climb'],
+                           kind=profile['kind'], can_climb=profile['can_climb'], motion_spec=profile.get('motion') or {},
                            speed=profile['speed'], z=st.get('z',0.0),
                            altitude=st.get('z',0.0),
                            ground_v=st.get('_motion_v',0.0), air_v=st.get('_motion_v',0.0))

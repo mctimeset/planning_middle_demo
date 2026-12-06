@@ -185,7 +185,7 @@ def _leg(samples, limits, terminal_stop=True):
     angular_accel = limits.max_yaw_accel
     accel = min(limits.max_accel, angular_accel/(3*peak_k)) if peak_k > 1e-9 else limits.max_accel
     decel = min(limits.max_decel, angular_accel/(3*peak_k)) if peak_k > 1e-9 else limits.max_decel
-    profile = _profile(limits.kind)
+    profile = limits.profile or _profile(limits.kind)
     planning, rule = profile['planning'], profile['turning_rule']
     reference = planning['min_turn_radius_ref_m']
     exponent = rule['speed_exponent']
@@ -217,7 +217,7 @@ def _leg(samples, limits, terminal_stop=True):
 def prepare(points, indices, platform, segment_free, initial=None):
     """Fit shared derivatives; split rejected blends at original waypoints."""
     limits = limits_for(platform, platform.speed)
-    rule = _profile(limits.kind)['turning_rule']
+    rule = (limits.profile or _profile(limits.kind))['turning_rule']
     floor = float(rule['radius_floor_m'])
     loop = getattr(platform, '_waiting_loop', None)
     closed_wait = loop is not None and math.dist(points[0], points[-1]) < 1e-7

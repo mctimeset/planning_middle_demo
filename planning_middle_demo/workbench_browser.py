@@ -37,7 +37,7 @@ def configuration(backend, preset, run_id=None, map_id=None, defer_placement=Fal
                 run_id=run_id, completed=[], sim_s=0, objective=draft['request']['objective'],
                 request=draft['request'], max_ticks=draft['request']['max_ticks'],
                 task_types=editor_metadata(message)['task_types'],
-                platform_profiles=editor_metadata(message)['platform_profiles'],
+                platform_profiles=__import__('interop.platform_profiles',fromlist=['editor_profiles']).editor_profiles((formation.get('meta') or {}).get('platform_parameter_overrides')),
                 targets=editor_targets(message), target_slots=editor_target_slots(),
                 param_labels=editor_param_labels(), editable=True,
                 edit_mode='new_run', note='保存为新的完整运行，从初始状态计算。')
@@ -49,7 +49,7 @@ def edited_draft(backend, edit, request, *, prepare=True):
     from interop.message import parse_message
     from workbench_patrol_editor import check_task_drafts
     from interop.runtime import OBJECTIVE_MAP
-    if not isinstance(edit, dict) or set(edit) - {'source_run', 'tasks', 'units', 'targets', 'threats', 'formation', 'message'}:
+    if not isinstance(edit, dict) or set(edit) - {'source_run', 'tasks', 'units', 'targets', 'threats', 'formation', 'message', 'platform_parameter_overrides'}:
         raise ValueError('仅支持初始配置编辑；不支持暂停续算参数')
     if not {'tasks', 'units'} <= set(edit):
         raise ValueError('配置缺少任务或平台')
@@ -71,6 +71,9 @@ def edited_draft(backend, edit, request, *, prepare=True):
     if 'threats' in edit:
         from workbench_constraints import replace_threats
         formation=replace_threats(formation,edit['threats'])
+    if 'platform_parameter_overrides' in edit:
+        from interop.profile_configuration import apply_configuration
+        formation=apply_configuration(formation,edit['platform_parameter_overrides'])
     # User-edited geometry is authoritative; never randomize it again at save.
     request = dict(request, randomize_tasks=False, reseed_on_run=False)
     payload = dict(request=request, message=message, formation=formation)

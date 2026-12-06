@@ -13,7 +13,7 @@
 
 单位：米、秒、弧度。规划侧场景单位默认 1 单位 = 1 米（编成表 cell_size_m）。
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 from typing import Optional
 from functools import lru_cache
@@ -44,6 +44,7 @@ class KinematicLimits:
     max_descent_rate: float
     min_altitude_agl: Optional[float]
     max_altitude_agl: Optional[float]
+    profile: dict = field(default=None,compare=False,repr=False)
 
 
 
@@ -72,7 +73,8 @@ def limits_for(platform, speed_mps=None):
     kind = _kind_of(platform)
     speed = _speed_of(platform, speed_mps)
     try:
-        profile = _motion_profile(kind or 'UGV')
+        from interop.profile_configuration import runtime_profile
+        profile = runtime_profile(platform if kind else 'UGV')
     except ValueError:
         if kind and str(kind).upper() not in ('', 'UGV', 'TANK', 'PLANE', 'QUAV'):
             raise
@@ -99,6 +101,7 @@ def limits_for(platform, speed_mps=None):
     maximum=float(planning.get('max_speed_mps',planning_speed))
     max_speed = min(speed, maximum) if speed > 1e-6 else maximum
     return KinematicLimits(
+        profile=profile,
         kind=kind or 'UNKNOWN',
         max_speed=max_speed,
         max_reverse_speed=float(planning['max_reverse_speed_mps']),

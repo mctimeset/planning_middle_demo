@@ -18,7 +18,11 @@ class SensorRangeTests(unittest.TestCase):
             with self.subTest(kind=kind):
                 task = deepcopy(template['demo'])
                 task['params']['sensor_radius_by_class_m'] = radii
-                scene = parse_message(message(tasks=[task]), formation(constraints=[]))
+                from workbench_server import interop_inputs_for
+                preset = {'T-PTL':'interop_patrol','T-SEC':'interop_containment','T-RCN':'interop_recon','T-ASL':'interop_asl','T-HLD':'interop_hold'}[kind]
+                _, full_formation = interop_inputs_for(preset)
+                full_formation['constraints'] = []
+                scene = parse_message(message(tasks=[task]), full_formation)
                 data = to_v2_dict(scene)
                 self.assertEqual(data['jobs'][0]['_behavior']['sensor_radius_by_class_m'], radii)
 
@@ -119,7 +123,11 @@ class SensorRangeTests(unittest.TestCase):
                 task = deepcopy(template['demo'])
                 radius = {'ground': 42.5, 'air': 85.25} if kind in ('T-PTL','T-RCN') else 52.5
                 task['params']['sensor_radius_m'] = radius
-                scene = parse_message(message(tasks=[task]), formation(constraints=[]))
+                from workbench_server import interop_inputs_for
+                preset = {'T-PTL':'interop_patrol','T-SEC':'interop_containment','T-RCN':'interop_recon','T-ASL':'interop_asl','T-HLD':'interop_hold'}[kind]
+                _, full_formation = interop_inputs_for(preset)
+                full_formation['constraints'] = []
+                scene = parse_message(message(tasks=[task]), full_formation)
                 _check_settings(scene.tasks[0])
                 job = to_v2_dict(scene)['jobs'][0]
                 self.assertEqual(job['_behavior']['sensor_radius_m'], radius)

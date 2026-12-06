@@ -93,7 +93,7 @@ SOURCES = {'entry': ROOT.parent / 'README.md',
            'readme': ROOT / 'README_v2.md', 'planner': ROOT / 'planner_v2.py',
            'coordinator': ROOT / 'coordinator_v2.py', 'fleet': ROOT / 'mock_fleet.py',
            'contracts': ROOT / 'contracts_v2.py'}
-WORKBENCH_VERSION = '2026-12-05-dispatched-platform-timeline-v102'
+WORKBENCH_VERSION = '2026-12-06-integrated-platform-workbench-v103'
 
 
 class LocalServer(ThreadingHTTPServer):
@@ -1380,7 +1380,7 @@ def make_handler(app):
                         from workbench_replay_editor import playback_config
                         draft=playback_config(run_path(run_id), query['at_s'][0])
                         from interop.platform_profiles import editor_profiles
-                        draft['platform_profiles']=editor_profiles()
+                        draft['platform_profiles']=editor_profiles((draft['formation'].get('meta') or {}).get('platform_parameter_overrides'))
                         return self.send(app.feedback_config(draft))
                     return self.send(app.feedback_config(configuration(sys.modules[__name__],
                         query.get('preset', ['interop_containment'])[0], run_id,

@@ -1232,7 +1232,7 @@ class InteropPlanner(object):
         platforms = []
         for item in self.scenario.platforms:
             live = coord.platforms.get(fleet.pid_of(item.robot_id))
-            platform = Platform(**{**item.__dict__})
+            platform = __import__('dataclasses').replace(item)
             if live is not None:
                 platform.position = (float(live.pos[0]), float(live.pos[1]))
                 platform.heading_rad = float(getattr(live, "yaw", 0.0))

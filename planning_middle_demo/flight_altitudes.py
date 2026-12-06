@@ -15,10 +15,12 @@ def assign_air_altitudes(params, caps):
         kind = cap.get('kind')
         if not cap.get('can_climb') or kind not in ('PLANE', 'QUAV'):
             continue
-        limits = limits_for(kind, float(cap.get('speed') or 1))
+        from types import SimpleNamespace
+        subject=SimpleNamespace(kind=kind,motion_spec=cap.get('motion') or {})
+        limits = limits_for(subject, float(cap.get('speed') or 1))
         requested = float(original.get(pid, params.get('air_altitude_m', cap.get('start_z', 0))) or 0)
         altitude = max(float(cap.get('start_z') or 0), requested, limits.min_altitude_agl)
-        shape = envelope(kind)
+        shape = envelope(subject)
         half_height = float(shape['height_m']) / 2 + float(shape['vertical_margin_m'])
         for previous, previous_half in sorted(layers):
             separation = half_height + previous_half + 1.0

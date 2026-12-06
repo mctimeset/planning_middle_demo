@@ -39,8 +39,9 @@ class ExecutionEvidenceTests(unittest.TestCase):
         full,_=backend.execution_exposure(replay,constraints)
         scoped,_=backend.execution_exposure(replay,constraints,
             dict(rover_01=[dict(command_id='cmd',start_s=2,end_s=8)]))
-        self.assertAlmostEqual(full,20*.64)
-        self.assertAlmostEqual(scoped,6*.64)
+        from interop.cost import exposure_factor
+        self.assertAlmostEqual(full,20*exposure_factor('UGV'))
+        self.assertAlmostEqual(scoped,6*exposure_factor('UGV'))
 
     def test_unfinished_attempt_is_not_marked_complete(self):
         self.assertFalse(bind_execution([],[],10,'makespan')['comparison_complete'])
@@ -78,8 +79,11 @@ class DemoModesTests(unittest.TestCase):
     def test_timeout_uses_scoped_city_route_with_explicit_goal(self):
         from interop.message import parse_message
         from interop.runtime import InteropPlanner, nav_from_scenario, to_v2_dict
-        message, formation = backend.interop_inputs_for(
-            'interop_bench_chokepoint')
+        from tests.test_interop import message as make_message, formation as make_formation, point_task
+        message = make_message(tasks=[point_task()])
+        formation = make_formation()
+        formation['formation']['units'] = formation['formation']['units'][:1]
+        formation['meta'].update(grid_bounds_m=[-100,-100,100,100], map_scene_bounds=[-100,-100,100,100])
         source = parse_message(message, formation)
         data = to_v2_dict(source, message, formation)
         nav = nav_from_scenario(source)

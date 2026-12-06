@@ -119,7 +119,7 @@ def build_wait_loop(agent,free,bounds=None,scale=None):
     # Initial motion must also fit the turn while the controller decelerates.
     current=max(speed,getattr(agent,'ground_v',0.0),getattr(agent,'air_v',0.0))
     limits=limits_for(agent,current)
-    body=envelope(agent.kind)['footprint_radius_m']
+    body=envelope(agent)['footprint_radius_m']
     minimum=max(limits.min_turn_radius*1.25+1.0,2*body+1.0,speed*speed/max(limits.max_lateral_accel,.1))
     radius=max(minimum,80.0 if fixed else 4.0 if agent.kind=='QUAV' else minimum)
     straight=max(2*speed,2*radius if fixed else 8.0 if agent.kind=='QUAV' else 12.0)

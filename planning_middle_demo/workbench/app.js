@@ -219,7 +219,7 @@ function workerAt(w){
   const samples=w.samples;let lo=0,hi=samples.length;
   while(lo<hi){let mid=(lo+hi)>>1;if(samples[mid].t<=state.t)lo=mid+1;else hi=mid;}
   const prev=samples[lo-1];
-  let result=prev?{...prev}:{x:w.start[0],y:w.start[1],z:w.start_z||0,yaw:w.start_yaw||0,battery:w.initial_battery,job:null,status:null,distance:0,t:null};
+  let result=prev?{...prev}:{x:w.start[0],y:w.start[1],z:w.start_z||0,yaw:w.start_yaw||0,battery:w.initial_battery,job:null,last_job:null,status:null,distance:0,t:null};
   const next=samples[lo];
   if(prev&&next&&state.run.report.motion==='real'&&next.t>prev.t&&prev.command===next.command&&['accepted','progress'].includes(prev.status)&&!frame().lost.includes(w.pid)){
     result=window.ReplayPose.between(prev,next,state.t);
@@ -228,11 +228,11 @@ function workerAt(w){
   if (live && (state.t >= state.run.live.sim_s - 1e-6 || !samples.length)) {
     const command = state.run.live.assignments.find(a => a.platform === w.pid);
     const job = command?.id ?? null;
-    const phase = job === result.job || result.phase === 'return' ? result.phase : null;
+    const phase = job === result.job || !job ? result.phase : null;
     result = {...result, x:live.pos[0], y:live.pos[1], z:live.z ?? result.z,
-      yaw:live.yaw ?? result.yaw, battery:live.battery, job, phase};
+      yaw:live.yaw ?? result.yaw, battery:live.battery ?? result.battery, job, last_job:job||result.last_job||result.job, phase};
   }
-  result.lost=frame().lost.includes(w.pid);return result;
+  result.lost=frame().lost.includes(w.pid)||(!prev&&w.initial_status==='LOST');return result;
 }
 function setTime(t){if(!state.run||state.run.live)return;const range=state.taskWindow;state.t=Math.min(range?.end??state.run.replay.end,Math.max(range?.start??0,t));renderTime();draw();}
 function replayUnavailableReason(data=state.run){
@@ -411,35 +411,27 @@ function renderTasks(){
     return `<tr class="${selectedJobId()===j.job_id?'selected':''}"><td><button class="text-button" data-job="${esc(j.job_id)}" data-locate>${esc(actual?.name||j.job_id)} · ${esc(actual?.type_label||taskLabel(j))}</button><small>${esc(j.job_id)} · 协同需求 ${num(j.crew)} 台</small><small>下发 ${num(actual?.dispatched_s)} / 结束 ${num(actual?.finished_s)} 仿真秒</small></td><td>${j.pos.map(x=>num(x)).join(', ')}</td><td><span class="pill ${j.status==='failed'?'warning':''}">${esc(status)}</span></td><td>${state.run.report.recording?'按记录阶段':num(j.progress)+' / '+num(j.work)}<div class="progress-track table-progress"><i style="width:${Number.isFinite(pct)?pct:0}%"></i></div></td><td>${(snapshot.pids||[]).map(no).join(' · ')||'未记录'}</td><td>${num(j.attempts)}</td><td>${j.window.map(x=>num(x)).join(' – ')} s</td></tr>`;
   }).join('');
 }
-function performanceHtml(w){
-  const spec=state.run.platform_specs?.[String(w.no)];if(!spec)return '<p>性能参数未记录</p>';
-  const m=spec.motion||{},physical=spec.physical||{},basic=physical.basic_parameters||{},env=m.envelope||{},rows=[];
-  const add=(label,value,unit='')=>{if(value!=null)rows.push([label,(typeof value==='number'?num(value):String(value))+(unit?' '+unit:'')]);};
-  add('基准型号',spec.model);add('参数来源',spec.source);
-  add('最大速度',m.max_speed_mps,'m/s');if(w.kind==='PLANE')add('最小飞行速度',m.min_speed_mps,'m/s');
-  if(w.kind!=='PLANE')add('倒车 / 反向速度',m.max_reverse_speed_mps,'m/s');
-  add('质量',basic.vehicle_mass??basic.combat_mass??basic.max_takeoff_mass??basic.mass,'kg');
-  if(env.length_m!=null&&env.width_m!=null&&env.height_m!=null)add('规划包络 长 × 宽 × 高',[env.length_m,env.width_m,env.height_m].map(v=>num(v)).join(' × '),'m');
-  add('碰撞占用半径',env.footprint_radius_m,'m');add('水平净空',env.horizontal_margin_m,'m');
-  add('任务时长预算',m.mission_time_budget_s,'s');add('任务里程预算',m.mission_path_budget_m,'m');
-  add('实例续航上限',spec.endurance_s,'s');
-  add('基准续航',basic.endurance??basic.hybrid_endurance??basic.max_flight_time,'s');
-  add('配置任务载荷',spec.payload_kg,'kg');add('额定 / 最大载荷',basic.rated_payload??basic.max_payload,'kg');
-  add('动力形式',basic.power_type??basic.engine_type);add('发动机功率',basic.engine_power,'kW');
-  add('电池能量',basic.battery_energy,'Wh');
-  add('传感器范围',spec.sensor?.range_m,'m');add('最小转弯半径',m.min_turn_radius_m,'m');
-  add('最大加 / 减速度',m.max_accel_mps2!=null&&m.max_deceleration_mps2!=null?num(m.max_accel_mps2)+' / '+num(m.max_deceleration_mps2):null,'m/s²');
-  add('最大角速度',m.max_yaw_rate_rad_s,'rad/s');add('最大横向加速度',m.max_lateral_acceleration_mps2,'m/s²');
-  if(['PLANE','QUAV'].includes(w.kind)){
-    add('飞行高度下限 / 上限',m.min_altitude_agl_m!=null&&m.max_altitude_m!=null?num(m.min_altitude_agl_m)+' / '+num(m.max_altitude_m):null,'m');
-    add('最大爬升 / 下降速度',m.max_climb_rate_mps!=null&&m.max_descent_rate_mps!=null?num(m.max_climb_rate_mps)+' / '+num(m.max_descent_rate_mps):null,'m/s');
-    add('起飞 / 回收方式',m.launch_recovery?.launch_method&&m.launch_recovery?.recovery_method?m.launch_recovery.launch_method+' / '+m.launch_recovery.recovery_method:null);
-    add('避障水平速度上限',m.flight?.max_speed_avoidance_mps,'m/s');
-  }else{
-    add('原地转向',m.can_pivot==null?null:m.can_pivot?'支持':'关闭');
-    add('最大坡度',m.terrain?.max_grade_deg,'°');add('越障高度',m.terrain?.max_obstacle_height_m,'m');
-  }
-  return '<h4>性能参数</h4><dl class="platform-specs">'+rows.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')+'</dl>';
+function platformCardState(w,p){
+  const phase=p.phase||'';
+  const returning=['return','formation_return','formation_assembly','landing'].includes(phase);
+  const waiting=['formation_wait','loiter','safe_loiter','air_wait'].includes(phase)||phase.includes('等待');
+  const finished=['returned','recovered'].includes(phase);
+  const initial=p.t==null;
+  const status=p.lost?'失联':initial?({READY:'可用',OFFLINE:'离线',DAMAGED:'损坏',LOST:'失联'}[w.initial_status]||'可用'):
+    returning?'返航中':waiting?'等待中':!finished&&p.job&&['accepted','progress'].includes(p.status)?'执行中':'可用';
+  const action=finished||returning||waiting?phaseName(phase):p.status==='succeeded'?'作业已完成':
+    p.status==='cancelled'?'作业已取消':p.status==='failed'?'作业未达成':p.job&&!phase?'任务执行中':phaseName(phase);
+  return {status,action,recent:p.last_job||p.job||'暂无作业'};
+}
+function platformCardValues(w,p){
+  const card=platformCardState(w,p);
+  return {status:card.status,position:num(p.x)+', '+num(p.y),altitude:num(p.z)+' m',
+    battery:num(p.battery),recent:card.recent,action:card.action};
+}
+function platformCardHtml(w,p,activity){
+  const values=platformCardValues(w,p),name=w.name&&w.name!==w.pid&&w.name!==no(w.pid)?' · '+w.name:'';
+  const fields={position:'位置',altitude:'高度',battery:'模型电量',recent:'最近作业',action:'动作阶段'};
+  return `<article class="platform-tile platform-execution-tile" data-platform-card="${esc(w.pid)}"><h3><i style="background:${taskColor(activeWorkerJob(w))}"></i><button class="text-button" data-worker="${esc(w.pid)}" data-locate>${esc(no(w.pid)+name)}</button><span data-platform-field="status">${esc(values.status)}</span></h3><p>${esc(kindNames[w.kind]||w.kind_name)} · ${esc(w.kind)}</p><p class="platform-current-task"><span class="platform-availability ${activity.dispatched?'is-dispatched':''}">${activity.dispatched?'已派出':'未派出'}</span> · <span class="platform-execution-label">${esc(activity.jobId?activity.jobId+' · '+activity.label:activity.label)}</span></p><dl>${Object.entries(fields).map(([key,label])=>`<div><dt>${label}</dt><dd data-platform-field="${key}">${esc(values[key])}</dd></div>`).join('')}</dl><details class="platform-process"><summary>执行过程</summary><div class="platform-process-body"></div></details></article>`;
 }
 function renderPlatforms(){
   if(!state.run){$('#platform-grid').textContent='尚未载入运行记录';return;}
@@ -448,15 +440,17 @@ function renderPlatforms(){
   const key=state.run.id+'|'+filter+'|'+workers.map(w=>w.pid).join(',');
   if(grid.dataset.runKey!==key){
     grid.dataset.runKey=key;
-    grid.innerHTML=workers.map(w=>`<article class="platform-tile platform-execution-tile" data-platform-card="${esc(w.pid)}"><h3><button class="text-button" data-worker="${esc(w.pid)}" data-locate>${esc(no(w.pid))}</button><span class="platform-availability"></span></h3><p>${esc(kindNames[w.kind]||w.kind)}</p><p class="platform-current-task"></p><details class="platform-process"><summary>执行过程</summary><div class="platform-process-body"></div></details></article>`).join('');
+    grid.innerHTML=workers.map(w=>{const p=workerAt(w);return platformCardHtml(w,p,window.PlatformExecution.activity(state.run,w,state.t,p));}).join('');
     for(const details of grid.querySelectorAll('details'))details.addEventListener('toggle',()=>{if(details.open)renderPlatforms();});
   }
   for(const w of workers){
     const tile=[...grid.children].find(n=>n.dataset.platformCard===w.pid),p=workerAt(w);
     const activity=window.PlatformExecution.activity(state.run,w,state.t,p);
+    const values=platformCardValues(w,p);
+    for(const field of tile.querySelectorAll('[data-platform-field]'))field.textContent=values[field.dataset.platformField];
     tile.querySelector('.platform-availability').textContent=activity.dispatched?'已派出':'未派出';
     tile.querySelector('.platform-availability').classList.toggle('is-dispatched',activity.dispatched);
-    tile.querySelector('.platform-current-task').textContent=(activity.jobId||'待命')+' · '+activity.label;
+    tile.querySelector('.platform-execution-label').textContent=activity.jobId?activity.jobId+' · '+activity.label:activity.label;
     if(tile.querySelector('details').open){
       const body=tile.querySelector('.platform-process-body');
       const html=window.PlatformExecution.html(state.run,w,state.t,p);
@@ -1788,8 +1782,8 @@ document.addEventListener('click',e=>{
 $('#play').onclick=()=>{if(state.run)setPlaying(!state.playing);};$('#restart').onclick=()=>{setPlaying(false);if(state.taskWindow){state.taskWindow.start=state.taskWindow.dispatch;updateTaskTimeline();}setTime(state.taskWindow?.start??0);setBounds();draw();};$('#step-back').onclick=()=>{setPlaying(false);setTime(Math.floor(state.t)-1);};$('#step-next').onclick=()=>{setPlaying(false);setTime(Math.floor(state.t)+1);};$('#jump-end').onclick=()=>{setPlaying(false);setTime(state.taskWindow?.end??state.run.replay.end);};$('#scrubber').oninput=e=>{setPlaying(false);setTime(Number(e.target.value));};$('#speed').onchange=e=>state.speed=Number(e.target.value);
 for(const id of ['show-trails','show-labels','show-landmarks','show-behaviors','show-starts','show-sensor-range','full-trails','show-obstacles','show-planned','show-blocked-line'])$('#'+id).onchange=draw;
 $('#fit-map').onclick=()=>{state.zoom=1;setBounds();draw();};$('#map-zoom-in').onclick=()=>{state.zoom=Math.min(32,state.zoom*1.4);draw();};$('#map-zoom-out').onclick=()=>{state.zoom=Math.max(.25,state.zoom/1.4);draw();};$('#clear-focus').onclick=globalView;$('#overview-view').onclick=()=>{showOverviewMode('map');globalView();};$('#event-filter').onchange=()=>{lastEventKey='';renderEvents();};$('#platform-filter').onchange=renderPlatforms;
-$('#run-select').onchange=e=>loadRun(e.target.value);$('#refresh').onclick=()=>refreshCatalog(state.run?.id).catch(e=>toast(e.message));for(const id of ['open-config','guide-run','runs-new'])$('#'+id).onclick=openConfig;$('#close-config').onclick=()=>$('#config-dialog').close();$('#close-source').onclick=()=>$('#source-dialog').close();$('#config-scenario').onchange=()=>{updateConfig();};$('#config-avoid').onchange=updateConfig;
-$('#open-actions').onclick=()=>{setPage('overview');$('#behavior-panel').scrollIntoView({block:'start'});};$$('.ov-tab').forEach(b=>{b.onclick=()=>showOverviewMode(b.dataset.ov);});$('#show-report').onclick=()=>{if(state.run)window.open(artifact('report.html'),'_blank','noopener');};$('#task-select').onchange=e=>{if(e.target.value)selectTask(e.target.value);};
+$('#run-select').onchange=e=>loadRun(e.target.value);$('#refresh').onclick=()=>refreshCatalog(state.run?.id).catch(e=>toast(e.message));for(const id of ['open-config','guide-run'])$('#'+id).onclick=openConfig;$('#close-config').onclick=()=>$('#config-dialog').close();$('#close-source').onclick=()=>$('#source-dialog').close();$('#config-scenario').onchange=()=>{updateConfig();};$('#config-avoid').onchange=updateConfig;
+$('#open-actions').onclick=()=>{setPage('overview');$('#behavior-panel').scrollIntoView({block:'start'});};$$('.ov-tab').forEach(b=>{b.onclick=()=>showOverviewMode(b.dataset.ov);});$('#task-select').onchange=e=>{if(e.target.value)selectTask(e.target.value);};
 document.addEventListener('keydown',e=>{if(!state.run||document.querySelector('dialog[open]:not(#task-theater)')||/INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName))return;if(e.code==='Space'){e.preventDefault();setPlaying(!state.playing);}if(e.code==='ArrowRight'){e.preventDefault();setPlaying(false);setTime(state.t+1);}if(e.code==='ArrowLeft'){e.preventDefault();setPlaying(false);setTime(state.t-1);}});
 new ResizeObserver(draw).observe(canvas);
 let last=performance.now(),lastRender=0;

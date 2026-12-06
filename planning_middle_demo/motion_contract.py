@@ -56,9 +56,9 @@ class MissionBudget:
                     exhausted=self.exhausted)
 
 
-@lru_cache(maxsize=5)
-def envelope(kind):
-    return profile_for(kind)['envelope']
+def envelope(platform):
+    from interop.profile_configuration import runtime_profile
+    return runtime_profile(platform)['envelope']
 
 
 def altitude_clearance(kind, altitude):
@@ -110,7 +110,7 @@ def flight_bounds(router, platform):
                                  for key in ('x0', 'y0', 'x1', 'y1')):
         return None
     kind = getattr(platform, 'platform_class', None) or platform.kind
-    radius = float(envelope(kind)['footprint_radius_m'])
+    radius = float(envelope(platform)['footprint_radius_m'])
     return (router.x0 + radius, router.y0 + radius,
             router.x1 - radius, router.y1 - radius)
 

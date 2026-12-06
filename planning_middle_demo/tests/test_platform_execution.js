@@ -12,6 +12,8 @@ assert.equal(label({unit_id:'U1',robot_id:1,platform_class:'UGV'}),'UGV-01');
 assert.equal(label({unit_id:'TANK-21',robot_id:21,platform_class:'TANK'}),'TANK-21');
 assert.equal(label({pid:'rover_51',no:51,kind:'QUAV'}),'QUAV-51');
 assert.equal(label({unit_id:'external-unit'}),'external-unit');
+assert.equal(label({no:41,kind:'QUAV'}),'QUAV-41');
+assert.equal(label({robot_no:50,kind:'QUAV'}),'QUAV-50');
 
 const worker={pid:'rover_01',no:1,kind:'UGV'};
 const run={report:{jobs:[{job_id:'FIRST',window:[0,100]},{job_id:'FUTURE',window:[30,100]}]},
@@ -50,6 +52,7 @@ assert(!html.includes('FUTURE'));assert(!html.includes('OTHER_PLATFORM'));
 assert(html.includes('已派出'));assert(html.includes('动作时间线'));
 assert(!api.html(run,idleWorker,20,{}).includes('FIRST-S1'));
 assert(!api.activity(run,idleWorker,20,{}).dispatched);
+assert.equal(api.activity(run,worker,20,{command:'C1',job:'FIRST',phase:'safe_loiter',status:'succeeded'}).label,'空中待命');
 // A new dispatch must replace stale old-task pose/feedback immediately.
 const awaiting=api.snapshot(run,worker,30,{command:'C1',job:'FIRST',phase:'work',progress:3});
 assert.equal(awaiting.jobId,'FUTURE');assert.equal(awaiting.status,'dispatched');assert.equal(awaiting.phase,null);
