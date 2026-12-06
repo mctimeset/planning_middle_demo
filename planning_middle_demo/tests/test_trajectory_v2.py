@@ -1,5 +1,6 @@
 """回放数据的身份、距离和时间语义回归检查。"""
 import copy
+import csv
 import json
 from pathlib import Path
 import sys
@@ -115,13 +116,21 @@ class ReplayDataTests(unittest.TestCase):
         original = copy.deepcopy((self.scenario, self.report))
         data = build_replay_data(self.scenario, self.report, [])
         self.assertEqual(data['workers'][0]['start'], [0, 0])
-        self.assertIsNone(data['workers'][0]['initial_battery'])
+        from fleet import PLANNING_PARAMS
+        self.assertEqual(data['workers'][0]['initial_battery'],PLANNING_PARAMS['TANK']['battery'])
         self.assertEqual((self.scenario, self.report), original)
 
     def test_background_uses_same_transform_as_position_feedback(self):
         self.scenario['_meta'] = dict(source='simple_city.world', scale=0.35,
                                       offset_x=110, offset_y=137)
-        bg = load_scene_background(self.scenario)
+        with tempfile.TemporaryDirectory() as temp:
+            roads=Path(temp)/'roads.csv'
+            with roads.open('w',encoding='utf8',newline='') as stream:
+                writer=csv.DictWriter(stream,fieldnames=['scene','name','width_m','points_xyz_m'])
+                writer.writeheader()
+                writer.writerow(dict(scene='simple_city',name='road_y_1',width_m=7.4,
+                    points_xyz_m=json.dumps([[-45,-103.7,0],[45,-103.7,0]])))
+            bg = load_scene_background(self.scenario,roads_csv=roads)
         first = bg['roads'][0]
         self.assertEqual(first['name'], 'road_y_1')
         self.assertAlmostEqual(first['points'][0][0], (-45 + 110) * 0.35)

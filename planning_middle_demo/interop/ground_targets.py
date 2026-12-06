@@ -4,7 +4,6 @@ import math
 
 from .errors import PlanningError
 from .message import target_point
-from .platform_profiles import envelope_for
 from .road_surface import road_surface
 
 
@@ -44,6 +43,8 @@ class _RoadTargetSpace:
             ]
         )
         self.surface = surface
+        from .profile_configuration import resolved_profile
+        self.envelopes={kind:resolved_profile(kind,meta.get('platform_parameter_overrides'))['envelope'] for kind in GROUND_CLASSES}
         self.search_radius = float(search_radius)
         self.grid = meta.get("grid_bounds_m")
         if not (isinstance(self.grid, (list, tuple)) and len(self.grid) == 4):
@@ -67,7 +68,7 @@ class _RoadTargetSpace:
         self._pools = {}
 
     def footprint(self, platform_class):
-        return float(envelope_for(platform_class)["footprint_radius_m"])
+        return float(self.envelopes[platform_class]["footprint_radius_m"])
 
     def _mask(self, platform_class):
         if platform_class not in self._masks:

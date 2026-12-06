@@ -10,11 +10,13 @@ import unittest
 
 ROOT=Path(__file__).resolve().parents[2]
 TOOLS=ROOT/'tools/assets3d'
-sys.path.insert(0,str(TOOLS))
-from glb import box,group,write_glb
-from validate_assets import read_glb,validate
+if TOOLS.is_dir():
+    sys.path.insert(0,str(TOOLS))
+    from glb import box,group,write_glb
+    from validate_assets import read_glb,validate
 
 
+@unittest.skipUnless(TOOLS.is_dir(), 'Optional asset authoring tools are outside the runtime distribution; runtime assets have separate route tests')
 class Asset3DTests(unittest.TestCase):
     def test_published_bundle_matches_shared_geometry_scale_and_hashes(self):
         config=json.loads((ROOT/'configs/visualization3d/build.json').read_text(encoding='utf8'))

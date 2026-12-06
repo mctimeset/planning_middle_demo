@@ -584,9 +584,8 @@ def _parse_motion(raw: Any, profile: Dict[str, Any], speed_mps: float,
                   unit_id: str) -> Dict[str, Any]:
     if not isinstance(raw, dict):
         raise WireError("%s.motion 必须是对象" % unit_id)
-    # Platform capabilities come from the single canonical profile.  Scene
-    # files may carry historical copies from older exports, but they must not
-    # fork the planning limits from config/platform_planning_profiles.json.
+    # A validated class snapshot supplies shared limits. Historical per-unit
+    # copies retain compatibility while the saved class configuration applies.
     raw = dict(profile)
     max_speed = _positive(raw.get("max_speed_mps", profile["max_speed_mps"]),
                           "%s.motion.max_speed_mps" % unit_id)
@@ -657,7 +656,7 @@ def _parse_motion(raw: Any, profile: Dict[str, Any], speed_mps: float,
                     "envelope", profile.get("envelope", {}))))
 
 
-def _parse_platform(raw: Any, index: int) -> Platform:
+def _parse_platform(raw: Any, index: int, profiles=None) -> Platform:
     if not isinstance(raw, dict):
         raise WireError("formation.units[%d] 必须是对象" % index)
     unknown = [key for key in raw
@@ -711,7 +710,9 @@ def _parse_platform(raw: Any, index: int) -> Platform:
 
     profile = CLASS_BASE_PROFILE[platform_class]
     physical = PHYSICAL_PROFILE_DEFAULTS[platform_class]
-    physical_spec=physical_for(platform_class)
+    from .profile_configuration import resolved_profile
+    resolved=resolved_profile(platform_class,profiles)
+    physical_spec=physical_for(platform_class,resolved)
     payload = _number(raw.get("payload", profile["payload"]), "%s.payload" % unit_id)
     baseline=physical_spec['basic_parameters']
     rated=baseline.get('rated_payload',baseline.get('max_payload'))
@@ -723,7 +724,7 @@ def _parse_platform(raw: Any, index: int) -> Platform:
     sensor_spec = _parse_sensor(raw.get("sensor", profile["sensor"]), physical["sensor_spec"], unit_id)
     sensor = sensor_spec["type"]
     motion_spec = _parse_motion(
-        raw.get("motion", {}), physical["motion_spec"], speed, unit_id)
+        raw.get("motion", {}), motion_spec_for(platform_class,resolved), speed, unit_id)
     for field, limit in (("remaining_time_s", "mission_time_budget_s"),
                          ("remaining_path_m", "mission_path_budget_m")):
         value = _number(raw.get(field, motion_spec[limit]), '%s.%s' % (unit_id, field))
@@ -833,13 +834,18 @@ def parse_formation(formation: Any) -> Tuple[List[Platform], List[Dict[str, Any]
     formation=normalize_robot_document(formation)
     if not isinstance(formation, dict):
         raise WireError("编成表必须是对象")
+    if (formation.get('meta') or {}).get('platform_parameter_overrides'):
+        from .profile_configuration import apply_configuration
+        formation=apply_configuration(formation,formation['meta']['platform_parameter_overrides'])
     root = formation.get("formation", formation)
     if not isinstance(root, dict):
         raise WireError("formation 必须是对象")
     units = root.get("units")
     if not isinstance(units, list) or not units:
         raise WireError("formation.units 必须是非空数组")
-    platforms = [_parse_platform(unit, i) for i, unit in enumerate(units)]
+    if not isinstance(formation.get('meta',{}),dict):raise WireError('meta 必须是对象')
+    profiles=(formation.get('meta') or {}).get('platform_parameter_overrides',{})
+    platforms = [_parse_platform(unit, i, profiles) for i, unit in enumerate(units)]
     if len({p.unit_id for p in platforms}) != len(platforms):
         raise WireError("formation.units 中存在重复的 unit_id")
     _allocate_robot_ids(platforms)

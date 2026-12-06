@@ -62,3 +62,18 @@ main{margin:0 auto;max-width:1800px;padding:16px 24px 0}.run-strip{margin-bottom
 .platform-empty-state{padding:22px 10px;text-align:center;color:#72897b;line-height:1.7}
 .platform-empty-state p{font-size:12px}
 .platform-availability.is-dispatched{color:#187b5e;font-weight:600}
+
+
+/* Keep the existing interface entry in the document header flow. */
+.sidebar{flex-wrap:wrap;gap:14px}.sidebar nav{flex-wrap:wrap;min-width:0}.sidebar .connection{min-width:0;overflow-wrap:anywhere}#interfaces-link{flex:none;white-space:nowrap;text-decoration:none}.platform-specs{border-top:1px solid var(--line);padding-top:10px}.platform-tile h4{margin:12px 0 6px}.platform-specs dd{overflow-wrap:anywhere}#runs-table small{max-width:520px}
+@media(max-width:1100px){.sidebar nav{order:3;flex-basis:100%}.sidebar .connection{flex:1;font-size:11px}#interfaces-link{margin-left:auto}}
+
+/* Existing report downloads wrap within the available card width. */
+#page-runs .report-grid>*{min-width:0}
+#gazebo-card{align-self:start}
+#gazebo-card .report-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+#gazebo-card .report-actions .button{display:flex;align-items:center;justify-content:center;min-width:0;width:100%;max-width:100%;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;text-align:center;line-height:1.5}
+#config-dialog .dialog-footer{flex-wrap:wrap;gap:12px}
+.platform-tile h3,.platform-tile dd{overflow-wrap:anywhere}
+.editor-physical-parameters td:nth-child(2){min-width:100px}
+.editor-physical-parameters input,.editor-physical-parameters select{width:100%;min-width:0;max-width:100%;box-sizing:border-box;font:inherit}

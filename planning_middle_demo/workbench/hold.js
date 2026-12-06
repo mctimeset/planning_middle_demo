@@ -60,7 +60,7 @@
   function appState() {
     try { return typeof state !== 'undefined' ? state : null; } catch (e) { return null; }
   }
-  const num = (v, d = 1) => (v == null ? '—' : Number(v).toFixed(d));
+  const num = (v, d = 2) => DisplayFormat.number(v,d);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const shortPid = (pid) => String(pid || '').replace('rover_', '#');

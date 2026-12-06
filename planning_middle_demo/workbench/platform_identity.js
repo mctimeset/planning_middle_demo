@@ -5,7 +5,7 @@
     if (!unit) return '未分配';
     const raw = typeof unit === 'string' ? unit : unit.unit_id || unit.pid || unit.platform_id || '';
     const match = String(raw).match(/(?:rover_|robot_)(\d+)$/);
-    const value = typeof unit === 'object' ? unit.robot_id ?? match?.[1] : match?.[1];
+    const value = typeof unit === 'object' ? unit.robot_id ?? unit.robot_no ?? unit.no ?? match?.[1] : match?.[1];
     const number = value == null || value === '' ? NaN : Number(value);
     const kind = (typeof unit === 'object' && (unit.platform_class || unit.kind)) ||
       (number >= 1 && number <= 20 ? 'UGV' : number <= 30 ? 'TANK' : number <= 40 ? 'PLANE' : number <= 60 ? 'QUAV' : '');

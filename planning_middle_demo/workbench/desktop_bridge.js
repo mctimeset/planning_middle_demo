@@ -65,7 +65,7 @@
   window.addEventListener('scene-coordinate', function (event) {
     var p = event.detail;
     if (window.chrome && window.chrome.webview)
-      window.chrome.webview.postMessage({ type: 'coordinate', text: p ? 'X ' + p.x.toFixed(2) + '   Y ' + p.y.toFixed(2) : 'X —  Y —' });
+      window.chrome.webview.postMessage({ type: 'coordinate', text: p ? 'X ' + DisplayFormat.number(p.x) + '   Y ' + DisplayFormat.number(p.y) : 'X —  Y —' });
   });
 
   function postLegend() {

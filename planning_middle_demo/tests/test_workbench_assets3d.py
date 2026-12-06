@@ -109,10 +109,10 @@ console.log(JSON.stringify({plane:draw('PLANE'),quad:draw('QUAV'),unknown:draw('
 
     def test_unclassified_retired_id_keeps_record_without_inventing_type(self):
         from trajectory_v2 import build_replay_data
-        scenario=dict(platforms=[dict(robot_no=41,pos=[3,4])],jobs=[])
+        scenario=dict(platforms=[dict(robot_no=61,pos=[3,4])],jobs=[])
         report=dict(motion='real',platforms=[],simulated_until_s=0)
         worker=build_replay_data(scenario,report,[])['workers'][0]
-        self.assertEqual(worker['pid'],'rover_41')
+        self.assertEqual(worker['pid'],'rover_61')
         self.assertEqual(worker['start'],[3,4])
         self.assertEqual(worker['kind'],'unknown')
 

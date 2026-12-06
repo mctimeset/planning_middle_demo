@@ -3,8 +3,9 @@
   let cachedRun, cachedLength = -1, byWorker = new Map();
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c =>
     ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const number = value => value == null || !Number.isFinite(Number(value)) ? '未记录' : Number(value).toFixed(1);
-  const recoveryPhases = ['return','returned','recovered','landing','formation_return'];
+  const number = value => window.DisplayFormat ? window.DisplayFormat.number(value) :
+    value == null || !Number.isFinite(Number(value)) ? '未记录' : String(Math.round(Number(value)*100)/100);
+  const recoveryPhases = ['return','returned','recovered','landing','formation_return','safe_loiter'];
   const phaseLabels = {travel:'前往作业区', work:'执行任务', formation_wait:'集结等待',
     formation_return:'编队返程', return:'返航中', returned:'已返回出发点',
     recovered:'空中回收完成', landing:'降落中', loiter:'盘旋等待', safe_loiter:'空中待命'};
@@ -59,7 +60,7 @@
     }
     const event = feedback?.event || {};
     const poseIsCurrent = !dispatch || !dispatchedCommand || pose?.command === dispatchedCommand ||
-      ['return','returned','recovered','landing','formation_return'].includes(pose?.phase);
+      recoveryPhases.includes(pose?.phase);
     const liveJob = (poseIsCurrent ? pose?.job : null) ?? event.job_id;
     const jobId = liveJob || dispatch?.job_id || null;
     const observedFeedback=latest(feedbacks,time);
