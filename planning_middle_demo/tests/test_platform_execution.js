@@ -82,4 +82,28 @@ assert.equal(api.snapshot(run,worker,33,{command:'C2',job:'FUTURE',phase:'travel
 const feedbackOnly={report:{jobs:[]},trace:[run.trace[1]],replay:{workers:[worker]}};
 assert(api.activity(feedbackOnly,worker,8,{}).dispatched);
 assert(!api.activity(feedbackOnly,worker,4,{}).dispatched);
+// Native behavior feedback uses Chinese phases. Do not hide the actual action
+// behind a generic progress status; use recorded subsecond phase samples too.
+const nativeWorker={...worker,samples:[
+  {t:0,command:'N1',job:'PATROL',status:'accepted',phase:'travel'},
+  {t:.1,command:'N1',job:'PATROL',status:'progress',phase:'机动'},
+  {t:181.2,command:'N1',job:'PATROL',status:'progress',phase:'巡逻'}
+]};
+const nativeRun={report:{jobs:[{job_id:'PATROL'}]},replay:{workers:[nativeWorker]},trace:[
+  {kind:'job_dispatched',sim_s:0,job_id:'PATROL',pids:[worker.pid],commands:[{worker_id:worker.pid,command_id:'N1'}]},
+  {kind:'feedback_applied',sim_s:1,event:{worker_id:worker.pid,command_id:'N1',job_id:'PATROL',status:'progress',phase:'机动'}},
+  {kind:'feedback_applied',sim_s:182,event:{worker_id:worker.pid,command_id:'N1',job_id:'PATROL',status:'progress',phase:'巡逻'}}
+]};
+assert.equal(api.activity(nativeRun,nativeWorker,99,nativeWorker.samples[1]).label,'机动');
+const patrolling=api.snapshot(nativeRun,nativeWorker,181.5,nativeWorker.samples[2]);
+assert.equal(patrolling.label,'巡逻');assert.equal(patrolling.activeStage,2);
+assert.equal(patrolling.stages[2].at,181.2);
+assert(patrolling.history.every(r=>r.sim_s<=181.5));
+assert.equal(api.snapshot(nativeRun,nativeWorker,99,nativeWorker.samples[1]).stages[2].at,null);
+// Live recordings can append samples before the next feedback trace arrives.
+nativeWorker.samples.push({t:200,command:'return:rover_01',status:'progress',phase:'return'});
+assert.equal(api.snapshot(nativeRun,nativeWorker,201,nativeWorker.samples.at(-1)).stages[3].at,200);
+for(let t=201;t<230;t++)nativeRun.trace.push({kind:'behavior_event',sim_s:t,event:{kind:'return_sample',pid:worker.pid,phase:'return'}});
+assert(api.snapshot(nativeRun,nativeWorker,230,nativeWorker.samples.at(-1)).history.every(r=>r.event?.kind!=='return_sample'));
+assert.equal(api.activity(nativeRun,nativeWorker,99,{...nativeWorker.samples[1],phase:'绕障等待'}).label,'绕障等待');
 console.log('Platform identity, execution isolation, clock rewind, redispatch and live append checks passed.');
