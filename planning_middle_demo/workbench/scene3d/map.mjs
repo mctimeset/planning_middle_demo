@@ -24,7 +24,7 @@ function snapshot(){
 window.Workbench3DSource={snapshot,select(type,id){focus={type,id};$('map-selection').hidden=false;}};
 function paint(){
   $('map-clock').value=time.toFixed(1)+' / '+(run?.replay.end||0).toFixed(1)+' s';$('map-timeline').value=time;$('map-play').textContent=playing?'暂停':'执行';
-  if(focus){const worker=run?.replay.workers.find(w=>w.pid===focus.id);const p=worker&&poseAt(worker);$('map-object').textContent=p?`${focus.id} · ${worker.kind_name||worker.kind} · X ${p.x.toFixed(1)} / Y ${p.y.toFixed(1)} / Z ${(p.z||0).toFixed(1)} m`:focus.id;}
+  if(focus){const worker=run?.replay.workers.find(w=>w.pid===focus.id);const p=worker&&poseAt(worker);$('map-object').textContent=p?`${window.WorkbenchPlatforms.label(worker)} · ${window.WorkbenchPlatforms.names[worker.kind]||worker.kind} · X ${p.x.toFixed(1)} / Y ${p.y.toFixed(1)} / Z ${(p.z||0).toFixed(1)} m`:focus.id;}
 }
 async function load(id,initialTime=0,wantLive=false){
   const request=++token;clearTimeout(pollTimer);liveMode=wantLive;liveVersion='';playing=false;notice('');$('map-summary').textContent='正在加载…';
@@ -66,4 +66,4 @@ async function pollLive(id,request){
 }
 
 let last=performance.now();function tick(now){const dt=Math.min(.2,(now-last)/1000);last=now;if(playing&&run){time=Math.min(run.replay.end,time+dt*Number($('map-speed').value));if(time===run.replay.end)playing=false;}paint();requestAnimationFrame(tick);}requestAnimationFrame(tick);
-json('/api/catalog').then(catalog=>{for(const record of catalog.runs||[]){const option=document.createElement('option');option.value=record.id;option.textContent=`${catalog.scenarios?.[record.scenario]||record.scenario||'运行记录'} · ${record.done}/${record.total} 完成 · ${record.id.replace('workbench_','')}`;$('map-record').append(option);}const id=query.get('run')||'';$('map-record').value=id;if(id&&!Array.from($('map-record').options).some(o=>o.value===id))$('map-record').add(new Option(id,id));$('map-record').value=id;return load(id,query.get('t'),query.get('live')==='1');}).catch(e=>notice(e.message));
+json('/api/catalog').then(catalog=>{for(const record of catalog.runs||[]){const option=document.createElement('option');option.value=record.id;option.textContent=`${record.record?.title||catalog.scenarios?.[record.scenario]||record.scenario||'运行记录'} · ${record.done}/${record.total} 完成 · ${record.id.replace('workbench_','')}`;$('map-record').append(option);}const id=query.get('run')||'';$('map-record').value=id;if(id&&!Array.from($('map-record').options).some(o=>o.value===id))$('map-record').add(new Option(id,id));$('map-record').value=id;return load(id,query.get('t'),query.get('live')==='1');}).catch(e=>notice(e.message));

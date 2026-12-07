@@ -32,7 +32,8 @@ export function setFollow(id){
   following=id&&units.has(id)?id:null;followPosition=following?units.get(following).position.clone():null;
   qa.following=following;
   const button=document.getElementById('scene-3d-follow');
-  button.textContent=following?'退出跟随 · '+following:'跟随所选设备';button.setAttribute('aria-pressed',String(Boolean(following)));
+  const worker=window.Workbench3DSource?.snapshot()?.workers.find(row=>row.worker.pid===following)?.worker;
+  button.textContent=following?'退出跟随 · '+window.WorkbenchPlatforms.label(worker||following):'跟随所选设备';button.setAttribute('aria-pressed',String(Boolean(following)));
 }
 function focusSelected(snapshot=window.Workbench3DSource?.snapshot()){
   const selected=snapshot?.focus;if(!selected)return;
@@ -157,7 +158,7 @@ async function openRun(snapshot){
     // A separate locator remains readable at city scale; actual models keep metres.
     const marker=new THREE.Mesh(new THREE.SphereGeometry(1,10,8),new THREE.MeshBasicMaterial({color:w.kind==='QUAV'?'#b65c98':'#257b8f',transparent:true,opacity:.65,depthTest:false}));marker.renderOrder=3;marker.userData.selection={type:'worker',id:w.pid};group.add(marker);group.userData.marker=marker;group.userData.model=model;dynamicRoot.add(group);units.set(w.pid,group);
   }
-  fit();for(const {worker:w} of snapshot.workers){const obj=units.get(w.pid),tag=label(w.pid);tag.position.y=Math.max(2,extent*.012);tag.scale.set(extent*.045,extent*.009,1);obj.add(tag);obj.userData.label=tag;}if(token!==generation)return;qa.runId=run.id;qa.ready=true;qa.buildings=buildingIndex.length||buildings.length;qa.sceneBuildCount=(qa.sceneBuildCount||0)+1;qa.buildingSample=buildingIndex.reduce((best,b)=>!best||b.height_m>best.height_m?b:best,null);status.textContent=qa.geometrySource==='original-glb'?'原场景网格 · 米制坐标':'本轮冻结地图 · 米制坐标';
+  fit();for(const {worker:w} of snapshot.workers){const obj=units.get(w.pid),tag=label(window.WorkbenchPlatforms.label(w));tag.position.y=Math.max(2,extent*.012);tag.scale.set(extent*.045,extent*.009,1);obj.add(tag);obj.userData.label=tag;}if(token!==generation)return;qa.runId=run.id;qa.ready=true;qa.buildings=buildingIndex.length||buildings.length;qa.sceneBuildCount=(qa.sceneBuildCount||0)+1;qa.buildingSample=buildingIndex.reduce((best,b)=>!best||b.height_m>best.height_m?b:best,null);status.textContent=qa.geometrySource==='original-glb'?'原场景网格 · 米制坐标':'本轮冻结地图 · 米制坐标';
 }
 let routeRoot=null,lastRoutes='',lastTime=-1,lastTrail=0;
 function label(text){const c=document.createElement('canvas');c.width=256;c.height=48;const ctx=c.getContext('2d');ctx.fillStyle='#ffffffdf';ctx.fillRect(0,0,256,48);ctx.fillStyle='#20475b';ctx.font='25px sans-serif';ctx.textAlign='center';ctx.fillText(text,128,33);const material=new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false});const sprite=new THREE.Sprite(material);return sprite;}

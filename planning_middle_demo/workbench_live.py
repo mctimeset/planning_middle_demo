@@ -71,6 +71,8 @@ def config_snapshot(bundle, report, run_id, sim_s):
         unit['altitude_m'] = platform.get('z', unit.get('altitude_m', 0))
         unit['heading_rad'] = platform.get('yaw', unit.get('heading_rad', 0))
         unit['battery'] = platform.get('battery', unit.get('battery', 100))
+        if 'ammo' in platform:
+            unit['ammo'] = platform['ammo']
         if not platform['alive']:
             unit['status'] = 'LOST'
     return dict(message=bundle['message'], formation=formation, run_id=run_id,
@@ -132,7 +134,7 @@ class LiveRun:
         config['editable'] = self.editable
         config['task_types'] = editor_task_types()
         from interop.platform_profiles import editor_profiles
-        config['platform_profiles'] = editor_profiles()
+        config['platform_profiles'] = editor_profiles((config['formation'].get('meta') or {}).get('platform_parameter_overrides'))
         config['objective'] = core.custom_planner.objective
         config['deleted_task_ids'] = sorted(core.deleted_job_ids)
         by_pid = {pid_of(unit['robot_id']): unit['unit_id']
@@ -236,6 +238,15 @@ class LiveRun:
                 message[key] = payload[key]
         formation = deepcopy(base['formation'])
         formation['formation']['units'] = units
+        if 'threats' in payload:
+            from workbench_constraints import replace_threats
+            formation=replace_threats(formation,payload['threats'])
+        if 'platform_parameter_overrides' in payload:
+            from interop.profile_configuration import apply_configuration
+            formation=apply_configuration(formation,payload['platform_parameter_overrides'])
+            units=formation['formation']['units']
+            new_units={u['robot_id']:u for u in units}
+        constraints_changed=formation.get('constraints',[])!=base['formation'].get('constraints',[])
         from workbench_recon_starts import prepare_recon_starts
         # Completed tasks remain frozen; only the editable pending work is normalized.
         pending_message = dict(message, tasks=[task for task in message['tasks']
@@ -258,6 +269,11 @@ class LiveRun:
             raise ValueError('本轮需启用逐步运动与到位行为，才能添加配置动作')
         candidates = {j.job_id: j for j in build_jobs(updated)}
         changed = {jid for jid, task in incoming.items() if task != old_tasks.get(jid)}
+        if constraints_changed:
+            changed.update(jid for jid in incoming if jid not in core.succeeded_at)
+        preempt=payload.get('preempt_tasks',[])
+        if not isinstance(preempt,list) or any(j not in incoming or j in core.succeeded_at for j in preempt):raise ValueError('只能重排未完成的现有任务')
+        changed.update(preempt)
         previous_targets = {row['target_id']: row for row in bundle['message'].get('target_library', [])}
         new_targets = {row['target_id']: row for row in message.get('target_library', [])}
         changed.update(jid for jid, task in incoming.items() if jid not in core.succeeded_at
@@ -271,7 +287,7 @@ class LiveRun:
             bundle['message'], base['formation'], allow_empty_tasks=True).platforms}
         new_specs = {p.robot_id: p for p in parsed.platforms}
         modified = {platform_by_no[no].pid for no in new_units
-                    if no in old_units and old_specs[no] != new_specs[no]}
+                    if no in old_units and __import__('dataclasses').replace(old_specs[no],physical_spec=new_specs[no].physical_spec) != new_specs[no]}
         removed_pids = {pid_of(no) for no in removed}
         affected = changed | selection_changed | deleted
         stopping = [c for c in core.active.values()
@@ -321,11 +337,20 @@ class LiveRun:
             if no not in old_units or pid_of(no) not in modified:
                 continue
             platform = platform_by_no[no]
+            spec=new_specs[no]
+            platform.speed=spec.speed_mps;platform.work_rate=spec.work_rate
+            platform.motion_spec=spec.motion_spec;platform.sensor_spec=spec.sensor_spec
+            platform.payload_kg=spec.payload_kg;platform.payload=spec.payload
+            platform.sensor=spec.sensor;platform.endurance_s=spec.endurance_s
             platform.pos = (float(row['position']['x']), float(row['position']['y']))
             platform.yaw = float(row['heading_rad'])
+            platform.battery = new_specs[no].battery
+            if new_specs[no].ammo is not None:
+                platform.ammo = new_specs[no].ammo
             old_state = fleet.platforms.get(platform.pid)
             if old_state is not None:
                 old_state.update(pos=platform.pos, yaw=platform.yaw, z=float(row['altitude_m']),
+                                 battery=platform.battery, ammo=platform.ammo,
                                  disabled=row['status'] != 'READY')
                 # OFFLINE removes the member from allocation, but a member
                 # already deployed still has a physical body and must get home.
@@ -334,6 +359,12 @@ class LiveRun:
                 fleet.return_state.pop(platform.pid, None)
                 for key in ('_return_agent', '_wait_agent', '_return_watch'):
                     old_state.pop(key, None)
+                if old_state.get('return_profile'):
+                    old_state['return_profile'].update(motion=spec.motion_spec,speed=spec.speed_mps)
+                budget=old_state.get('_mission_budget')
+                if budget:
+                    budget.time_limit=min(spec.endurance_s,spec.motion_spec['mission_time_budget_s'])
+                    budget.path_limit=spec.motion_spec['mission_path_budget_m']
             else:
                 # Keep the original return location for dispatched platforms.
                 fleet.platforms[platform.pid] = dict(pos=platform.pos, yaw=platform.yaw, z=float(row['altitude_m']), battery=platform.battery, ammo=platform.ammo, active=False, dead=False)
@@ -355,7 +386,7 @@ class LiveRun:
                     z=unit.altitude_m, battery=platform.battery, ammo=platform.ammo,
                     active=False, dead=False, disabled=unit.status != 'READY',
                     return_profile=dict(can_climb=unit.is_air, speed=platform.speed,
-                                        move_cost=platform.move_cost, kind=platform.kind))
+                                        move_cost=platform.move_cost, kind=platform.kind,motion=unit.motion_spec))
         for pid in removed_pids:
             core.platforms.pop(pid, None)
             core.energy_capacity.pop(pid, None)
@@ -364,7 +395,8 @@ class LiveRun:
             fleet.home.pop(pid, None)
             fleet.return_state.pop(pid, None)
         core.custom_planner.scenario = parsed
-        core.custom_planner._cached_interop_plan = None
+        operational_change=bool(changed or selection_changed or deleted or modified or added or removed or constraints_changed)
+        if operational_change:core.custom_planner._cached_interop_plan = None
         core.custom_planner.data = self.scenario
         if hasattr(core.custom_planner, "refresh_subtasks"):
             core.custom_planner.refresh_subtasks()
@@ -373,18 +405,30 @@ class LiveRun:
         for jid in changed | selection_changed | deleted:
             handoffs.pop(jid, None)
         self.scenario['jobs'] = updated['jobs']
+        # Saved replay starts retain deployment coordinates. Runtime poses and
+        # newly edited positions are carried by the feedback/configuration log.
+        initial_positions = {p['robot_no']: p['pos'] for p in self.scenario['platforms']}
+        for platform in updated['platforms']:
+            if platform['robot_no'] in initial_positions:
+                platform['pos'] = deepcopy(initial_positions[platform['robot_no']])
+        self.scenario['platforms'] = updated['platforms']
         self.scenario['_meta'].pop('observation_targets', None)
         if 'observation_targets' in updated['_meta']:
             self.scenario['_meta']['observation_targets'] = updated['_meta']['observation_targets']
         fleet.interop_jobs = {j['job_id'] for j in updated['jobs']}
         fleet.behavior_params = {j['job_id']: j.get('_behavior', {}) for j in updated['jobs']}
+        if (constraints_changed or modified) and fleet.nav is not None:
+            from interop.runtime import nav_from_scenario
+            fleet.nav=nav_from_scenario(parsed,avoid_threats=core.custom_planner.objective in ('exposure','dispersion'))
+            from workbench_constraints import invalidate_return_routes
+            invalidate_return_routes(fleet)
 
         bundle.update(message=message, formation=formation)
-        core.pending.append(('config_updated', '工作台配置更新'))
+        if operational_change:core.pending.append(('config_updated', '工作台配置更新'))
         self.revision += 1
         core.record('config_updated', revision=self.revision,
                     interrupted_commands=interrupted_commands,
-                    config_changed=bool(changed or selection_changed or deleted or added or removed or modified), jobs=sorted(changed | selection_changed),
+                    config_changed=bool(constraints_changed or changed or selection_changed or deleted or added or removed or modified), jobs=sorted(changed | selection_changed),
                     platforms=sorted(modified), restarted=sorted(interrupted - deleted),
                     added_platforms=sorted(added), removed_platforms=sorted(removed),
                     deleted=sorted(deleted), excluded=sorted(excluded),
@@ -394,7 +438,7 @@ class LiveRun:
         seed_path = self.directory / SEED_FILE
         if getattr(self, 'persist_history', True) and seed_path.is_file():
             seed = read_json(seed_path)
-            changes = {key: deepcopy(payload[key]) for key in ('tasks','units','targets','delete_tasks','exclude_tasks') if key in payload}
+            changes = {key: deepcopy(payload[key]) for key in ('tasks','units','targets','delete_tasks','exclude_tasks','threats','platform_parameter_overrides') if key in payload}
             seed['history'].append(dict(at_s=self.paused_sim_s, changes=changes))
             write_json(seed_path, seed)
         self.paused = False

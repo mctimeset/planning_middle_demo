@@ -111,7 +111,8 @@ class DynamicFleetReplanningTests(unittest.TestCase):
         message['tasks'][0].update(min_units=1, max_units=1,
                                   target={'target_list': [[90, 0]]})
         formation = _formation([_ugv(1, x=-40), _ugv(2, x=-40, y=20)])
-        formation['meta']['enforce_platform_profiles'] = True
+        formation['meta'].update(enforce_platform_profiles=True,
+            scene_bounds=[-200, -100, 200, 100], grid_bounds_m=[-200, -100, 200, 100])
         parsed = parse_message(message, formation)
         data = to_v2_dict(parsed, message, formation)
         retired = []
@@ -150,7 +151,8 @@ class DynamicFleetReplanningTests(unittest.TestCase):
                                   target={'target_list': [[90, 0]]})
         formation = _formation([_ugv(1, x=-40),
             dict(_ugv(2, x=-40, y=20), status='OFFLINE')])
-        formation['meta']['enforce_platform_profiles'] = True
+        formation['meta'].update(enforce_platform_profiles=True,
+            scene_bounds=[-200, -100, 200, 100], grid_bounds_m=[-200, -100, 200, 100])
         parsed = parse_message(message, formation)
         data = to_v2_dict(parsed, message, formation)
         with tempfile.TemporaryDirectory() as directory:

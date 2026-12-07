@@ -1218,6 +1218,8 @@ class Planner(object):
         return chosen, "; ".join(details[:3])
 
     def _unassign(self, subtask: Subtask, reason: str, detail: str) -> None:
+        access_error=(self.scenario.meta or {}).get('task_access_failures',{}).get(subtask.subtask_id)
+        if access_error and reason in ('NO_GO','NO_ROUTE'):detail=access_error+'；'+detail
         self.unassigned.append({
             "subtask_id": subtask.subtask_id,
             "parent_task_id": subtask.parent_task_id,

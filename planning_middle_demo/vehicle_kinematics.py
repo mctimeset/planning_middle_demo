@@ -13,11 +13,11 @@
 
 单位：米、秒、弧度。规划侧场景单位默认 1 单位 = 1 米（编成表 cell_size_m）。
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 import math
 from typing import Optional
 from functools import lru_cache
-from collections import UserDict
+from collections import UserDict, OrderedDict
 from enum import Enum
 
 from interop.platform_profiles import profile_for
@@ -49,7 +49,8 @@ class _TrackedParams(UserDict):
 
 @lru_cache(maxsize=5)
 def _motion_profile(kind):
-    profile=profile_for(kind)
+    from interop.profile_configuration import runtime_profile
+    profile=dict(runtime_profile(kind))
     for section in ('planning','turning_rule'):
         profile[section]=_TrackedParams(profile[section])
     return profile
@@ -73,6 +74,7 @@ class KinematicLimits:
     max_descent_rate: float
     min_altitude_agl: Optional[float]
     max_altitude_agl: Optional[float]
+    profile: dict = field(default=None,compare=False,repr=False)
 
 
 @lru_cache(maxsize=512)
@@ -96,15 +98,32 @@ _TURN_FIELDS=('radius_floor_m','speed_exponent','min_continuous_speed_mps')
 
 
 class _LimitSpec:
-    __slots__=('planning','turning')
-    def __init__(self,planning,turning):
+    __slots__=('planning','turning','profile')
+    def __init__(self,planning,turning,profile):
+        self.profile=profile
         self.planning=tuple(planning.get(key,_MISSING) for key in _LIMIT_FIELDS)
         self.turning=tuple(turning.get(key,_MISSING) for key in _TURN_FIELDS)
 
 
 @lru_cache(maxsize=1024)
 def _calculate_spec_limits(kind,speed,spec):
-    return _calculate_limits(kind,speed,spec.planning,spec.turning)
+    return replace(_calculate_limits(kind,speed,spec.planning,spec.turning),profile=spec.profile)
+
+
+_BOUND_LIMITS=OrderedDict()
+
+
+def _bind_profile(limits,profile):
+    # Equal kinematics may still have different envelopes or turn rules.
+    # Retaining the profile also prevents identity reuse while cached.
+    key=(id(profile),limits)
+    cached=_BOUND_LIMITS.get(key)
+    if cached is None:
+        cached=replace(limits,profile=profile)
+        if len(_BOUND_LIMITS)>=1024:
+            _BOUND_LIMITS.popitem(last=False)
+        _BOUND_LIMITS[key]=cached
+    return cached
 
 
 
@@ -133,7 +152,9 @@ def limits_for(platform, speed_mps=None):
     kind = _kind_of(platform)
     speed = _speed_of(platform, speed_mps)
     try:
-        profile = _motion_profile(kind or 'UGV')
+        from interop.profile_configuration import runtime_profile
+        profile = (runtime_profile(platform) if getattr(platform,'motion_spec',None)
+                   else _motion_profile(kind or 'UGV'))
     except ValueError:
         if kind and str(kind).upper() not in ('', 'UGV', 'TANK', 'PLANE', 'QUAV'):
             raise
@@ -144,12 +165,12 @@ def limits_for(platform, speed_mps=None):
         revision=(planning._revision,rule._token,rule._revision)
         cached=getattr(planning,'_limit_spec',None)
         if cached is None or cached[0]!=revision:
-            cached=(revision,_LimitSpec(planning,rule))
+            cached=(revision,_LimitSpec(planning,rule,profile))
             planning._limit_spec=cached
         return _calculate_spec_limits(kind,speed,cached[1])
-    return _calculate_limits(kind,speed,
+    return _bind_profile(_calculate_limits(kind,speed,
         tuple(planning.get(key,_MISSING) for key in _LIMIT_FIELDS),
-        tuple(rule.get(key,_MISSING) for key in _TURN_FIELDS))
+        tuple(rule.get(key,_MISSING) for key in _TURN_FIELDS)),profile)
 
 
 @lru_cache(maxsize=1024)

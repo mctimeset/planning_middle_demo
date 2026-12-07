@@ -31,3 +31,49 @@ main{margin:0 auto;max-width:1800px;padding:16px 24px 0}.run-strip{margin-bottom
 .platform-process-note {font-size:11px;line-height:1.6;color:#81968a;margin-top:12px}
 #rail-platform-execution .order-meta {flex-wrap:wrap}
 #rail-platform-execution .order-meta span {white-space:normal;overflow-wrap:anywhere}
+.platform-selection-tools{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.platform-selection-tools>strong{font-size:13px;color:#285e50}
+.platform-scope-filters{display:flex;gap:4px;background:#edf3ef;border-radius:7px;padding:3px}
+.platform-scope-filters button{border:0;background:transparent;padding:6px 10px;border-radius:5px;color:#6e8478;font:inherit;cursor:pointer}
+.platform-scope-filters button.active{color:#176d57;background:#fff;box-shadow:0 1px 3px #153d2420;font-weight:600}
+.platform-process-summary{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:10px 0;font-size:11px}
+.platform-dispatch-badge{border-radius:20px;background:#e8f5ee;color:#167151;padding:4px 9px;font-weight:600}
+.platform-dispatch-badge.idle{background:#edf0ed;color:#758277}
+.platform-stage-track{list-style:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:14px 0 18px;padding:0;gap:0}
+.platform-stage-track li{position:relative;text-align:center;min-width:0}
+.platform-stage-track li+li:before{content:'';position:absolute;top:12px;left:-50%;right:50%;height:2px;background:#e2e9e3}
+.platform-stage-track button{border:0;background:transparent;position:relative;color:#94a298;font:inherit;display:flex;flex-direction:column;align-items:center;gap:5px;width:100%;padding:0;cursor:pointer}
+.platform-stage-track button:disabled{cursor:default}
+.platform-stage-track i{font-style:normal;width:25px;height:25px;line-height:25px;background:#edf1ed;border:2px solid #fff;border-radius:50%;font-size:11px;box-sizing:content-box}
+.platform-stage-track b{font-size:12px;font-weight:500}
+.platform-stage-track small{font-size:10px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.platform-stage-track .observed button{color:#3f8871}
+.platform-stage-track .observed i{background:#dff0e6}
+.platform-stage-track .current button{color:#147457;font-weight:700}
+.platform-stage-track .current i{background:#21826a;color:white;box-shadow:0 0 0 2px #d9ece1}
+.platform-stage-track .current b{font-weight:700}
+.platform-process-events{padding-left:3px;max-height:265px}
+.platform-process-event{border:0;border-left:2px solid #c8dfd1;border-radius:0;background:#f6faf7;position:relative;margin-left:4px;padding:9px 10px}
+.platform-process-event:before{content:'';width:6px;height:6px;background:#72aa92;border-radius:50%;position:absolute;left:-4px;top:14px}
+.platform-process-extra{font-size:11px;color:#71877b;border-top:1px solid #e4ece6;margin-top:12px;padding-top:10px}
+.platform-process-extra summary{cursor:pointer}
+.platform-process-extra p{margin:7px 0}
+.rail-detail-body dl.platform-process-metrics,.platform-process-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+.platform-empty-state{padding:22px 10px;text-align:center;color:#72897b;line-height:1.7}
+.platform-empty-state p{font-size:12px}
+.platform-availability.is-dispatched{color:#187b5e;font-weight:600}
+
+
+/* Keep the existing interface entry in the document header flow. */
+.sidebar{flex-wrap:wrap;gap:14px}.sidebar nav{flex-wrap:wrap;min-width:0}.sidebar .connection{min-width:0;overflow-wrap:anywhere}#interfaces-link{flex:none;white-space:nowrap;text-decoration:none}.platform-specs{border-top:1px solid var(--line);padding-top:10px}.platform-tile h4{margin:12px 0 6px}.platform-specs dd{overflow-wrap:anywhere}#runs-table small{max-width:520px}
+@media(max-width:1100px){.sidebar nav{order:3;flex-basis:100%}.sidebar .connection{flex:1;font-size:11px}#interfaces-link{margin-left:auto}}
+
+/* Existing report downloads wrap within the available card width. */
+#page-runs .report-grid>*{min-width:0}
+#gazebo-card{align-self:start}
+#gazebo-card .report-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+#gazebo-card .report-actions .button{display:flex;align-items:center;justify-content:center;min-width:0;width:100%;max-width:100%;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;text-align:center;line-height:1.5}
+#config-dialog .dialog-footer{flex-wrap:wrap;gap:12px}
+.platform-tile h3,.platform-tile dd{overflow-wrap:anywhere}
+.editor-physical-parameters td:nth-child(2){min-width:100px}
+.editor-physical-parameters input,.editor-physical-parameters select{width:100%;min-width:0;max-width:100%;box-sizing:border-box;font:inherit}

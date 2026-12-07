@@ -91,21 +91,10 @@ class ConfigTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_config(dict(scenario=key, motion='teleport'))
 
-    def test_default_run_prefers_multi_task_interop(self):
+    def test_default_run_uses_latest_available_record(self):
         catalog = Workbench().catalog()
-        # 默认运行规则：优先多任务融合层运行，其次其它融合层运行，再其次
-        # asl_city / 任意行为运行。单任务的区域封控运行不抢占首页——它自己的
-        # 控制画面从该运行的地图工具条"区域封控视图"进入。
-        interop_multi = [r for r in catalog['runs']
-                         if r.get('planner') == 'interop'
-                         and int(r.get('total') or 0) >= 2]
-        interop = [r for r in catalog['runs'] if r.get('planner') == 'interop']
-        asl = [r for r in catalog['runs']
-               if r['behavior_details'] and r.get('scenario') == 'asl_city']
-        detailed = [r for r in catalog['runs'] if r['behavior_details']]
-        pool = interop_multi or interop or asl or detailed
-        expected = pool[0]['id'] if pool else None
-        self.assertEqual(catalog['default_run'], expected)
+        expected=next((r['id'] for r in catalog['runs'] if r['available']),None)
+        self.assertEqual(catalog['default_run'],expected)
 
     def test_detailed_record_has_global_route_times(self):
         catalog = Workbench().catalog()

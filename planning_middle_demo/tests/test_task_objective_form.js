@@ -47,7 +47,7 @@ const context=vm.createContext({console,Element,objectiveInput,tasks,targets,sou
   taskDependencies:()=>({el:new Element(),get:()=>[],refresh:noop}),
   taskTools:()=>({box:new Element(),invalidate:noop,repaint:noop,renderSlots:noop}),
   refreshObservationLinks:noop,syncTargets:noop,showError:error=>{throw Error(error)},
-  button:()=>new Element('button'),targetCard:noop,classNames:{},
+  button:()=>new Element('button'),targetCard:noop,classNames:{UGV:'无人履带战车',TANK:'重型主战坦克',PLANE:'固定翼无人机',QUAV:'四旋翼无人机'},
   card:(parent,_,included)=>{const row=new Element(),details=new Element('details'),fields=new Element();
     const enabled=new Element('input');enabled.checked=included;row.append(enabled,details);
     details.append(new Element('summary'),fields);parent.append(row);return {row,details,fields,enabled};}
@@ -58,7 +58,8 @@ const onDefaultChange=source.slice(source.indexOf("  objectiveInput.addEventList
 const cardCode=source.slice(source.indexOf('  function taskCard('),source.indexOf('  const sensorNames ='));
 const draftCode=source.slice(source.indexOf('  function createTaskDraft('),source.indexOf('  addTask.onclick ='));
 const syncCode=source.slice(source.indexOf('  function syncObjectiveFromConfig('),source.indexOf('  const compareButton='));
-vm.runInContext(settings+onDefaultChange+cardCode+draftCode+syncCode+
+const radiusCode=source.slice(source.indexOf('  function sensorRadius('),source.indexOf('  function taskMap('));
+vm.runInContext(radiusCode+settings+onDefaultChange+cardCode+draftCode+syncCode+
   '\nglobalThis.form={taskCard,createTaskDraft,syncObjectiveFromConfig};',context);
 const row=details=>details.parentElement;
 const setGoal=(item,goal)=>{item.objectiveNode.value=goal;item.objectiveNode.dispatchEvent({type:'change',bubbles:true});};
@@ -101,3 +102,13 @@ assert(!source.includes('手动设置本任务权重'));
 assert(!source.includes('填入说明文档预设'));
 assert(!source.includes("selectRow('权重方式'"));
 console.log('PASS: task form defaults, independent A/B/C, save/reload, single edit, type change, live edit, completed lock, no manual weights');
+
+const radiusRows=tasks.children.filter(item=>item.getConfig);
+const firstRadius=radiusRows[0].sensorRadii();
+assert.equal(Object.keys(firstRadius).length,4);
+const radiusInputs=radiusRows[0].querySelectorAll('input').filter(input=>input.dataset.sensorClass);
+radiusInputs.find(input=>input.dataset.sensorClass==='UGV').value='19.25';
+assert.equal(radiusRows[0].getConfig().params.sensor_radius_by_class_m.UGV,19.25);
+assert.notEqual(radiusRows[1].getConfig().params.sensor_radius_by_class_m.UGV,19.25);
+assert.equal(radiusRows[0].getConfig().params.sensor_radius_by_class_m.QUAV,firstRadius.QUAV);
+console.log('PASS: four class radii remain independent between task forms');

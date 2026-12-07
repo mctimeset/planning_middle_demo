@@ -195,9 +195,10 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(fleet.FLEET_SIZE, 50)
         self.assertEqual(fleet.kind_of(1), "UGV")
         self.assertEqual(fleet.kind_of(31), "PLANE")
-        self.assertEqual(fleet.kind_of(51), "QUAV")
+        self.assertEqual(fleet.kind_of(41), "QUAV")
+        self.assertEqual(fleet.kind_of(50), "QUAV")
         with self.assertRaises(ValueError):
-            fleet.kind_of(41)
+            fleet.kind_of(51)
         self.assertEqual(fleet.topic_of(7),
                          "/container_00/robot_007/cmd_vel")
         self.assertTrue(fleet.PLANNING_PARAMS["PLANE"]["can_climb"])

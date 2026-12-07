@@ -7,6 +7,19 @@ import vehicle_kinematics as motion
 
 
 class MotionLimitCacheTests(unittest.TestCase):
+    def test_equal_kinematics_keep_each_custom_body_profile(self):
+        from types import SimpleNamespace
+        from interop.platform_profiles import motion_spec_for
+        first_spec=motion_spec_for('UGV')
+        second_spec=copy.deepcopy(first_spec)
+        second_spec['envelope']['width_m']*=2
+        first=motion.limits_for(SimpleNamespace(kind='UGV',motion_spec=first_spec),8)
+        second=motion.limits_for(SimpleNamespace(kind='UGV',motion_spec=second_spec),8)
+        self.assertEqual(first.max_speed,second.max_speed)
+        self.assertEqual(second.profile['envelope']['width_m'],
+                         first.profile['envelope']['width_m']*2)
+        self.assertIsNot(first,second)
+
     def test_cached_limits_stay_frozen_and_follow_profile_changes(self):
         profile=copy.deepcopy(motion._motion_profile('UGV'))
         with patch.object(motion,'_motion_profile',return_value=profile):

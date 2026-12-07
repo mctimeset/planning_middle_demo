@@ -69,7 +69,7 @@
     try { return typeof taskPalette !== 'undefined' ? taskPalette : ['#288d79']; }
     catch (e) { return ['#288d79']; }
   }
-  const num = (v, d = 1) => (v == null ? '—' : Number(v).toFixed(d));
+  const num = (v, d = 2) => DisplayFormat.number(v,d);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const roleName = (role) => {

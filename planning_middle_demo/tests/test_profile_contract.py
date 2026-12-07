@@ -88,10 +88,11 @@ class ProfileContractTests(unittest.TestCase):
         message, formation = inputs()
         platform = parse_message(message, formation).platforms[0]
         self.assertTrue(platform.is_air)
-        self.assertEqual(fleet.kind_of(51), 'QUAV')
+        self.assertEqual(fleet.kind_of(41), 'QUAV')
+        self.assertEqual(fleet.kind_of(50), 'QUAV')
         self.assertEqual(fleet.kind_of(31), 'PLANE')
         with self.assertRaises(ValueError):
-            fleet.kind_of(41)
+            fleet.kind_of(51)
         self.assertEqual(platform.motion_spec['mission_path_budget_m'], 14400)
         for key, value in [
                 ('speed_mps', 21), ('altitude_m', 121),
@@ -300,7 +301,7 @@ class ProfileContractTests(unittest.TestCase):
             setattr(fleet, 'motion_recorder', record))
         self.assertTrue(report['all_succeeded'], str(report.get('jobs')))
         self.assertTrue(report['return_complete'], str(report['returns']))
-        budget = report['mission_budgets']['rover_51']
+        budget = report['mission_budgets']['rover_41']
         self.assertAlmostEqual(
             budget['used_path_m'],
             sum(math.dist(a[:3], b[:3]) for _, _, _, _, a, b in rows),
@@ -311,7 +312,7 @@ class ProfileContractTests(unittest.TestCase):
         self.assertFalse(any(row[3] == 'landing' for row in rows))
         self.assertEqual(min(row[1] for row in rows), 0.0)
         self.assertEqual(
-            report['returns']['rover_51']['recovery_mode'], 'air_hold')
+            report['returns']['rover_41']['recovery_mode'], 'air_hold')
 
     def test_progress_only_mode_also_records_motion_and_budget(self):
         from interop.runtime import InteropPlanner, to_v2_dict, nav_from_scenario
@@ -326,7 +327,7 @@ class ProfileContractTests(unittest.TestCase):
             before_tick=lambda core, fleet, now:
             setattr(fleet, 'motion_recorder', lambda *row: rows.append(row)))
         self.assertTrue(rows)
-        budget = report['mission_budgets']['rover_51']
+        budget = report['mission_budgets']['rover_41']
         self.assertAlmostEqual(
             budget['used_path_m'],
             sum(math.dist(row[4][:3], row[5][:3]) for row in rows))

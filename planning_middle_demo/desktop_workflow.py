@@ -129,8 +129,11 @@ def validate_draft(backend, payload, *, materialize_inputs=True, place_template=
             'request', 'message', 'formation', 'targets'}:
         raise ValueError('配置只能包含 request、message、formation 和 targets')
     request = backend.validate_config(payload.get('request'))
-    message = deepcopy(payload.get('message'))
-    formation = deepcopy(payload.get('formation'))
+    from interop.identifiers import normalize_robot_document
+    message,formation = normalize_robot_document([payload.get('message'),payload.get('formation')])
+    if formation and (formation.get('meta') or {}).get('platform_parameter_overrides'):
+        from interop.profile_configuration import apply_configuration
+        formation=apply_configuration(formation,formation['meta']['platform_parameter_overrides'])
     if request['scenario'] in backend.INTEROP_SCENARIOS:
         from interop.message import parse_message
         if not isinstance(message, dict) or not isinstance(formation, dict):

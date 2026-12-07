@@ -1652,6 +1652,9 @@ class PatrolBehavior(Behavior):
                     loiter_radius[pid] = 0.0
                 else:
                     targets[pid] = poses[pid][:2]
+                    if (self.platform_caps.get(pid) or {}).get('kind')=='QUAV':
+                        targets[pid]=self.cooperative_hold_targets.setdefault(pid,tuple(poses[pid][:2]))
+                        loiter_radius[pid]=20.0
                 self.cooperative_waiting_pids.add(pid)
                 continue
             # Once this member has completed its share, hold instead of
@@ -1672,6 +1675,9 @@ class PatrolBehavior(Behavior):
                         targets[pid] = slot
                     else:
                         targets[pid] = poses[pid][:2]
+                        if (self.platform_caps.get(pid) or {}).get('kind')=='QUAV':
+                            targets[pid]=self.cooperative_hold_targets.setdefault(pid,tuple(poses[pid][:2]))
+                            loiter_radius[pid]=20.0
                         self.cooperative_waiting_pids.add(pid)
                 continue
             self.cooperative_hold_targets.pop(pid, None)
@@ -2749,7 +2755,7 @@ class ContainmentBehavior(Behavior):
             period = max(20.0, float(p['patrol_period_s']))
             # 振幅同时受"段长"和"巡视速度"约束：正弦扫掠的峰值线速度是
             # amp·2π/period，不封顶会出现 100 m 段上 5 m/s 的"飞奔"。
-            amp = min(span / 2.0 - 10.0,
+            amp = min(max(0.0,span / 2.0 - 1.0),
                       float(p['patrol_speed_mps']) * period / (2 * math.pi))
             amp = max(0.0, amp)
             s = (s0 + s1) / 2.0 + amp * math.sin(2 * math.pi * t / period + phase)
@@ -4251,6 +4257,10 @@ class AreaReconBehavior(ReconBehavior):
                 self._target_watch.pop(pid, None)
                 self.claimed[pid] = self._next_cell(pid, poses[pid])
             targets[pid] = self.claimed[pid] or poses[pid]
+            if self.claimed[pid] is None and (self.platform_caps.get(pid) or {}).get('kind')=='QUAV':
+                centers=getattr(self,'_scan_hold_centers',None)
+                if centers is None:centers=self._scan_hold_centers={}
+                targets[pid]=centers.setdefault(pid,tuple(poses[pid][:2]));loiter_radius[pid]=16.0
         if follow_point is not None:
             targets[follow_pid] = follow_point
             if self.target_sample and 'orbit_radius' in self.target_sample:

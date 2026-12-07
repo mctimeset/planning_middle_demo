@@ -89,21 +89,22 @@ def profile_for(platform_class):
     return result
 
 
-def physical_for(platform_class):
-    profile=profile_for(platform_class)
+def physical_for(platform_class, profile=None):
+    profile=profile or profile_for(platform_class)
     return dict(model=profile['model'],platform_id=profile['platform_id'],
         **{section:{k:record['value'] for k,record in profile[section].items()}
            for section in ('basic_parameters','kinematic_parameters','supplementary_parameters')})
 
 
-def editor_profiles():
+def editor_profiles(overrides=None):
     """One server-owned four-class catalog, shared by new/live/replay editors."""
     from .message import PHYSICAL_PROFILE_DEFAULTS, CLASS_BASE_PROFILE
     result={}
     for kind in CLASS_PROFILE_IDS:
-        profile=profile_for(kind);reference=_references_by_id()[CLASS_PROFILE_IDS[kind]]
+        from .profile_configuration import resolved_profile, binding, CLASS_NAMES
+        profile=resolved_profile(kind,overrides);reference=_references_by_id()[CLASS_PROFILE_IDS[kind]]
         result[kind]=dict(model=profile['model'],name=profile['platform_name'],
-            motion=motion_spec_for(kind),envelope=profile['envelope'],
+            motion=motion_spec_for(kind,profile),envelope=profile['envelope'],
             speed_mps=profile['planning']['planning_speed_mps'],
             endurance_s=profile['planning']['mission_time_budget_s'],
             payload=CLASS_BASE_PROFILE[kind]['payload'],
@@ -115,11 +116,13 @@ def editor_profiles():
                         for key,r in profile[section].items()])
     summary=_restore_precision(json.loads((PROFILE_PATH.parent/'platform_planning_summary.json').read_text(encoding='utf8')))
     for kind,entry in result.items():
-        profile=profile_for(kind)
+        profile=resolved_profile(kind,overrides)
         for field in summary['fields']:
             section,key=field['key'].split('.')
             if section in profile and key in profile[section]:
                 entry['parameters'].append(dict(key='planning_summary.'+field['key'],name=field['name'],unit=field['unit'],value=profile[section][key],status='available',value_type='boolean' if type(profile[section][key]) is bool else 'number'))
+        entry['name']=CLASS_NAMES[kind]
+        for row in entry['parameters']:row['edit_key']=binding(kind,row['key'])
     return result
 
 
@@ -135,9 +138,9 @@ def envelope_for(platform_class):
     return dict(profile_for(platform_class)["envelope"])
 
 
-def motion_spec_for(platform_class):
+def motion_spec_for(platform_class, profile=None):
     """Project the canonical document into the existing 4.2 motion fields."""
-    profile = profile_for(platform_class)
+    profile = profile or profile_for(platform_class)
     planning = profile["planning"]
     turning = profile["turning_rule"]
     planning_speed = float(planning["planning_speed_mps"])
@@ -155,6 +158,7 @@ def motion_spec_for(platform_class):
         )
         yaw_rates.append(min_continuous / continuous_radius)
     result = {
+        "planning_speed_mps": planning_speed,
         "max_speed_mps": float(planning.get('max_speed_mps', planning_speed)),
         "min_speed_mps": min_continuous,
         "max_accel_mps2": float(planning["max_acceleration_mps2"]),

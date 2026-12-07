@@ -120,7 +120,7 @@ function drawGrid(context, W, H, project, scale, cx, cy) {
       const x=Math.min(...points.map(p=>p[0])), y=Math.min(...points.map(p=>p[1]));
       // “仅对空”等措辞直接说明平台适用范围，避免地面平台经过空中威胁框时
       // 被误解为违反了执行约束。
-      const text='威胁区 I='+Number(threat.intensity).toFixed(2)+' · '+style.text;
+      const text='威胁区 I='+DisplayFormat.number(threat.intensity)+' · '+style.text;
       ctx.font='10px "Microsoft YaHei"';ctx.fillStyle=style.labelFill;ctx.fillRect(x,y-17,ctx.measureText(text).width+8,16);ctx.fillStyle=style.labelText;ctx.fillText(text,x+4,y-5);
     }
     const workers = (run.replay || {}).workers || [];

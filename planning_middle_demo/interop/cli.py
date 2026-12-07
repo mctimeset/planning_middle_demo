@@ -284,6 +284,130 @@ def cmd_sdf(args) -> int:
     return 0
 
 
+def cmd_zkk_task(args) -> int:
+    """11_safe 顶级任务 → 4.1 message.json（可直接交给 plan/demo）。"""
+    from .console_api import parse_top_task
+    from .platform_protocol import PlatformLinkConfig
+    payload = load_json(args.payload)
+    config = PlatformLinkConfig.load(args.link_config or None)
+    top = parse_top_task(payload, config)
+    message = top.to_message(config, issued_at=args.issued_at or None)
+    report = {"top_task": top.to_dict(), "message": message,
+              "goal_mapping": config.get("goal_type_map.%d" % top.goal_type)}
+    if args.formation:
+        scenario = parse_message(message, load_json(args.formation))
+        report["input_contract"] = {
+            "schema_version": scenario.schema_version,
+            "formation_id": scenario.formation_id,
+            "tasks": len(scenario.tasks),
+            "platforms": len(scenario.platforms),
+            "task_type": scenario.tasks[0].task_type,
+            "target": scenario.tasks[0].target,
+        }
+    os.makedirs(args.out, exist_ok=True)
+    message_path = os.path.join(args.out, "message.json")
+    with open(message_path, "w", encoding="utf-8") as fh:
+        json.dump(message, fh, ensure_ascii=False, indent=2)
+    conversion_path = os.path.join(args.out, "conversion.json")
+    with open(conversion_path, "w", encoding="utf-8") as fh:
+        json.dump(report, fh, ensure_ascii=False, indent=2)
+    print("goal_type=%d → %s；任务 %s" % (
+        top.goal_type, message["tasks"][0]["task_type"], top.goal_id))
+    print("消息：%s" % os.path.abspath(message_path))
+    print("转换说明：%s" % os.path.abspath(conversion_path))
+    return 0
+
+def cmd_zkk_command(args) -> int:
+    """11_safe 人工 ZKK 命令 → A2U/A2UAV 帧（不实际发送）。"""
+    from .console_api import parse_manual_command
+    from .platform_protocol import PlatformLink, PlatformLinkConfig
+    payload = load_json(args.payload)
+    config = PlatformLinkConfig.load(args.link_config or None)
+    link = PlatformLink.from_formation(load_json(args.formation), config=config,
+                                       battle_id=args.battle_id or None,
+                                       team_id=args.team_id)
+    command = parse_manual_command(payload, config)
+    frames = command.to_frames(link, now=0)
+    os.makedirs(args.out, exist_ok=True)
+    frames_path = os.path.join(args.out, "platform_frames.json")
+    with open(frames_path, "w", encoding="utf-8") as fh:
+        json.dump({"command": command.to_dict(), "frames": frames},
+                  fh, ensure_ascii=False, indent=2)
+    for frame in frames:
+        print("%s CarID=%s seq=%d" % (frame["msg_type"], frame["object_id"],
+                                      frame["seq"]))
+    print("平台指令：%s" % os.path.abspath(frames_path))
+    return 0
+
+def cmd_zkk_replan(args) -> int:
+    """11_safe 人工 ZKK 命令 → 编辑配置草稿（可选直接交给工作台重规划）。"""
+    import urllib.request
+    from .platform_protocol import PlatformLinkConfig
+    from .zkk_command_edit import build_command_edit
+    payload = load_json(args.payload)
+    config = PlatformLinkConfig.load(args.link_config or None)
+    base = None
+    if args.message and args.formation:
+        base = dict(mode="run", run_id=args.base_run or None,
+                    scenario="zkk_task", request=None,
+                    message=load_json(args.message),
+                    formation=load_json(args.formation))
+    prepared = build_command_edit(payload, base=base, config=config)
+    os.makedirs(args.out, exist_ok=True)
+    edit = dict(format="zkk-command-edit-config/v1",
+                source_run=prepared["edit"]["source_run"],
+                tasks=prepared["edit"]["tasks"],
+                units=prepared["edit"]["units"],
+                targets=prepared["edit"]["targets"])
+    for name, value in (("edit_config.json", edit),
+                        ("request.json", prepared["request"]),
+                        ("message.json", prepared["message"]),
+                        ("formation.json", prepared["formation"]),
+                        ("zkk_command_adaptation.json", prepared["adaptation"])):
+        with open(os.path.join(args.out, name), "w", encoding="utf-8") as fh:
+            json.dump(value, fh, ensure_ascii=False, indent=2)
+    report = prepared["adaptation"]
+    print("命令 %s（type=%d index=%d）→ 任务 %s（%s）"
+          % (report["command"]["text"], report["command"]["type"],
+             report["command"]["index"], report["mapping"]["task_id"],
+             report["mapping"]["task_label"]))
+    for row in report["seats"]:
+        print("  席位 %-14s ← %s（CarID %s）"
+              % (row["slot"], row["unit_id"], row["car_id"]))
+    for row in report["sections"]["red_target"]:
+        print("  红方目标 %s ← %s" % (row["slot"], row["target_id"]))
+    for warning in report["warnings"]:
+        print("  提示：%s" % warning)
+    print("编辑配置：%s" % os.path.abspath(os.path.join(args.out, "edit_config.json")))
+    if args.workbench_url:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        request = urllib.request.Request(
+            args.workbench_url.rstrip("/") + "/api/zkk/command", data=body,
+            headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(request, timeout=120) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        with open(os.path.join(args.out, "workbench_response.json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump(result, fh, ensure_ascii=False, indent=2)
+        run = result.get("run") or {}
+        print("工作台运行：%s（%s）"
+              % (run.get("id"), result.get("execution_state")))
+    return 0
+
+def cmd_gateway(args) -> int:
+    """启动 11_safe + 22_need 本地接口网关。"""
+    from .gateway import Gateway, serve_ports
+    from .platform_protocol import PlatformLinkConfig
+    formation = load_json(args.formation) if args.formation else None
+    config = PlatformLinkConfig.load(args.link_config or None)
+    gateway = Gateway(formation=formation, config=config,
+                      battle_id=args.battle_id or None, team_id=args.team_id,
+                      workbench_url=args.workbench_url or None)
+    ports = ((args.port,) if args.port is not None
+             else (args.top_port, args.command_port))
+    serve_ports(gateway, host=args.host, ports=ports)
+    return 0
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m interop.cli",
@@ -340,6 +464,61 @@ def build_parser() -> argparse.ArgumentParser:
                       help="到位后运行基座行为状态机（区域封控的占位/警告/拦阻"
                            "等任务段动作只有开启后才会执行）")
     demo.set_defaults(func=cmd_demo)
+
+    zkk_task = sub.add_parser(
+        "zkk-task", help="11_safe 顶级任务下发 → 4.1 message.json")
+    zkk_task.add_argument("--payload", required=True,
+                          help="11_safe 顶级任务 JSON")
+    zkk_task.add_argument("--formation", default="",
+                          help="编成表；给出时做 4.1 契约校验")
+    zkk_task.add_argument("--out", required=True)
+    zkk_task.add_argument("--link-config", default="")
+    zkk_task.add_argument("--issued-at", default="",
+                          help="ISO 8601；缺省用当前时间")
+    zkk_task.set_defaults(func=cmd_zkk_task)
+
+    zkk_command = sub.add_parser(
+        "zkk-command", help="11_safe 人工 ZKK 命令 → A2U/A2UAV 帧")
+    zkk_command.add_argument("--payload", required=True)
+    zkk_command.add_argument("--formation", required=True)
+    zkk_command.add_argument("--out", required=True)
+    zkk_command.add_argument("--link-config", default="")
+    zkk_command.add_argument("--battle-id", default="")
+    zkk_command.add_argument("--team-id", type=int, choices=(1, 2), default=1)
+    zkk_command.set_defaults(func=cmd_zkk_command)
+
+    zkk_replan = sub.add_parser(
+        "zkk-replan",
+        help="11_safe 人工 ZKK 命令 → 工作台“编辑配置”草稿（可选直接重规划）")
+    zkk_replan.add_argument("--payload", required=True,
+                            help="11_safe 人工 ZKK 命令 JSON")
+    zkk_replan.add_argument("--out", required=True)
+    zkk_replan.add_argument("--message", default="",
+                            help="基线 4.1 任务消息；给出时在其上追加命令任务")
+    zkk_replan.add_argument("--formation", default="",
+                            help="基线编成表；与 --message 同时给出")
+    zkk_replan.add_argument("--base-run", default="",
+                            help="基线运行编号（仅写进报告，便于追溯）")
+    zkk_replan.add_argument("--link-config", default="")
+    zkk_replan.add_argument("--workbench-url", default="",
+                            help="给出时把命令直接提交给工作台重规划")
+    zkk_replan.set_defaults(func=cmd_zkk_replan)
+
+    gateway = sub.add_parser(
+        "gateway", help="启动 11_safe + 22_need 本地接口网关")
+    gateway.add_argument("--formation", default="")
+    gateway.add_argument("--link-config", default="")
+    gateway.add_argument("--battle-id", default="")
+    gateway.add_argument("--team-id", type=int, choices=(1, 2), default=1)
+    gateway.add_argument("--workbench-url", default="http://127.0.0.1:8766")
+    gateway.add_argument("--host", default="0.0.0.0")
+    gateway.add_argument("--port", type=int, default=None,
+                         help="单端口兼容模式；给出时只监听该端口")
+    gateway.add_argument("--top-port", type=int, default=8075,
+                         help="顶级任务端口，默认 8075")
+    gateway.add_argument("--command-port", type=int, default=50000,
+                         help="人工命令端口，默认 50000")
+    gateway.set_defaults(func=cmd_gateway)
 
     benchmark = sub.add_parser(
         "benchmark",

@@ -91,11 +91,12 @@ class ColleagueIncrementTests(unittest.TestCase):
             write(branch/SEED_FILE,seed);write(branch/'request.json',seed['config'])
             server.run_worker(branch)
             report=server.read_json(branch/'report.json')
-            metric=report['timing_resolution']
+            metric=report['config_switch_resolution']
             self.assertEqual((metric['resolved'],metric['total']),(1,1))
             switch,=metric['switches']
             self.assertEqual((switch['from_subtask_id'],switch['to_subtask_id']),('A-S1','B-S1'))
-            self.assertEqual(metric,server.read_json(branch/'archive/report.json')['timing_resolution'])
+            self.assertEqual(metric,server.read_json(branch/'archive/report.json')['config_switch_resolution'])
+            self.assertEqual(report['timing_resolution']['metric'],'replan_resolution_rate_20')
             self.assertTrue(verify_chain(branch)['passed'])
 
     def test_air_body_frame_twist_preserves_vertical_and_turn_components(self):

@@ -355,6 +355,7 @@ class MockFleet:
                         k: delivery[k]
                         for k in ("can_climb", "speed", "move_cost")}
                     st["return_profile"]["kind"] = delivery.get("kind")
+                    st['return_profile']['motion']=delivery.get('motion') or {}
                     st['return_profile']['enforce_profiles'] = bool(getattr(self.nav,'enforce_platform_profiles',False))
                     if st['return_profile']['enforce_profiles'] and '_mission_budget' not in st:
                         from motion_contract import MissionBudget
@@ -722,10 +723,12 @@ class MockFleet:
             starts[pid] = (pos[0], pos[1], st.get("yaw", 0.0))
             delivery = m["wire"]["command"]["delivery"]
             speed_caps = delivery.get("motion_caps") or {}
-            speeds[pid] = float(speed_caps.get("max_linear", 0.8))
+            speeds[pid] = min(float(delivery.get('speed') or speed_caps.get('max_linear',.8)),
+                              float(speed_caps.get('max_linear',delivery.get('speed') or .8)))
             # 平台画像：地面/空中分流、初始高度、载荷。行为层据此决定
             # 绕障还是直飞、爬升到多少，以及"突击组载荷是否达标"的第二道闸门。
             caps[pid] = dict(kind=delivery.get("kind"),
+                             motion=delivery.get('motion') or {},
                              can_climb=bool(delivery.get("can_climb")),
                              start_z=float(st.get("z") or 0.0),
                              payload=delivery.get("payload"),

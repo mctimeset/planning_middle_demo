@@ -32,7 +32,7 @@ def count_capable(platforms: Sequence[Platform], required: Dict[str, int]) -> in
 def as_point(value) -> Point:
     if isinstance(value, dict) and "x" in value and "y" in value:
         return (float(value["x"]), float(value["y"]))
-    if isinstance(value, (list, tuple)) and len(value) == 2:
+    if isinstance(value, (list, tuple)) and len(value) in (2,3):
         return (float(value[0]), float(value[1]))
     raise PlanningError("无法解析点目标: %r" % (value,))
 
@@ -1158,6 +1158,8 @@ def decompose(scenario: Scenario) -> List[Subtask]:
             raise PlanningError("%s 分解后没有子任务" % task.task_id)
         from .ground_targets import project_ground_targets
         items = project_ground_targets(scenario, items)
+        from .task_access import project_task_access
+        items = project_task_access(scenario,items)
         subtasks.extend(items)
         by_task[task.task_id] = items
 

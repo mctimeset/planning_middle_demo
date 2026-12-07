@@ -89,10 +89,10 @@ def _request_return_yield(fleet, agent, peers, router, now):
         profile = provider['return_profile']
         mover = AgentState(pid=blocker.pid, x=blocker.x, y=blocker.y,
             z=blocker.z, yaw=blocker.yaw, kind=blocker.kind,
-            speed=profile['speed'], can_climb=False)
+            speed=profile['speed'], can_climb=False,motion_spec=profile.get('motion',{}))
         neighbors = [peer for peer in peers if peer.pid != blocker.pid] + [agent]
-        required = (envelope(agent.kind)['footprint_radius_m']
-                    + envelope(blocker.kind)['footprint_radius_m'] + 1)
+        required = (envelope(agent)['footprint_radius_m']
+                    + envelope(blocker)['footprint_radius_m'] + 1)
         for radius in (12, 20, 30, 40):
             for index in range(16):
                 angle = index*math.pi/8
@@ -453,7 +453,7 @@ def _select_landing_center(fleet, pid, router, agent, home, radius):
     used = [
         dict(item) for other, item in allocations.items() if other != pid
     ]
-    footprint = float(envelope(agent.kind)['footprint_radius_m'])
+    footprint = float(envelope(agent)['footprint_radius_m'])
     preferred_separation = 2.0 * float(radius) + 2.0 * footprint
     clear_candidates = []
     for center in _landing_candidates(home):
@@ -522,7 +522,8 @@ def step_member(fleet,member,st,delivery,now,waiting=False):
     """The progress-only modes use the same physical controllers and ledger."""
     from behavior_runtime import AgentState
     motion_base=max(0.0,float(now)-1.0)
-    kind=delivery['kind'];limits=limits_for(kind,delivery['speed'])
+    kind=delivery['kind'];subject=SimpleNamespace(kind=kind,motion_spec=delivery.get('motion',{}))
+    limits=limits_for(subject,delivery['speed'])
     fixed=not limits.can_pivot
     agent=member.get('_profile_agent')
     if member.get('_profile_waiting')!=waiting:
@@ -534,7 +535,7 @@ def step_member(fleet,member,st,delivery,now,waiting=False):
     if agent is None:
         agent=AgentState(pid=member['wire']['command']['worker_id'],x=st['pos'][0],y=st['pos'][1],
             z=st['z'],yaw=st['yaw'],kind=kind,can_climb=delivery['can_climb'],altitude=altitude,
-            speed=delivery['speed'],air_v=max(limits.min_continuous_speed,st.get('_motion_v',0)),
+            speed=delivery['speed'],motion_spec=delivery.get('motion',{}),air_v=max(limits.min_continuous_speed,st.get('_motion_v',0)),
             ground_v=st.get('_motion_v',0) if limits.can_pivot else 0.0)
         path=router.route(st['pos'],target,delivery['can_climb'],altitude_m=altitude,platform=agent).path if not waiting and router else [st['pos'],target]
         agent.path=[list(p) for p in path];agent.follow=SimpleNamespace(index=1,done=False)
@@ -664,7 +665,7 @@ def step_return(fleet, pid, st, now, reserved):
     nav=st.get('_return_nav') or fleet.nav
     router=(getattr(nav,'air_motion_router',None) if profile['can_climb'] else None) or getattr(nav,'route_router',None)
     kind=profile['kind']
-    limits=limits_for(kind,profile['speed'])
+    limits=limits_for(SimpleNamespace(kind=kind,motion_spec=profile.get('motion',{})),profile['speed'])
     fixed=not limits.can_pivot
     waiting=pid in reserved and not st.get('withdrawing')
     key='_wait_agent' if waiting else '_return_agent'
@@ -673,6 +674,7 @@ def step_return(fleet, pid, st, now, reserved):
         if agent is None:
             agent=AgentState(pid=pid,x=st['pos'][0],y=st['pos'][1],z=st['z'],yaw=st['yaw'],
                 kind=kind,can_climb=profile['can_climb'],altitude=st['z'],speed=profile['speed'],
+                motion_spec=profile.get('motion',{}),
                 air_v=max(limits.min_continuous_speed,st.get('_motion_v',0.0)),
                 ground_v=st.get('_motion_v',0.0) if limits.can_pivot else 0.0)
             agent.follow=SimpleNamespace(index=1,done=False)
@@ -859,7 +861,7 @@ def step_return(fleet, pid, st, now, reserved):
                     center = tuple(state.get('landing_center') or home)
                     if math.dist((agent.x,agent.y),center)<max(25.0,agent.speed):
                         state['stage']='capture'
-                        landing_limits=limits_for(kind,limits.min_continuous_speed)
+                        landing_limits=limits_for(agent,limits.min_continuous_speed)
                         landing_radius = float(state.get(
                             'landing_radius',
                             max(60.0,landing_limits.min_turn_radius+4.0),
@@ -875,7 +877,7 @@ def step_return(fleet, pid, st, now, reserved):
                         agent.loiter.speed=max(0.0,agent.air_v-limits.max_decel*.1)
                         # Ground rollout uses a speed ramp on the same heading circle.
                         agent.loiter.current_speed=agent.loiter.speed
-                    agent.loiter.max_yaw_rate=limits_for(kind,max(limits.min_continuous_speed,agent.air_v)).max_yaw_rate
+                    agent.loiter.max_yaw_rate=limits_for(agent,max(limits.min_continuous_speed,agent.air_v)).max_yaw_rate
                     pose,_=agent.loiter.step(Pose(*before),.1)
                     agent.x,agent.y,agent.yaw=pose.x,pose.y,pose.yaw
                     agent.air_v=agent.loiter.current_speed or 0.0
@@ -1018,7 +1020,7 @@ def step_return(fleet, pid, st, now, reserved):
                         agent._traffic_wait=(
                             getattr(agent,'_traffic_wait',0.0)+.1)
                         if not getattr(agent,'_return_loiter',False):
-                            loiter_limits=limits_for(kind,limits.min_continuous_speed)
+                            loiter_limits=limits_for(agent,limits.min_continuous_speed)
                             loiter_radius=max(
                                 1.0,loiter_limits.min_turn_radius,
                                 limits.min_continuous_speed

@@ -7,18 +7,53 @@
   function fold(el,title,id){const p=panel(title,id,false);el.before(p);p.lastChild.replaceWith(el);return p;}
   function status(message,error=false){if(!ready)return;dom.status.textContent=message;dom.status.setAttribute('role',error?'alert':'status');}
   function reset(){lastRun=null;aircraft=null;}
+  function renderPlatformSelector(run){
+    const rows=window.PlatformExecution.summaries(run,state.t,w=>workerAt(w));
+    if(dom.platformRun!==run){
+      // Live views may replace the run object. Keep selection/filter for the
+      // same run ID; a different saved run starts with dispatched platforms.
+      if(dom.platformRunId!==run.id){dom.platformScope='dispatched';dom.platformKey=null;dom.lastPlatformFocus=null;}
+      dom.platformRun=run;dom.platformRunId=run.id;
+    }
+    const dispatched=rows.filter(row=>row.dispatched);
+    dom.platformCount.textContent='已派出 '+dispatched.length+' / '+rows.length+' 台';
+    dom.dispatchedFilter.textContent='已派出 '+dispatched.length;
+    dom.allFilter.textContent='全部 '+rows.length;
+    const focused=state.focus?.type==='worker'?state.focus.id:null;
+    const focusChanged=focused&&focused!==dom.lastPlatformFocus;
+    if(focusChanged&&rows.some(row=>row.worker.pid===focused&&!row.dispatched))dom.platformScope='all';
+    dom.lastPlatformFocus=focused;
+    for(const [button,scope] of [[dom.dispatchedFilter,'dispatched'],[dom.allFilter,'all']]){
+      button.classList.toggle('active',dom.platformScope===scope);
+      button.setAttribute('aria-pressed',String(dom.platformScope===scope));
+    }
+    const order={active:0,returning:1,attention:2,lost:3,completed:4,recovered:5,idle:6};
+    const visible=(dom.platformScope==='all'?rows:dispatched).slice().sort((a,b)=>
+      order[a.group]-order[b.group]||window.WorkbenchPlatforms.label(a.worker).localeCompare(window.WorkbenchPlatforms.label(b.worker),undefined,{numeric:true}));
+    const key=run.id+'|'+dom.platformScope+'|'+visible.map(row=>[row.worker.pid,row.group,row.label,row.jobId].join(':')).join('|');
+    const previous=focusChanged?focused:dom.platform.value;
+    if(key!==dom.platformKey){
+      dom.platformKey=key;dom.platform.replaceChildren();
+      const groups=new Map(),titles={active:'正在执行',returning:'返航 / 回收中',attention:'执行异常 / 已取消',lost:'平台失联',completed:'指令已完成',recovered:'已回收',idle:'未派出 · 待命'};
+      for(const row of visible){
+        if(!groups.has(row.group)){const group=document.createElement('optgroup');group.label=titles[row.group];groups.set(row.group,group);dom.platform.append(group);}
+        groups.get(row.group).append(new Option(window.WorkbenchPlatforms.label(row.worker)+' · '+row.label+(row.jobId?' · '+row.jobId:''),row.worker.pid));
+      }
+      if(!visible.length)dom.platform.append(new Option('当前时刻尚无已派出平台',''));
+    }
+    dom.platform.disabled=!visible.length;
+    if(visible.some(row=>row.worker.pid===previous))dom.platform.value=previous;
+    else dom.platform.value=visible[0]?.worker.pid||'';
+    return rows.find(row=>row.worker.pid===dom.platform.value)?.worker;
+  }
   function render(){
     if(!ready||document.hidden||state.page!=='overview')return;
     const run=state.run;
     if(!run){dom.task.replaceChildren();dom.platform.replaceChildren();dom.platformBody.textContent='尚未载入运行记录';for(const id of ['rail-execution','rail-path','rail-members','rail-events'])dom[id].textContent='尚未载入运行记录';dom.altitudeReading.textContent='尚未载入运行记录';dom.chart.replaceChildren();return;}
-    if(lastRun!==run){lastRun=run;aircraft=null;dom.task.replaceChildren(...run.report.jobs.map(j=>new Option(j.job_id+' · '+taskLabel(j),j.job_id)));dom.aircraft.replaceChildren(...run.replay.workers.filter(w=>w.kind==='QUAV').map(w=>new Option(w.pid+' · '+w.kind,w.pid)));}
-    if(dom.platform.dataset.run!==run.id){
-      dom.platform.dataset.run=run.id;
-      dom.platform.replaceChildren(...run.replay.workers.map(w=>new Option(window.WorkbenchPlatforms.label(w),w.pid)));
-    }
-    if(state.focus?.type==='worker'&&run.replay.workers.some(w=>w.pid===state.focus.id))dom.platform.value=state.focus.id;
-    const platform=run.replay.workers.find(w=>w.pid===dom.platform.value);
-    setHtml(dom.platformBody,platform?window.PlatformExecution.html(run,platform,state.t,workerAt(platform)):'本轮没有平台记录');
+    if(lastRun!==run){lastRun=run;aircraft=null;dom.task.replaceChildren(...run.report.jobs.map(j=>new Option(j.job_id+' · '+taskLabel(j),j.job_id)));dom.aircraft.replaceChildren(...run.replay.workers.filter(w=>w.kind==='QUAV').map(w=>new Option(no(w.pid)+' · '+w.kind,w.pid)));}
+    const platform=renderPlatformSelector(run);
+    setHtml(dom.platformBody,platform?window.PlatformExecution.html(run,platform,state.t,workerAt(platform)):
+      '<div class="platform-empty-state"><b>当前时刻尚未派出平台</b><p>执行时间轴推进后会显示已受领任务的成员，也可以切换“全部”查看待命平台。</p></div>');
     const jid=state.selectedTaskId;
     dom.task.value=jid||'';
     const j=run.report.jobs.find(j=>j.job_id===jid),s=frame()?.jobs[jid];
@@ -52,13 +87,13 @@
     const valid=pts.filter(p=>Number.isFinite(p.z)),latest=pts[pts.length-1];
     if(!valid.length||!Number.isFinite(latest?.z)){dom.altitudeReading.textContent='当前时刻无有效高度反馈';dom.chart.replaceChildren();return;}
     const prev=pts[pts.length-2],dz=Number.isFinite(prev?.z)?latest.z-prev.z:null;
-    dom.altitudeReading.textContent='z '+latest.z.toFixed(2)+' · '+(latest.lost?'反馈已失联':dz===null?'单点反馈':Math.abs(dz)<.001?'高度未变':dz>0?'上升':'下降')+' · 最近反馈 '+latest.t.toFixed(1)+' s';
+    dom.altitudeReading.textContent='z '+DisplayFormat.number(latest.z)+' · '+(latest.lost?'反馈已失联':dz===null?'单点反馈':Math.abs(dz)<.001?'高度未变':dz>0?'上升':'下降')+' · 最近反馈 '+DisplayFormat.number(latest.t)+' s';
     let lo=valid.reduce((v,p)=>Math.min(v,p.z),Infinity),hi=valid.reduce((v,p)=>Math.max(v,p.z),-Infinity);if(hi===lo){lo-=.5;hi+=.5;}
     const end=Math.max(state.t,1),X=t=>42+266*t/end,Y=z=>76-64*(z-lo)/(hi-lo);
     // Points show observed samples; lines are only drawn between adjacent valid records.
     let paths='',prior=null;
     for(const p of pts){if(!Number.isFinite(p.z)){prior=null;continue;}if(prior)paths+='<path d="M'+X(prior.t)+' '+Y(prior.z)+'H'+X(p.t)+'V'+Y(p.z)+'" fill="none" stroke="#217b66" stroke-width="1.5"/>';paths+='<circle cx="'+X(p.t)+'" cy="'+Y(p.z)+'" r="1.6" fill="#217b66"/>';prior=p;}
-    dom.chart.innerHTML='<path d="M42 8V76H310" fill="none" stroke="#dce6df"/>'+paths+'<g font-size="9" fill="#718579"><text x="2" y="15">'+hi.toFixed(1)+'</text><text x="2" y="78">'+lo.toFixed(1)+'</text><text x="42" y="95">0 s</text><text x="260" y="95">'+state.t.toFixed(1)+' s</text></g>';
+    dom.chart.innerHTML='<path d="M42 8V76H310" fill="none" stroke="#dce6df"/>'+paths+'<g font-size="9" fill="#718579"><text x="2" y="15">'+DisplayFormat.number(hi)+'</text><text x="2" y="78">'+DisplayFormat.number(lo)+'</text><text x="42" y="95">0 s</text><text x="260" y="95">'+DisplayFormat.number(state.t)+' s</text></g>';
   }
   function init(){
     const header=document.querySelector('.sidebar');document.querySelector('.brand span').textContent='融合工作台';
@@ -88,10 +123,17 @@
     const drawer=document.querySelector('.right-column');
     const label=document.createElement('label');label.className='rail-selector';label.textContent='当前任务';dom.task=document.createElement('select');dom.task.id='rail-task';dom.task.setAttribute('aria-label','当前任务');label.append(dom.task);drawer.prepend(label);dom.task.onchange=()=>selectTask(dom.task.value);
     const platformPanel=panel('单平台执行过程','rail-platform-execution');
+    const platformTools=document.createElement('div');platformTools.className='platform-selection-tools';
+    dom.platformCount=document.createElement('strong');dom.platformCount.id='rail-platform-count';dom.platformCount.setAttribute('aria-live','polite');
+    const filters=document.createElement('div');filters.className='platform-scope-filters';filters.setAttribute('aria-label','平台派出筛选');
+    dom.dispatchedFilter=document.createElement('button');dom.dispatchedFilter.type='button';dom.dispatchedFilter.id='rail-platform-dispatched';
+    dom.allFilter=document.createElement('button');dom.allFilter.type='button';dom.allFilter.id='rail-platform-all';
+    for(const [button,scope] of [[dom.dispatchedFilter,'dispatched'],[dom.allFilter,'all']]){button.onclick=()=>{dom.platformScope=scope;render();};filters.append(button);}
+    dom.platformScope='dispatched';platformTools.append(dom.platformCount,filters);
     const platformLabel=document.createElement('label');platformLabel.className='rail-selector';platformLabel.textContent='平台';
     dom.platform=document.createElement('select');dom.platform.id='rail-platform';dom.platform.setAttribute('aria-label','选择平台查看执行过程');
     platformLabel.append(dom.platform);dom.platformBody=document.createElement('div');dom.platformBody.id='rail-platform-body';
-    platformPanel.lastChild.append(platformLabel,dom.platformBody);
+    platformPanel.lastChild.append(platformTools,platformLabel,dom.platformBody);
     dom.platform.onchange=()=>focus('worker',dom.platform.value);
     drawer.append(platformPanel,panel('执行细节','rail-execution'));
     const altitude=panel('飞机高度','rail-altitude');altitude.lastChild.className='altitude-content';altitude.lastChild.innerHTML='<label>飞机 <select id="altitude-aircraft" aria-label="选择飞机"></select></label><div id="altitude-reading"></div><svg id="altitude-chart" viewBox="0 0 320 100" role="img" aria-label="历史高度反馈，阶梯线连接采样点"></svg><small>场景坐标 z · 场景单位，未标定海拔；仅显示已记录采样。</small>';

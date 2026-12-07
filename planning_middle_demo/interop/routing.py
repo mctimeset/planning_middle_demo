@@ -242,14 +242,20 @@ class Router(object):
         self._native_polygon_buffers = {}
         self.cache_stats = dict(grid_disk_hits=0,component_disk_hits=0,
                                 astar_shared_hits=0,native_searches=0)
+        self._class_subjects={p.platform_class:p for p in scenario.platforms}
+
+    def _subject(self, platform):
+        if isinstance(platform,str):return self._class_subjects.get(platform,platform)
+        return platform
 
     def profile_router(self, platform):
+        platform=self._subject(platform)
         from motion_contract import envelope
         kind = getattr(platform, 'platform_class', None) or getattr(platform, 'kind', None) or str(platform)
-        radius = self._profile_margin(kind)
+        radius = self._profile_margin(platform)
         if self._profile_bound:
             return self
-        road_radius=float(envelope(kind)['footprint_radius_m'])+self.cell_m*math.sqrt(2)/2+1e-6
+        road_radius=float(envelope(self._subject(platform))['footprint_radius_m'])+self.cell_m*math.sqrt(2)/2+1e-6
         key=(radius,road_radius) if self.road_surface is not None else radius
         if key not in self._profile_routers:
             self._profile_routers[key] = Router(self._scenario,self._subtasks,
@@ -257,20 +263,23 @@ class Router(object):
                 threat_clearance_m=self.threat_clearance_m, profile_bound=True,road_clearance_m=road_radius)
         return self._profile_routers[key]
 
-    def _profile_margin(self, kind):
+    def _profile_margin(self, platform):
+        platform=self._subject(platform)
+        kind=getattr(platform,'platform_class',None) or getattr(platform,'kind',None) or str(platform)
         from motion_contract import envelope
         existing=(self._scenario.meta or {}).get('obstacle_inflation_m',0.0)
         if isinstance(existing,dict):existing=existing.get(kind,0.0)
         existing=float(existing)
         if existing<0 or not math.isfinite(existing):
             raise ValueError('obstacle_inflation_m 必须是非负有限米数')
-        return max(0.0,float(envelope(kind)['footprint_radius_m'])-existing)
+        return max(0.0,float(envelope(self._subject(platform))['footprint_radius_m'])-existing)
 
     def profile_segment_free(self, start, end, platform, start_z=0.0, end_z=0.0):
         """Memoize exact static queries; moving peers are checked separately."""
+        from motion_contract import envelope
         kind = getattr(platform,'platform_class',None) or getattr(platform,'kind',None) or str(platform)
         key = (tuple(start),tuple(end),kind,float(start_z),float(end_z),
-               self._profile_margin(kind))
+               self._profile_margin(platform),tuple(envelope(self._subject(platform)).values()))
         if key in self._sweep_cache:
             return self._sweep_cache[key]
         result = self._profile_segment_free_uncached(start,end,platform,start_z,end_z)
@@ -289,8 +298,8 @@ class Router(object):
             ground_router=self.profile_router(platform)
             if not ground_router.segment_free(start,end):
                 return False
-        footprint = float(envelope(kind)['footprint_radius_m'])
-        radius = self._profile_margin(kind)
+        footprint = float(envelope(self._subject(platform))['footprint_radius_m'])
+        radius = self._profile_margin(platform)
         if any(not (self.x0+footprint <= p[0] <= self.x1-footprint and
                     self.y0+footprint <= p[1] <= self.y1-footprint) for p in (start,end)):
             return False
@@ -325,9 +334,9 @@ class Router(object):
                     if id(entry) in seen: continue
                     seen.add(id(entry))
                     polygon,b,scope,height=entry
-                    ground_contact = min(start_z,end_z) <= float(envelope(kind)['height_m'])/2+float(envelope(kind)['vertical_margin_m'])
+                    ground_contact = min(start_z,end_z) <= float(envelope(self._subject(platform))['height_m'])/2+float(envelope(self._subject(platform))['vertical_margin_m'])
                     if (air and scope=='ground' and not ground_contact) or (not air and scope=='air'): continue
-                    if air and scope=='all' and height is not None and altitude_clearance(kind,min(start_z,end_z)) > float(height): continue
+                    if air and scope=='all' and height is not None and altitude_clearance(self._subject(platform),min(start_z,end_z)) > float(height): continue
                     if b[2]<box[0] or b[0]>box[2] or b[3]<box[1] or b[1]>box[3]: continue
                     if segment_clear(start,end,polygon,radius+1e-9,self._native_polygon_buffers): continue
                     if segment_polygon_distance(start,end,polygon) <= radius+1e-9: return False
@@ -342,7 +351,7 @@ class Router(object):
             z=altitude_m if is_air and altitude_m is not None else 0.0
             if not self.profile_segment_free(start_m,start_m,platform,z,z) or not self.profile_segment_free(goal_m,goal_m,platform,z,z):
                 raise NoRouteError('ground_road_only: 道路或障碍净空不可达' if not is_air and self.road_surface is not None else 'platform_envelope_blocked: endpoint clearance')
-            altitude = altitude_clearance(kind,altitude_m) if is_air and altitude_m is not None else altitude_m
+            altitude = altitude_clearance(self._subject(platform),altitude_m) if is_air and altitude_m is not None else altitude_m
             route=self.profile_router(platform).route(start_m,goal_m,is_air,altitude,platform)
             if not all(self.profile_segment_free(a,b,platform,z,z) for a,b in zip(route.path,route.path[1:])):
                 raise NoRouteError('platform_envelope_blocked: route segment clearance')

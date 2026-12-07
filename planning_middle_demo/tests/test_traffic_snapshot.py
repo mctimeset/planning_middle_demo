@@ -8,6 +8,8 @@ from traffic_contract import Traffic,TrafficConflict,separated
 
 
 def reference_check(traffic,pid,kind,t,dt,a,b,exclude):
+    profile=traffic.fleet.platforms.get(pid,{}).get('return_profile') or {}
+    subject=SimpleNamespace(kind=kind,motion_spec=profile.get('motion',{}))
     starts=traffic.subjects(t,exclude)
     ends={peer.pid:peer for peer in traffic.subjects(t+dt,exclude)}
     for other in starts:
@@ -15,7 +17,7 @@ def reference_check(traffic,pid,kind,t,dt,a,b,exclude):
         end=ends[other.pid]
         first=(other.x,other.y,other.z,other.yaw)
         last=(end.x,end.y,end.z,end.yaw)
-        if not separated(a,b,kind,first,last,other.kind):return other.pid
+        if not separated(a,b,subject,first,last,other):return other.pid
         if kind in ('UGV','TANK'):
             finish=t+dt
             horizon=math.ceil(finish-1e-8)
@@ -24,11 +26,32 @@ def reference_check(traffic,pid,kind,t,dt,a,b,exclude):
                 if hi<=lo+1e-8:continue
                 p=tuple(x+(lo-at)/duration*(y-x) for x,y in zip(first,last))
                 q=tuple(x+(hi-at)/duration*(y-x) for x,y in zip(first,last))
-                if not separated(b,b,kind,p,q,other.kind):return other.pid
+                if not separated(b,b,subject,p,q,other):return other.pid
     return None
 
 
 class TrafficSnapshotTests(unittest.TestCase):
+    def test_custom_envelopes_and_replaced_motion_reach_direct_checks(self):
+        from interop.platform_profiles import motion_spec_for
+        fleet=SimpleNamespace(platforms={})
+        for pid,kind,x,z in [('own','UGV',0,0),('peer','QUAV',0,300)]:
+            fleet.platforms[pid]=dict(pos=(x,0),z=z,yaw=0,
+                return_profile=dict(kind=kind,speed=10,enforce_profiles=True,
+                                    motion=motion_spec_for(kind)))
+        traffic=Traffic(fleet)
+        ground=(0,0,0,0)
+        traffic.check('own','UGV',0,.1,ground,ground)
+        fleet.platforms['peer'].update(pos=(7,0),z=0)
+        for width in (1,30,1):
+            spec=motion_spec_for('QUAV')
+            spec['envelope'].update(width_m=width,footprint_radius_m=width)
+            fleet.platforms['peer']['return_profile']['motion']=spec
+            expected=reference_check(traffic,'own','UGV',0,.1,ground,ground,())
+            actual=None
+            try:traffic.check('own','UGV',0,.1,ground,ground)
+            except TrafficConflict as error:actual=error.other_pid
+            self.assertEqual(actual,expected)
+
     def test_direct_checks_match_subject_snapshots_and_first_conflict(self):
         rng=random.Random(58291)
         classes=('UGV','TANK','PLANE','QUAV')

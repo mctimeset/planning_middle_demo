@@ -57,14 +57,15 @@ ALLOWED_UNIT_KEYS = {
     "position", "altitude_m", "heading_rad", "speed_mps", "endurance_s",
     "vertical_speed_mps", "status", "payload", "sensor", "battery",
     "work_rate", "move_cost", "work_cost", "payload_kg", "motion",
-    "remaining_time_s", "remaining_path_m",
+    "remaining_time_s", "remaining_path_m", "car_id", "team_id", "actor_name", "actor_type",
+    "fuel", "ammo", "damage", "identified", "target_positions",
 }
 
 CLASS_RANGES = {
     "UGV": (1, 20),
     "TANK": (21, 30),
     "PLANE": (31, 40),
-    "QUAV": (51, 60),
+    "QUAV": (41, 50),
 }
 PLATFORM_TYPE_CLASS = {
     "ugv": "UGV", "ifv": "UGV", "rover": "UGV", "wheeled": "UGV",
@@ -125,7 +126,8 @@ def _as_point(value: Any, field_name: str) -> Tuple[float, float]:
     if isinstance(value, dict) and "x" in value and "y" in value:
         return (_number(value["x"], field_name + ".x"),
                 _number(value["y"], field_name + ".y"))
-    if isinstance(value, (list, tuple)) and len(value) == 2:
+    if isinstance(value, (list, tuple)) and len(value) in (2,3):
+        if len(value)==3:_number(value[2],field_name+"[2]")
         return (_number(value[0], field_name + "[0]"),
                 _number(value[1], field_name + "[1]"))
     raise WireError("%s 必须是 [x, y] 或 {x, y}" % field_name)
@@ -149,7 +151,7 @@ def _as_window(value: Any, field_name: str) -> Tuple[float, float]:
     if isinstance(value, dict):
         start = _number(value.get("start_s"), field_name + ".start_s")
         end = _number(value.get("end_s"), field_name + ".end_s")
-    elif isinstance(value, (list, tuple)) and len(value) == 2:
+    elif isinstance(value, (list, tuple)) and len(value) in (2,3):
         start = _number(value[0], field_name + "[0]")
         end = _number(value[1], field_name + "[1]")
     else:
@@ -582,9 +584,8 @@ def _parse_motion(raw: Any, profile: Dict[str, Any], speed_mps: float,
                   unit_id: str) -> Dict[str, Any]:
     if not isinstance(raw, dict):
         raise WireError("%s.motion 必须是对象" % unit_id)
-    # Platform capabilities come from the single canonical profile.  Scene
-    # files may carry historical copies from older exports, but they must not
-    # fork the planning limits from config/platform_planning_profiles.json.
+    # A validated class snapshot supplies shared limits. Historical per-unit
+    # copies retain compatibility while the saved class configuration applies.
     raw = dict(profile)
     max_speed = _positive(raw.get("max_speed_mps", profile["max_speed_mps"]),
                           "%s.motion.max_speed_mps" % unit_id)
@@ -655,7 +656,7 @@ def _parse_motion(raw: Any, profile: Dict[str, Any], speed_mps: float,
                     "envelope", profile.get("envelope", {}))))
 
 
-def _parse_platform(raw: Any, index: int) -> Platform:
+def _parse_platform(raw: Any, index: int, profiles=None) -> Platform:
     if not isinstance(raw, dict):
         raise WireError("formation.units[%d] 必须是对象" % index)
     unknown = [key for key in raw
@@ -709,7 +710,9 @@ def _parse_platform(raw: Any, index: int) -> Platform:
 
     profile = CLASS_BASE_PROFILE[platform_class]
     physical = PHYSICAL_PROFILE_DEFAULTS[platform_class]
-    physical_spec=physical_for(platform_class)
+    from .profile_configuration import resolved_profile
+    resolved=resolved_profile(platform_class,profiles)
+    physical_spec=physical_for(platform_class,resolved)
     payload = _number(raw.get("payload", profile["payload"]), "%s.payload" % unit_id)
     baseline=physical_spec['basic_parameters']
     rated=baseline.get('rated_payload',baseline.get('max_payload'))
@@ -721,7 +724,7 @@ def _parse_platform(raw: Any, index: int) -> Platform:
     sensor_spec = _parse_sensor(raw.get("sensor", profile["sensor"]), physical["sensor_spec"], unit_id)
     sensor = sensor_spec["type"]
     motion_spec = _parse_motion(
-        raw.get("motion", {}), physical["motion_spec"], speed, unit_id)
+        raw.get("motion", {}), motion_spec_for(platform_class,resolved), speed, unit_id)
     for field, limit in (("remaining_time_s", "mission_time_budget_s"),
                          ("remaining_path_m", "mission_path_budget_m")):
         value = _number(raw.get(field, motion_spec[limit]), '%s.%s' % (unit_id, field))
@@ -729,7 +732,14 @@ def _parse_platform(raw: Any, index: int) -> Platform:
             raise WireError('%s.%s 超出平台预算范围' % (unit_id, field))
         motion_spec[field] = value
     motion_spec['home_position'] = list(position)
-    battery = _positive(raw.get("battery", profile["battery"]), "%s.battery" % unit_id)
+    battery = _number(raw.get("battery", profile["battery"]), "%s.battery" % unit_id)
+    if battery < 0:
+        raise WireError("%s.battery 不能为负" % unit_id)
+    ammo = raw.get("ammo")
+    if ammo is not None:
+        ammo = _integer(ammo, "%s.ammo" % unit_id)
+        if ammo < 0:
+            raise WireError("%s.ammo 不能为负" % unit_id)
     work_rate = _positive(raw.get("work_rate", profile["work_rate"]),
                           "%s.work_rate" % unit_id)
     move_cost = _number(raw.get("move_cost", profile["move_cost"]),
@@ -740,13 +750,18 @@ def _parse_platform(raw: Any, index: int) -> Platform:
     if not capabilities:
         capabilities = dict(CLASS_CAPABILITIES[platform_class])
 
+    car_id=raw.get("car_id")
+    if car_id is not None and (type(car_id) is not int or car_id<=0):raise WireError("car_id 必须为正整数")
+    team=raw.get("team_id",1)
+    if type(team) is not int or team not in (1,2):raise WireError("team_id 必须为1或2")
     return Platform(
+        car_id=car_id,team_id=team,team_explicit="team_id" in raw,actor_name=raw.get("actor_name",unit_id),actor_type=raw.get("actor_type",0),
         unit_id=unit_id, robot_id=robot_id, platform_class=platform_class,
         position=position, speed_mps=speed, endurance_s=endurance,
         capabilities=capabilities, status=status, platform_type=platform_type,
         heading_rad=heading, altitude_m=altitude, vertical_speed_mps=vertical,
         payload=payload, sensor=sensor, payload_kg=payload_kg, sensor_spec=sensor_spec, motion_spec=motion_spec,
-        battery=battery, work_rate=work_rate,
+        battery=battery, ammo=ammo, work_rate=work_rate,
         move_cost=move_cost, work_cost=work_cost,
         physical_spec=physical_spec,
     )
@@ -815,15 +830,22 @@ def _parse_constraints(raw: Any) -> List[Dict[str, Any]]:
 
 def parse_formation(formation: Any) -> Tuple[List[Platform], List[Dict[str, Any]],
                                              List[Dict[str, Any]], Dict[str, Any]]:
+    from .identifiers import normalize_robot_document
+    formation=normalize_robot_document(formation)
     if not isinstance(formation, dict):
         raise WireError("编成表必须是对象")
+    if (formation.get('meta') or {}).get('platform_parameter_overrides'):
+        from .profile_configuration import apply_configuration
+        formation=apply_configuration(formation,formation['meta']['platform_parameter_overrides'])
     root = formation.get("formation", formation)
     if not isinstance(root, dict):
         raise WireError("formation 必须是对象")
     units = root.get("units")
     if not isinstance(units, list) or not units:
         raise WireError("formation.units 必须是非空数组")
-    platforms = [_parse_platform(unit, i) for i, unit in enumerate(units)]
+    if not isinstance(formation.get('meta',{}),dict):raise WireError('meta 必须是对象')
+    profiles=(formation.get('meta') or {}).get('platform_parameter_overrides',{})
+    platforms = [_parse_platform(unit, i, profiles) for i, unit in enumerate(units)]
     if len({p.unit_id for p in platforms}) != len(platforms):
         raise WireError("formation.units 中存在重复的 unit_id")
     _allocate_robot_ids(platforms)
@@ -840,6 +862,7 @@ def parse_formation(formation: Any) -> Tuple[List[Platform], List[Dict[str, Any]
     if not isinstance(meta, dict):
         raise WireError("meta 必须是对象")
     cell_size = _positive(meta.get("cell_size_m", 1.0), "meta.cell_size_m")
+    if cell_size!=1:raise WireError("统一地图坐标要求 cell_size_m=1，坐标单位为米")
     plan_id = meta.get("plan_id", "PLAN-INTEROP-001")
     if not isinstance(plan_id, str) or not plan_id:
         plan_id = "PLAN-INTEROP-001"
@@ -873,6 +896,8 @@ def parse_formation(formation: Any) -> Tuple[List[Platform], List[Dict[str, Any]
 
 def parse_message(data: Any, formation: Any, *, allow_empty_tasks=False) -> Scenario:
     """校验 4.1 消息与编成表，返回统一的 Scenario。"""
+    from .identifiers import normalize_robot_document
+    data,formation=normalize_robot_document([data,formation])
     if not isinstance(data, dict):
         raise WireError("任务消息根节点必须是对象")
 
@@ -1017,3 +1042,13 @@ def target_points(target: Dict[str, Any]) -> List[Tuple[float, float]]:
             polygon = _as_polygon(target[key], "target." + key)
             return polygon + [polygon_centroid(polygon)]
     return []
+
+
+def target_z(target):
+    def z(p):return float(p.get('z',0)) if isinstance(p,dict) else float(p[2]) if len(p)>2 else 0.0
+    for key in ('point','key_point'):
+        if key in target:return z(target[key])
+    for value in target.values():
+        value=value.get('polygon',[]) if isinstance(value,dict) else value
+        if isinstance(value,(list,tuple)) and value and isinstance(value[0],(list,tuple,dict)):return sum(z(p) for p in value)/len(value)
+    return 0.0
