@@ -228,13 +228,13 @@ def _sec_behavior_params(task: Task) -> Optional[Dict[str, Any]]:
     params = task.params
     out = dict(area=area)
     for key in ("gates", "control_level", "engagement_authority",
-                "control_objective", "sensor_radius_m", "standoff_m",
+                "control_objective", "sensor_radius_m", "standoff_m", "gate_standoff_m",
                 "warn_range_m", "warning_response_s", "retreat_clearance_m",
                 "intercept_standoff_m", "intercept_post",
                 "reserve_post", "intruders", "target_start_mode", "max_leak_rate", "rotation_s",
                 "occupancy_tolerance_s", "boundary_sample_m",
                 "air_altitude_m", "air_orbit_radius_m", "air_orbit_period_s",
-                "air_speed_mps", "air_capabilities", "air_unit"):
+                "air_speed_mps", "air_capabilities", "air_unit", "max_steps"):
         if key in params:
             out[key] = params[key]
     out["roles"] = params.get("roles") or {}

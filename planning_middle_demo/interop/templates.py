@@ -342,7 +342,10 @@ def _decompose_sec(task: Task, platforms: Sequence[Platform]) -> List[Subtask]:
                 items.append(({"point": list(post["post"])},
                               "boundary:%d/%d" % (post["index"], boundary_count)))
         for index, gate in enumerate(gates[:roles["gate"]]):
-            items.append(({"point": list(gate["point"])}, "gate:%s" % gate["gate_id"]))
+            arc = geom.arc_of_point(polygon, gate['point'])['s']
+            point, _ = geom.point_at(polygon, arc,
+                                    float(task.params.get('gate_standoff_m', 6.0)))
+            items.append(({"point": list(point)}, "gate:%s" % gate["gate_id"]))
         for _ in range(max(0, roles["gate"] - len(gates))):
             items.append(({"point": list(center)}, "gate:unassigned"))
         for _ in range(roles["intercept"]):
@@ -1023,7 +1026,7 @@ def _apply_platform_mix(task: Task, items: List[Subtask],
             raise PlanningError('%s.platform_mix.min_each 必须是正整数' % task.task_id)
         required={kind:min_each for kind in classes}
 
-    def class_fits(item: Subtask, kind: str) -> bool:
+    def class_fits(item: Subtask, kind: str, *, ready_only=False) -> bool:
         if item.required_domain == 'air' and kind not in ('PLANE', 'QUAV'):
             return False
         if item.required_domain == 'ground' and kind not in ('UGV', 'TANK'):
@@ -1032,6 +1035,7 @@ def _apply_platform_mix(task: Task, items: List[Subtask],
             from .gate import has_capabilities, sensor_ok, motion_ok
             return any(
                 platform.platform_class == kind
+                and (not ready_only or platform.status == 'READY')
                 and has_capabilities(platform, item.required_capabilities)
                 and platform.payload + 1e-6 >= item.min_payload
                 and platform.payload_kg + 1e-6 >= item.payload_required_kg
@@ -1071,7 +1075,15 @@ def _apply_platform_mix(task: Task, items: List[Subtask],
     # and leave only payload-requiring roles for quadrotors.
     from .assignment import hungarian
     impossible = 1e9
-    matrix = [[abs(index-row) if class_fits(item, kind) else impossible
+    # A class may have the right capability only on an OFFLINE member. The
+    # old status-blind rotation could bind that class to a scarce role while
+    # READY members supported a different, complete role/class matching.
+    # Prefer available matches without deleting structural seats: an all-busy
+    # or unavailable roster must retain its quota and concrete rejection codes.
+    unavailable_cost = len(free)**2 + 1
+    matrix = [[(abs(index-row) + (0 if class_fits(item, kind, ready_only=True)
+                                else unavailable_cost))
+               if class_fits(item, kind) else impossible
                for index, item in enumerate(free)]
               for row, kind in enumerate(remaining_required)]
     pairs = hungarian(matrix)

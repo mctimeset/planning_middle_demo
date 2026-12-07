@@ -15,6 +15,7 @@ import heapq
 import base64
 import hashlib
 import math
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -36,6 +37,15 @@ THREAT_CLEARANCE_PENALTY = 1000.0
 # 同一场景滚动重规划会反复建同一张栅格；按几何/分辨率缓存，避免每轮
 # 重新做“格子 × 多边形”的百万次距离计算。
 _GRID_CACHE = {}
+_SEARCH_CACHE = OrderedDict()
+
+
+def _remember_search(key,path):
+    if key is not None:
+        if len(_SEARCH_CACHE)>=1024:
+            _SEARCH_CACHE.popitem(last=False)
+        _SEARCH_CACHE[key]=tuple(tuple(point) for point in path)
+    return path
 
 
 class SparseThreatGrid(dict):
@@ -59,6 +69,47 @@ def _dist(a: Point, b: Point) -> float:
 
 def _path_length(path: Sequence[Point]) -> float:
     return sum(_dist(path[i], path[i + 1]) for i in range(len(path) - 1))
+
+
+def _mark_edge_row(blocked, base, first_column, last_column, height,
+                   first, second, x0, cell_m, threshold):
+    """Rasterize one convex distance-to-segment interval with exact edge tests."""
+    if first_column > last_column:
+        return
+
+    def hit(column):
+        return point_segment_distance(
+            (x0+(column+0.5)*cell_m,height),first,second) < threshold
+
+    if last_column-first_column < 8:
+        for column in range(first_column,last_column+1):
+            if not blocked[base+column] and hit(column):
+                blocked[base+column]=1
+        return
+    # A horizontal slice of a segment's capsule is a single interval. Find
+    # its nearest grid centre, then locate both boundaries with the same
+    # distance predicate previously evaluated at every interior cell.
+    dy=second[1]-first[1]
+    t=max(0.0,min(1.0,(height-first[1])/dy)) if dy else 0.5
+    nearest=first[0]+t*(second[0]-first[0])
+    index=(nearest-x0)/cell_m-0.5
+    candidates=(max(first_column,min(last_column,math.floor(index))),
+                max(first_column,min(last_column,math.ceil(index))))
+    pivot=next((column for column in candidates if hit(column)),None)
+    if pivot is None:
+        return
+    lower,upper=first_column,pivot
+    while lower<upper:
+        middle=(lower+upper)//2
+        if hit(middle):upper=middle
+        else:lower=middle+1
+    left=lower
+    lower,upper=pivot,last_column
+    while lower<upper:
+        middle=(lower+upper+1)//2
+        if hit(middle):lower=middle
+        else:upper=middle-1
+    blocked[base+left:base+lower+1]=b'\x01'*(lower-left+1)
 
 
 class Router(object):
@@ -172,6 +223,7 @@ class Router(object):
         self._no_route_cache = {}
         self._scoped_grids = {}
         self._component_grids = {}
+        self._grid_identities = {}
         self.enforce_air_turns = bool(meta.get('enforce_air_turns'))
         self._scenario = scenario
         self._subtasks = subtasks
@@ -184,9 +236,13 @@ class Router(object):
         self._profile_bound = profile_bound
         self._profile_routers = {}
         self._swept_buckets = None
-        self._sweep_cache = {}
+        self._coarse_swept_buckets = None
+        self._sweep_cell_m = 32.0
+        self._sweep_cache = OrderedDict()
+        self._native_polygon_buffers = {}
+        self.cache_stats = dict(grid_disk_hits=0,component_disk_hits=0,
+                                astar_shared_hits=0,native_searches=0)
         self._class_subjects={p.platform_class:p for p in scenario.platforms}
-        self.cache_stats = dict(grid_disk_hits=0,component_disk_hits=0)
 
     def _subject(self, platform):
         if isinstance(platform,str):return self._class_subjects.get(platform,platform)
@@ -228,13 +284,14 @@ class Router(object):
             return self._sweep_cache[key]
         result = self._profile_segment_free_uncached(start,end,platform,start_z,end_z)
         if len(self._sweep_cache) >= 8192:
-            self._sweep_cache.pop(next(iter(self._sweep_cache)))
+            self._sweep_cache.popitem(last=False)
         self._sweep_cache[key] = result
         return result
 
     def _profile_segment_free_uncached(self, start, end, platform, start_z=0.0, end_z=0.0):
         """Swept circle/vertical clearance; spatial query avoids per-height grids."""
         from motion_contract import envelope, altitude_clearance
+        from .native_navigation import segment_clear
         kind = getattr(platform,'platform_class',None) or getattr(platform,'kind',None) or str(platform)
         air = kind in ('PLANE', 'QUAV')
         if not air and self.road_surface is not None:
@@ -248,6 +305,7 @@ class Router(object):
             return False
         if self._swept_buckets is None:
             self._swept_buckets = {}
+            self._coarse_swept_buckets = {}
             for item in self._scenario.constraints:
                 polygon = _polygon_of(item)
                 if item.get('type') != 'no_go' or not polygon:
@@ -256,15 +314,23 @@ class Router(object):
                 box = (min(p[0] for p in polygon),min(p[1] for p in polygon),
                        max(p[0] for p in polygon),max(p[1] for p in polygon))
                 entry = (polygon,box,item.get('applies_to','ground'),item.get('height_m'))
-                for ix in range(math.floor(box[0]/100),math.floor(box[2]/100)+1):
-                    for iy in range(math.floor(box[1]/100),math.floor(box[3]/100)+1):
-                        self._swept_buckets.setdefault((ix,iy),[]).append(entry)
+                for cell,buckets in ((self._sweep_cell_m,self._swept_buckets),
+                                     (100.0,self._coarse_swept_buckets)):
+                    for ix in range(math.floor(box[0]/cell),math.floor(box[2]/cell)+1):
+                        for iy in range(math.floor(box[1]/cell),math.floor(box[3]/cell)+1):
+                            buckets.setdefault((ix,iy),[]).append(entry)
         box=(min(start[0],end[0])-radius,min(start[1],end[1])-radius,
              max(start[0],end[0])+radius,max(start[1],end[1])+radius)
         seen=set()
-        for ix in range(math.floor(box[0]/100),math.floor(box[2]/100)+1):
-            for iy in range(math.floor(box[1]/100),math.floor(box[3]/100)+1):
-                for entry in self._swept_buckets.get((ix,iy),[]):
+        # Sub-metre controls and local escape grids dominate these calls.
+        # Fine buckets avoid rechecking distant buildings; long certificates
+        # retain the original coarse index rather than walking many tiny bins.
+        cell,buckets=((self._sweep_cell_m,self._swept_buckets)
+                      if max(box[2]-box[0],box[3]-box[1])<=128.0
+                      else (100.0,self._coarse_swept_buckets))
+        for ix in range(math.floor(box[0]/cell),math.floor(box[2]/cell)+1):
+            for iy in range(math.floor(box[1]/cell),math.floor(box[3]/cell)+1):
+                for entry in buckets.get((ix,iy),[]):
                     if id(entry) in seen: continue
                     seen.add(id(entry))
                     polygon,b,scope,height=entry
@@ -272,6 +338,7 @@ class Router(object):
                     if (air and scope=='ground' and not ground_contact) or (not air and scope=='air'): continue
                     if air and scope=='all' and height is not None and altitude_clearance(self._subject(platform),min(start_z,end_z)) > float(height): continue
                     if b[2]<box[0] or b[0]>box[2] or b[3]<box[1] or b[1]>box[3]: continue
+                    if segment_clear(start,end,polygon,radius+1e-9,self._native_polygon_buffers): continue
                     if segment_polygon_distance(start,end,polygon) <= radius+1e-9: return False
         return True
 
@@ -479,6 +546,7 @@ class Router(object):
                      if obstacles is None else tuple(obstacles))
         from . import map_cache
         from .road_surface import RoadSurface
+        from .native_navigation import rasterize_edge
         evidence = (
             (self._scenario.meta or {}).get('map_id'),
             (self._scenario.meta or {}).get('map_geometry_sha256'),
@@ -490,7 +558,7 @@ class Router(object):
             self.ground_threats,self.air_threats)
         key = map_cache.identity('route-grid',evidence,(
             Router._ensure_grid,point_segment_distance,point_in_polygon,
-            RoadSurface.rows,RoadSurface.blocked))
+            RoadSurface.rows,RoadSurface.blocked,_mark_edge_row,rasterize_edge))
         cached = _GRID_CACHE.get(key)
         if cached is None:
             saved = map_cache.read(key)
@@ -512,6 +580,7 @@ class Router(object):
                     cached=None
         if cached is not None:
             self.blocked,self.ground_threat_grid,self.air_threat_grid=cached
+            self._grid_identities[id(cached[0])]=key
             return cached
         blocked = bytearray(self.nx * self.ny)
         ground_threat_grid = SparseThreatGrid()
@@ -581,6 +650,9 @@ class Router(object):
                         start = row*self.nx+first_column
                         blocked[start:row*self.nx+last_column+1] = b'\x01'*(last_column-first_column+1)
             for first, second in edges:
+                if rasterize_edge(blocked,self.nx,self.ny,self.x0,self.y0,
+                                  self.cell_m,self.margin_m,first,second):
+                    continue
                 edge_bottom = min(first[1], second[1])-self.margin_m
                 edge_top = max(first[1], second[1])+self.margin_m
                 lower_row = max(0, math.floor((edge_bottom-self.y0)/self.cell_m)-1)
@@ -601,9 +673,16 @@ class Router(object):
                     else:
                         positions = (first[0], second[0])
                     left, right = min(positions)-self.margin_m, max(positions)+self.margin_m
-                    for index, point in cells_in_box(left, height, right, height):
-                        if not blocked[index] and point_segment_distance(point, first, second) < self.margin_m+1e-9:
-                            blocked[index] = 1
+                    lower_column=max(0,math.floor((left-self.x0)/self.cell_m)-1)
+                    upper_column=min(self.nx-1,math.ceil((right-self.x0)/self.cell_m)+1)
+                    while (lower_column<=upper_column
+                           and self.x0+(lower_column+0.5)*self.cell_m<left):
+                        lower_column+=1
+                    while (lower_column<=upper_column
+                           and self.x0+(upper_column+0.5)*self.cell_m>right):
+                        upper_column-=1
+                    _mark_edge_row(blocked,row*self.nx,lower_column,upper_column,
+                        height,first,second,self.x0,self.cell_m,self.margin_m+1e-9)
         for boxes, grid in ((ground_threat_boxes, ground_threat_grid),
                             (air_threat_boxes, air_threat_grid)):
             for polygon, intensity, x0, y0, x1, y1 in boxes:
@@ -619,6 +698,7 @@ class Router(object):
         if len(_GRID_CACHE) > 32:
             _GRID_CACHE.clear()
         result = (blocked, ground_threat_grid, air_threat_grid)
+        self._grid_identities[id(blocked)]=key
         _GRID_CACHE[key] = result
         map_cache.write(key,dict(blocked=base64.b64encode(blocked).decode('ascii'),
                                  ground=list(ground_threat_grid.items()),air=list(air_threat_grid.items())))
@@ -814,12 +894,42 @@ class Router(object):
         """Exact A*: prefer larger travelled cost when total estimates tie."""
         blocked = (self.blocked if blocked is None
                    else blocked)
+        identity=self._grid_identities.get(id(blocked))
+        cache_key=None
+        if (identity is not None and type(self) is Router
+                and (threats is None or threats is self.air_threats
+                     or threats is self.ground_threats)
+                and not any(name in self.__dict__ for name in
+                            ('_clear','_los_free','_los_simplify','_finish_astar'))):
+            # Rolling planners construct fresh routers over the same static
+            # grid. Reuse only complete, identical static search inputs;
+            # smoothing and platform-envelope validation still run normally.
+            cache_key=(identity,tuple(start),tuple(goal),self.risk_weight,
+                self.threat_clearance_m,
+                None if threats is None else threats is self.air_threats,
+                Router._astar,Router._los_free,Router._clear,Router._los_simplify,
+                Router._finish_astar)
+            cached=_SEARCH_CACHE.get(cache_key)
+            if cached is not None:
+                _SEARCH_CACHE.move_to_end(cache_key)
+                self.cache_stats['astar_shared_hits']+=1
+                return list(cached)
         si, sj = self._nearest_free(start, blocked)
         gi, gj = self._nearest_free(goal, blocked)
         start_id = sj * self.nx + si
         goal_id = gj * self.nx + gi
         if not self._connected((si, sj), (gi, gj), blocked):
             raise NoRouteError("起点 %.1f,%.1f 到终点 %.1f,%.1f 没有可行路径" % (start + goal))
+        if self.risk_weight<=1e-9:
+            from .native_navigation import find_path
+            native=find_path(blocked,self.nx,self.ny,start_id,goal_id)
+            if native is not None:
+                if not native:
+                    raise NoRouteError("起点 %.1f,%.1f 到终点 %.1f,%.1f 没有可行路径" % (start + goal))
+                self.cache_stats['native_searches']+=1
+                cells=[(node%self.nx,node//self.nx) for node in native]
+                return _remember_search(cache_key,
+                    self._finish_astar(cells,start,goal,threats,blocked))
         nx, ny = self.nx, self.ny
         diagonal_delta = math.sqrt(2) - 2.0
         threat_grid = (self.air_threat_grid if threats is self.air_threats
@@ -836,32 +946,40 @@ class Router(object):
         neighbors = ((1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0),
                      (1, 1, math.sqrt(2)), (1, -1, math.sqrt(2)),
                      (-1, 1, math.sqrt(2)), (-1, -1, math.sqrt(2)))
+        infinity=math.inf
+        cost_get=cost.get
+        push,pop=heapq.heappush,heapq.heappop
+        x_distance=tuple(abs(i-gi) for i in range(nx))
+        y_distance=tuple(abs(j-gj) for j in range(ny))
+        risk=(self.risk_weight*THREAT_CLEARANCE_PENALTY
+              if self.risk_weight>1e-9 and threat_grid is not None else 0.0)
         while heap:
-            _, negative_cost, node = heapq.heappop(heap)
+            _, negative_cost, node = pop(heap)
             current = -negative_cost
-            if current > cost.get(node, float("inf")) + 1e-9:
+            if current > cost_get(node, infinity) + 1e-9:
                 continue
             if node == goal_id:
                 break
-            i, j = node % self.nx, node // self.nx
+            i, j = node % nx, node // nx
+            base=node-i
             for di, dj, step in neighbors:
                 ni, nj = i + di, j + dj
                 if not (0 <= ni < nx and 0 <= nj < ny) or blocked[nj * nx + ni]:
                     continue
                 # 禁止斜穿两个被挡格之间的角
-                if di and dj and (blocked[j * nx + ni] or blocked[nj * nx + i]):
+                if di and dj and (blocked[base + ni] or blocked[nj * nx + i]):
                     continue
                 nid = nj * self.nx + ni
                 edge = step
-                if self.risk_weight > 1e-9 and threat_grid is not None:
-                    edge += (self.risk_weight * THREAT_CLEARANCE_PENALTY
-                             * threat_grid[nid] * step)
+                if risk:
+                    edge += risk * threat_grid[nid] * step
                 new_cost = current + edge
-                if new_cost + 1e-9 < cost.get(nid, float("inf")):
+                if new_cost + 1e-9 < cost_get(nid, infinity):
                     cost[nid] = new_cost
                     came[nid] = node
-                    heapq.heappush(heap,
-                                   (new_cost + heuristic(ni, nj), -new_cost, nid))
+                    dx,dy=x_distance[ni],y_distance[nj]
+                    estimate=(dx+dy)+diagonal_delta*(dx if dx<dy else dy)
+                    push(heap,(new_cost+estimate,-new_cost,nid))
 
         if goal_id not in came and goal_id != start_id:
             raise NoRouteError("起点 %.1f,%.1f 到终点 %.1f,%.1f 没有可行路径"
@@ -873,7 +991,10 @@ class Router(object):
             cells.append((node % self.nx, node // self.nx))
             node = came.get(node)
         cells.reverse()
+        return _remember_search(cache_key,
+            self._finish_astar(cells,start,goal,threats,blocked))
 
+    def _finish_astar(self,cells,start,goal,threats,blocked):
         points = [start]
         for i, j in cells:
             center = self._center(i, j)

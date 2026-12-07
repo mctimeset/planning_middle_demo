@@ -152,11 +152,6 @@ def target_inside_no_go(target: Dict[str, Any],
 def gate_platform(platform: Platform, subtask: Subtask,
                   scenario: Scenario, obstacle_index=None) -> Tuple[bool, str, str]:
     """返回 (是否可行, 原因码, 说明)。"""
-    if platform.status != "READY":
-        return False, "STATUS", "平台状态为 %s" % platform.status
-    if not has_capabilities(platform, subtask.required_capabilities):
-        return False, "NO_CAPABILITY", "能力不满足 %s" % (
-            subtask.required_capabilities,)
     if subtask.pinned_unit and platform.unit_id != subtask.pinned_unit:
         return False, "PINNED", "该席位固定给 %s" % subtask.pinned_unit
     if getattr(subtask, "pinned_class", "") and platform.platform_class != subtask.pinned_class:
@@ -166,6 +161,13 @@ def gate_platform(platform: Platform, subtask: Subtask,
         return False, "PINNED", "该席位要求空中平台"
     if required_domain == "ground" and platform.is_air:
         return False, "PINNED", "该席位要求地面平台"
+    if not has_capabilities(platform, subtask.required_capabilities):
+        return False, "NO_CAPABILITY", "能力不满足 %s" % (
+            subtask.required_capabilities,)
+    # Unrelated OFFLINE roster entries are not candidates for this seat.
+    # Checking status first obscured the actual pinned-unit/class failure.
+    if platform.status != "READY":
+        return False, "STATUS", "平台状态为 %s" % platform.status
     if subtask.min_payload > 0 and float(platform.payload) + EPS < subtask.min_payload:
         return False, "PAYLOAD", "载荷 %.2f 低于席位下限 %.2f" % (
             float(platform.payload), subtask.min_payload)
@@ -176,6 +178,51 @@ def gate_platform(platform: Platform, subtask: Subtask,
         if not ok: return False,"NO_CAPABILITY",reason
     if subtask.endurance_required_s>platform.endurance_s+EPS:
         return False,"ENDURANCE","明确续航要求不满足"
+    if (subtask.task_type == 'T-RCN' and platform.is_air
+            and (scenario.meta or {}).get('enforce_platform_profiles')):
+        from vehicle_kinematics import limits_for
+        limits = limits_for(platform)
+        parent = next((task for task in scenario.tasks
+                       if task.task_id == subtask.parent_task_id), None)
+        if (not limits.can_pivot and parent is not None
+                and parent.params.get('wait_for_all_arrivals')):
+            from .templates import task_polygon
+            area = task_polygon(parent, ('area',))
+            if area:
+                span = min(max(p[i] for p in area)-min(p[i] for p in area)
+                           for i in (0, 1))*scenario.cell_size_m
+                speed = max(float(parent.params.get('air_search_speed_mps', 3)),
+                            limits.min_continuous_speed)
+                radius = limits_for(platform, speed).min_turn_radius
+                if span/2 + EPS < radius:
+                    return False, 'TURN_RADIUS', (
+                        '同步侦察区容不下固定翼搜索转弯（可用 %.1f m，要求 %.1f m）'
+                        % (span/2, radius))
+    if (subtask.task_type == 'T-PTL' and platform.is_air
+            and (scenario.meta or {}).get('enforce_platform_profiles')):
+        from vehicle_kinematics import limits_for
+        limits = limits_for(platform)
+        if not limits.can_pivot:
+            from .templates import patrol_has_loop, patrol_loop
+            parent = next((task for task in scenario.tasks
+                           if task.task_id == subtask.parent_task_id), None)
+            if parent is not None and patrol_has_loop(parent):
+                _, points, _ = patrol_loop(parent)
+                span = min(max(p[i] for p in points) - min(p[i] for p in points)
+                           for i in (0, 1)) * scenario.cell_size_m
+                speed = max(float(parent.params.get('air_patrol_speed_mps', 3)),
+                            limits.min_continuous_speed)
+                radius = max(speed / max(.15, float(parent.params.get(
+                    'air_max_yaw_rate', .35))),
+                    limits_for(platform, speed).min_turn_radius, 4.0)
+                configured = float(parent.params.get('air_route_inset_m') or 0)
+                inset = configured if configured > 0 else max(6., min(.08*span, .45*radius))
+                inset = min(inset, max(1., .34*span))
+                available = (span - 2*inset) / 2
+                if available + EPS < radius:
+                    return False, 'TURN_RADIUS', (
+                        '巡逻区可用转弯半径 %.1f m 小于固定翼要求 %.1f m'
+                        % (available, radius))
     window_length = subtask.window_end_s - subtask.window_start_s
     if not getattr(subtask, "fit_window", False) and subtask.duration_s > window_length + EPS:
         return False, "WINDOW", "作业时长 %.1fs 超过时间窗长度 %.1fs" % (
@@ -207,6 +254,7 @@ def reason_to_conflict_type(reason: str) -> str:
         "PINNED": "COORDINATION",
         "NO_GO": "CONSTRAINT",
         "NO_ROUTE": "ROUTE",
+        "TURN_RADIUS": "ROUTE",
         "WINDOW": "WINDOW",
         "ENDURANCE": "ENDURANCE",
         "DEPENDENCY": "DEPENDENCY",

@@ -31,7 +31,7 @@ def _check_return_progress(st, state, agent, now):
     distance = sum(math.dist(first, second)
                    for first, second in zip(remaining, remaining[1:]))
     stage = state['stage']
-    if stage not in ('approach', 'recovery_approach', 'air_hold'):
+    if stage not in ('approach', 'recovery_approach', 'air_hold', 'passage_yield'):
         distance = abs(agent.z - float(state.get('recovery_altitude') or 0))
         if stage in ('safe_loiter', 'capture'):
             distance += abs(math.dist(position[:2], state['landing_center'])
@@ -125,6 +125,112 @@ def _request_return_yield(fleet, agent, peers, router, now):
                 fleet.behavior_events.append(dict(kind='return_yield_started',
                     pid=blocker.pid, for_pid=agent.pid, target=list(target),
                     recorded_at_sim_s=now))
+                return True
+    return False
+
+
+def _yield_return_passage(fleet, agent, state, peers, router, now):
+    """Retreat to a checked bay when a complete route cannot pass outbound work.
+
+    Preserve home in the return state while following a temporary target.
+    Reaching that target is a traffic hold, never evidence of arriving home.
+    """
+    from traffic_contract import (_bounded_peer_grid, _path_segment_free,
+                                  _simplify_path, _segment_point_distance)
+    passage = state.get('passage_yield')
+    if passage:
+        if not agent.follow.done:
+            return True
+        peer = next((p for p in peers if p.pid == passage['pid']), None)
+        direction = passage['direction']
+        passed = (peer is None or
+                  (peer.x-agent.x)*direction[0] + (peer.y-agent.y)*direction[1]
+                  > passage['clearance'])
+        if not passed:
+            return True
+        path = router.route((agent.x, agent.y), passage['home'],
+                            False, platform=agent).path
+        agent.target = tuple(passage['home'])
+        agent.path = [list(point) for point in path]
+        agent.follow = SimpleNamespace(index=1, done=False)
+        agent.replan_after_stop = False
+        agent._traffic_wait = 0.0
+        agent._traffic_escape_active = False
+        agent._traffic_recovery = None
+        state.pop('passage_yield')
+        state['stage'] = 'approach'
+        fleet.behavior_events.append(dict(kind='return_passage_yield_finished',
+            pid=agent.pid, for_pid=passage['pid'], recorded_at_sim_s=now))
+        return False
+    if (router is None or agent.kind not in ('UGV', 'TANK')
+            or state.get('stage') != 'approach'
+            or getattr(agent, '_traffic_wait', 0.0) < 3.0):
+        return False
+    blockers = [peer for peer in peers
+                if peer.kind in ('UGV', 'TANK')
+                and fleet.platforms.get(peer.pid, {}).get('active')
+                and peer.target is not None
+                and math.dist((agent.x, agent.y), (peer.x, peer.y)) < 35
+                and abs(getattr(peer, 'ground_v', 0.0)) < .05]
+    signature = (id(router), tuple(agent.target),
+                 tuple((p.pid, p.kind, round(p.x, 1), round(p.y, 1),
+                        round(p.z, 1), tuple(p.target or ()),
+                        bool(fleet.platforms.get(p.pid, {}).get('active')))
+                       for p in sorted(peers, key=lambda p: p.pid)))
+    previous = getattr(agent, '_passage_attempt', None)
+    if previous and (previous[1] == signature or now-previous[0] < 5.0):
+        return False
+    agent._passage_attempt = (now, signature)
+    start = (agent.x, agent.y)
+    for peer in sorted(blockers, key=lambda p: math.dist(start, (p.x, p.y))):
+        length = math.dist((peer.x, peer.y), peer.target)
+        if length < 1:
+            continue
+        direction = ((peer.target[0]-peer.x)/length,
+                     (peer.target[1]-peer.y)/length)
+        # Only an opposing/blocked passage needs this temporary retreat.
+        if ((agent.target[0]-agent.x)*direction[0]
+                + (agent.target[1]-agent.y)*direction[1] >= 0):
+            continue
+        clearance = (envelope(agent.kind)['footprint_radius_m']
+                     + envelope(peer.kind)['footprint_radius_m'] + 2.0)
+        try:
+            peer_path = router.route((peer.x, peer.y), peer.target,
+                                     False, platform=peer).path
+        except ValueError:
+            continue
+        base = math.atan2(direction[1], direction[0])
+        for radius in (8.0, 16.0, 24.0, 40.0):
+            for offset in (math.pi/2, -math.pi/2, math.pi/4, -math.pi/4,
+                           3*math.pi/4, -3*math.pi/4):
+                target = (agent.x+radius*math.cos(base+offset),
+                          agent.y+radius*math.sin(base+offset))
+                if not router.profile_segment_free(target, target, agent,
+                                                    agent.z, agent.z):
+                    continue
+                # A parked yielding body must leave the outbound route free.
+                if any(_segment_point_distance(target, a, b) < clearance
+                       for a, b in zip(peer_path, peer_path[1:])):
+                    continue
+                if _path_segment_free(agent, start, target, peers, router):
+                    path = [start, target]
+                else:
+                    path = _bounded_peer_grid(start, target, agent, peers, router)
+                if not path:
+                    continue
+                path = _simplify_path(agent, path, peers, router)
+                agent.path = [list(point) for point in path]
+                agent.follow = SimpleNamespace(index=1, done=False)
+                agent.replan_after_stop = False
+                agent._traffic_escape_active = True
+                agent._traffic_wait = 0.0
+                state['stage'] = 'passage_yield'
+                state['passage_yield'] = dict(pid=peer.pid, direction=direction,
+                    clearance=clearance, home=list(agent.target), target=list(target))
+                agent.target = target
+                fleet.behavior_events.append(dict(kind='return_passage_yield_started',
+                    pid=agent.pid, for_pid=peer.pid, target=list(target),
+                    path=agent.path, recorded_at_sim_s=now))
                 return True
     return False
 
@@ -561,7 +667,7 @@ def step_return(fleet, pid, st, now, reserved):
     kind=profile['kind']
     limits=limits_for(SimpleNamespace(kind=kind,motion_spec=profile.get('motion',{})),profile['speed'])
     fixed=not limits.can_pivot
-    waiting=pid in reserved
+    waiting=pid in reserved and not st.get('withdrawing')
     key='_wait_agent' if waiting else '_return_agent'
     agent=st.get(key)
     try:
@@ -663,6 +769,15 @@ def step_return(fleet, pid, st, now, reserved):
                     pose,_=agent.loiter.step(Pose(*before),.1)
                     agent.x,agent.y,agent.yaw=pose.x,pose.y,pose.yaw
             elif fixed:
+                if state['stage']=='recovery_approach':
+                    # Enter the reserved vertical band during the approach.
+                    # Waiting until orbit capture can put the climb through
+                    # another aircraft's occupied recovery band right beside
+                    # it, leaving neither horizontal motion nor a safe climb.
+                    target_z=float(state['recovery_altitude'])
+                    agent.z=approach(agent.z,target_z,
+                        (limits.max_climb_rate if agent.z<target_z
+                         else limits.max_descent_rate)*.1)
                 if state['stage']=='recovery_approach':
                     capture_distance = (
                         2.0 * float(state['landing_radius']) + 60.0)
@@ -814,8 +929,12 @@ def step_return(fleet, pid, st, now, reserved):
             else:
                 peers=(traffic.subjects(motion_base+k*.1,exclude=(pid,))
                        if traffic else [])
+                yielding = _yield_return_passage(
+                    fleet, agent, state, peers, router, motion_base+k*.1)
                 was_recovering = bool(getattr(agent,'replan_after_stop',False))
-                if was_recovering and router:
+                if yielding:
+                    desired = safe_speed(agent, peers, agent.speed)
+                elif was_recovering and router:
                     if recover_traffic(agent,peers,router,motion_base+k*.1):
                         agent.replan_after_stop=False
                         fleet.behavior_events.append(dict(kind='traffic_route_adjusted',
@@ -823,6 +942,7 @@ def step_return(fleet, pid, st, now, reserved):
                         desired=safe_speed(agent,peers,agent.speed)
                     else:
                         desired=0.0
+                        agent._traffic_wait = getattr(agent, '_traffic_wait', 0.0) + .1
                 else:
                     desired=traffic_speed(fleet,agent,router,home,motion_base+k*.1)
                 escaping = bool(getattr(agent, '_traffic_escape_active', False))
@@ -835,7 +955,7 @@ def step_return(fleet, pid, st, now, reserved):
                     agent._traffic_escape_active = False
                 if not was_recovering and getattr(agent,'replan_after_stop',False) and router:
                     agent.replan_after_stop=False
-                    agent.path=router.route((agent.x,agent.y),home,profile['can_climb'],altitude_m=agent.z,platform=agent).path
+                    agent.path=router.route((agent.x,agent.y),agent.target,profile['can_climb'],altitude_m=agent.z,platform=agent).path
                     agent.follow=SimpleNamespace(index=1,done=False)
                 if agent.follow.done and profile['can_climb']:
                     phase='air_hold'
@@ -869,7 +989,7 @@ def step_return(fleet, pid, st, now, reserved):
                 if budget:budget.charge(motion_base+(k+1)*.1,before,before)
                 st['pos'],st['z'],st['yaw']=(agent.x,agent.y),agent.z,agent.yaw
                 st['_motion_v']=agent.air_v if fixed else agent.ground_v
-                st['_motion_target']=home
+                st['_motion_target']=agent.target
                 fleet.motion_offsets[pid]=(k+1)*.1
                 if fleet.motion_recorder:
                     fleet.motion_recorder(pid,retry_t,.1,phase,before,before,None)
@@ -982,7 +1102,7 @@ def step_return(fleet, pid, st, now, reserved):
                     if budget:budget.charge(motion_base+(k+1)*.1,before,before)
                     st['pos'],st['z'],st['yaw']=(agent.x,agent.y),agent.z,agent.yaw
                     st['_motion_v']=agent.air_v if fixed else agent.ground_v
-                    st['_motion_target']=home
+                    st['_motion_target']=agent.target
                     fleet.motion_offsets[pid]=(k+1)*.1
                     wait_mark=int(getattr(agent,'_traffic_wait',0.0)*10)
                     if wait_mark!=getattr(agent,'_traffic_wait_event_mark',-1):
@@ -997,7 +1117,7 @@ def step_return(fleet, pid, st, now, reserved):
             if traffic:traffic.commit(pid,motion_base+k*.1,.1,before,after)
             st['pos'],st['z'],st['yaw']=(agent.x,agent.y),agent.z,agent.yaw
             st['_motion_v']=agent.air_v if fixed else agent.ground_v
-            st['_motion_target']=home
+            st['_motion_target']=agent.target
             fleet.motion_offsets[pid]=(k+1)*.1
             if fleet.motion_recorder:fleet.motion_recorder(pid,motion_base+k*.1,.1,phase,before,after,None)
             if completion is not None:
@@ -1016,7 +1136,9 @@ def step_return(fleet, pid, st, now, reserved):
                     agent.air_v=0.0
                     if budget:budget.pause_until(now)
                 break
-            if not waiting and agent.follow.done and agent.z<1e-8 and (not fixed or state['stage']=='taxi'):
+            if (not waiting and agent.follow.done and agent.z<1e-8
+                    and not state.get('passage_yield')
+                    and (not fixed or state['stage']=='taxi')):
                 if state.get('yield_for'):
                     state['stage'] = 'yield_hold'
                     st['_motion_v'] = 0.0

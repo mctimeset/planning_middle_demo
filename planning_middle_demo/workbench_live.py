@@ -352,7 +352,13 @@ class LiveRun:
                 old_state.update(pos=platform.pos, yaw=platform.yaw, z=float(row['altitude_m']),
                                  battery=platform.battery, ammo=platform.ammo,
                                  disabled=row['status'] != 'READY')
+                # OFFLINE removes the member from allocation, but a member
+                # already deployed still has a physical body and must get home.
+                old_state['withdrawing'] = bool(
+                    row['status'] == 'OFFLINE' and old_state.get('return_profile'))
                 fleet.return_state.pop(platform.pid, None)
+                for key in ('_return_agent', '_wait_agent', '_return_watch'):
+                    old_state.pop(key, None)
                 if old_state.get('return_profile'):
                     old_state['return_profile'].update(motion=spec.motion_spec,speed=spec.speed_mps)
                 budget=old_state.get('_mission_budget')

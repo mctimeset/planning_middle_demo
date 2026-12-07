@@ -564,13 +564,17 @@ def preview_task(data):
         recon = candidate.task_type == 'T-RCN' and (
             'search_points' in candidate.params or 'search_starts' in candidate.params)
         if recon:
+            from workbench_recon_starts import resize_generated_recon_starts
+            candidate = resize_generated_recon_starts(
+                candidate, force=data.get('repair_recon_starts') is True)
             space = ReconStartSpace(candidate, scenario)
             generated = candidate.params.get('_auto_search_points')
             named = candidate.params.get('_auto_search_starts')
             repair = (data.get('repair_recon_starts') is True or center is not None
                       or data.get('recommend') is True or
-                      isinstance(generated, list) and generated == candidate.params.get('search_points') or
-                      isinstance(named, dict) and named == candidate.params.get('search_starts'))
+                      (candidate.params.get('_manual_search_points') is not True and (
+                       isinstance(generated, list) and generated == candidate.params.get('search_points') or
+                       isinstance(named, dict) and named == candidate.params.get('search_starts'))))
             try:
                 if repair:
                     candidate, adjustments = space.fit()

@@ -133,6 +133,50 @@ class ReturnTrafficYieldTests(unittest.TestCase):
             e['kind'] == 'traffic_yield' and e.get('loiter')
             for e in fleet.behavior_events))
 
+    def test_recovery_approach_enters_reserved_band_before_nearby_hold(self):
+        # Frozen multitask case: the second aircraft approached at 460 m,
+        # began climbing only at capture, and froze beside a recovered 480 m
+        # peer while trying to reach its allocated 520 m band.
+        fleet = self.fleet({'incoming': (-271.215, -193.113),
+                            'holding': (-250.6, -79.7)})
+        fleet.platforms['incoming'].update(
+            pos=(-1175.6703746861504, 153.72063678303476),
+            z=460, yaw=.8847442708106459, _motion_v=28.3333333333)
+        fleet.platforms['incoming']['return_profile']['speed'] = 28.3333333333
+        fleet.platforms['holding'].update(
+            pos=(-552.919770554565, -84.31932278251574),
+            z=480, yaw=-.9621175659776356, _motion_v=0)
+        fleet.return_state['holding'] = dict(
+            status='recovered', stage='safe_loiter', motion_stopped=True)
+        fleet._safe_recovery_altitudes = {'holding': 480, 'incoming': 520}
+        original_commit = fleet.traffic.commit
+        motion = []
+
+        def checked_commit(pid, at_s, dt, before, after):
+            if pid == 'incoming':
+                peer = fleet.platforms['holding']
+                pose = (*peer['pos'], peer['z'], peer['yaw'])
+                self.assertTrue(separated(
+                    before, after, 'PLANE', pose, pose, 'PLANE'))
+                motion.append((before, after, dt))
+            original_commit(pid, at_s, dt, before, after)
+
+        fleet.traffic.commit = checked_commit
+        for now in range(1, 180):
+            self.advance(fleet, now)
+            state = fleet.return_state.get('incoming', {})
+            if state.get('status') in ('recovered', 'failed'):
+                break
+        self.assertEqual(fleet.return_state['incoming']['status'], 'recovered')
+        self.assertTrue(any(a[2] < b[2] for a, b, _ in motion))
+        limits = limits_for('PLANE', 28.3333333333)
+        self.assertTrue(all(math.dist(a[:2], b[:2]) / dt
+                            >= limits.min_continuous_speed - 1e-6
+                            for a, b, dt in motion))
+        self.assertTrue(all(0 <= b[2] - a[2]
+                            <= limits.max_climb_rate * dt + 1e-6
+                            for a, b, dt in motion))
+
     def test_first_tick_envelope_rejection_retries_instead_of_failing(self):
         fleet = self.fleet({'plane-a': (0, 0)})
         router = fleet.nav.air_motion_router
