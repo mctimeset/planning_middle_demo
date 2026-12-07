@@ -1544,18 +1544,28 @@
     renderOptional();
     const originalStarts = task.params?.search_points;
     let automaticSearchPoints = false;
+    let manualSearchPoints = task.params._manual_search_points === true ||
+      (Array.isArray(task.params._auto_search_points) &&
+       JSON.stringify(task.params._auto_search_points) !== JSON.stringify(originalStarts));
     let searchPointAdjustments = task.params?._recon_start_adjustments;
     if (task.task_type === 'T-RCN' && geometryType.get() === 'area' && Array.isArray(originalStarts)) {
       const generated = reconGridPoints(geometryControl.get(), originalStarts.length);
-      automaticSearchPoints = task.params._manual_search_points !== true && (fresh ||
+      automaticSearchPoints = !manualSearchPoints && (fresh ||
         JSON.stringify(task.params._auto_search_points) === JSON.stringify(originalStarts) ||
         (generated.length === originalStarts.length &&
         generated.every((point, index) => distance(point, originalStarts[index]) < 1e-4)));
     }
-    function syncSearchPoints() {
-      if (!automaticSearchPoints || !rendered.has('search_points') || geometryType.get() !== 'area') return;
+    function syncSearchPoints(force = false) {
+      if (task.task_type !== 'T-RCN' || !rendered.has('search_points') || geometryType.get() !== 'area') return;
       const count = min.get();
       if (!Number.isInteger(count) || count < 1 || count > 50) return;
+      if (!automaticSearchPoints) {
+        // Saved generated runs can predate the auto marker. Resize their
+        // untouched stations when the crew changes; explicit manual edits win.
+        if (manualSearchPoints || rendered.get('search_points').get().length === count) return;
+        automaticSearchPoints = true;
+      }
+      if (!force && rendered.get('search_points').get().length === count) return;
       const points = reconGridPoints(geometryControl.get(), count);
       const node = rendered.get('search_points');
       node.el.remove();
@@ -1660,6 +1670,7 @@
         }
         if (result.geometry_params._auto_search_points) {
           automaticSearchPoints = true;
+          manualSearchPoints = false;
           searchPointAdjustments = result.geometry_params._recon_start_adjustments;
           dirty = true;
         }
@@ -1687,9 +1698,12 @@
       tools.invalidate();
     }
     for (const event of ['input', 'change']) fields.addEventListener(event, e => {
-      if (rendered.get('search_points')?.el.contains(e.target)) automaticSearchPoints = false;
+      if (rendered.get('search_points')?.el.contains(e.target)) {
+        automaticSearchPoints = false;
+        manualSearchPoints = true;
+      }
       if (event === 'change' && (e.target === min.input || geometryControl.el?.contains(e.target))) {
-        try { syncSearchPoints(); } catch (err) { showError(err.message); }
+        try { syncSearchPoints(e.target !== min.input); } catch (err) { showError(err.message); }
       }
       dirty = true;
       tools?.invalidate();
@@ -1701,6 +1715,7 @@
       if (row.pendingDelete || (!isLive && !enabled.checked)) return null;
       if (isLive && !dirty) return task;
       try {
+        syncSearchPoints();
         const redKeys = ['tracking_target', 'observation_target', 'relay_target', 'intruders'];
         const params = Object.fromEntries(Object.entries(task.params)
           .filter(([key]) => redKeys.includes(key) ||
@@ -1714,7 +1729,8 @@
             if (searchPointAdjustments) params._recon_start_adjustments = clone(searchPointAdjustments);
           } else {
             delete params._auto_search_points;
-            params._manual_search_points = true;
+            if (manualSearchPoints) params._manual_search_points = true;
+            else delete params._manual_search_points;
             delete params._recon_start_adjustments;
           }
         }

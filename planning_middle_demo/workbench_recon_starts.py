@@ -120,6 +120,7 @@ class ReconStartSpace:
                                         original=list(point), point=list(candidate)))
             chosen.append(list(candidate))
         params = dict(self.task.params, search_points=chosen, _auto_search_points=deepcopy(chosen))
+        params.pop('_manual_search_points', None)
         if adjustments:
             params['_recon_start_adjustments'] = adjustments
         return replace(self.task, params=params), adjustments
@@ -133,6 +134,26 @@ class ReconStartSpace:
             chosen.append(point)
 
 
+def resize_generated_recon_starts(task, *, force=False):
+    """Resize derived stations before decomposition checks their cardinality."""
+    points = task.params.get('search_points')
+    generated = task.params.get('_auto_search_points')
+    automatic = (task.params.get('_manual_search_points') is not True
+                 and isinstance(generated, list) and generated == points)
+    if (task.task_type != 'T-RCN' or not isinstance(points, list)
+            or len(points) == task.min_units or not (force or automatic)):
+        return task
+    area = task_polygon(task, ('area',))
+    if not area:
+        return task
+    from interop.demo_defaults import recon_search_points
+    points = recon_search_points(area, task.min_units)
+    params = dict(task.params, search_points=points, _auto_search_points=deepcopy(points))
+    params.pop('_manual_search_points', None)
+    params.pop('_recon_start_adjustments', None)
+    return replace(task, params=params)
+
+
 def prepare_recon_starts(message, formation, map_id, *, check_routes=True):
     """Repair explicitly generated stations; reject invalid authored stations."""
     tasks = [t for t in message.get('tasks', []) if t.get('task_type') == 'T-RCN'
@@ -140,6 +161,8 @@ def prepare_recon_starts(message, formation, map_id, *, check_routes=True):
     if not tasks:
         return message
     scenario = selected_map_scenario(parse_message(message, formation), map_id)
+    scenario = replace(scenario, tasks=[resize_generated_recon_starts(task)
+                                        for task in scenario.tasks])
     updates = {}
     for task in scenario.tasks:
         if task.task_type != 'T-RCN' or not (
@@ -147,7 +170,8 @@ def prepare_recon_starts(message, formation, map_id, *, check_routes=True):
             continue
         space = ReconStartSpace(task, scenario, check_routes=check_routes)
         generated = task.params.get('_auto_search_points')
-        if isinstance(generated, list) and generated == task.params.get('search_points'):
+        if (task.params.get('_manual_search_points') is not True
+                and isinstance(generated, list) and generated == task.params.get('search_points')):
             repaired, _ = space.fit()
             updates[task.task_id] = repaired.params
         else:
