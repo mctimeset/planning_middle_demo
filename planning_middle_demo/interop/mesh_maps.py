@@ -50,7 +50,10 @@ def validate_positions(scenario, *, tasks=True, platforms=True):
             check(unit.position,'平台 %s 的位置' % unit.unit_id,unit.is_air,
                 altitude_clearance(unit,unit.altitude_m) if unit.is_air else 0,
                 envelope(unit)['footprint_radius_m'])
-            if unit.platform_class=='QUAV':
+            # A live/replay snapshot contains the current airborne pose, not
+            # a new takeoff pad. Keep its height-aware body check above;
+            # ground clearance applies when the quadrotor is on the ground.
+            if unit.platform_class=='QUAV' and unit.altitude_m <= 1e-6:
                 check(unit.position,'四旋翼 %s 的垂直起降点' % unit.unit_id,False,0,
                     envelope(unit)['footprint_radius_m'])
         else:
