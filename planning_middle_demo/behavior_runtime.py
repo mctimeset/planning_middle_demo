@@ -49,6 +49,7 @@ class AgentState:
     threat_exit_target: list = None
     last_route_plan_t: float = -1e9
     steering_target: tuple = None
+    motion_spec: dict = field(default_factory=dict)
 
     @property
     def pose(self):
@@ -82,7 +83,7 @@ class BehaviorRunner:
             altitude = (max(base_z, float(air_alt.get(pid, base_z)))
                         if can_climb else 0.0)
             if self.enforce_profiles and can_climb:
-                limits=limits_for(str(cap.get('kind') or 'QUAV'),float(speeds.get(pid,.8)))
+                limits=limits_for(__import__('types').SimpleNamespace(kind=str(cap.get('kind') or 'QUAV'),motion_spec=cap.get('motion') or {}),float(speeds.get(pid,.8)))
                 if not limits.min_altitude_agl <= altitude <= limits.max_altitude_agl:
                     raise ValueError('platform_altitude_out_of_range')
             self.agents[pid] = AgentState(
@@ -91,7 +92,8 @@ class BehaviorRunner:
                 speed=float(speeds.get(pid, 0.8)),
                 z=base_z, altitude=altitude, can_climb=can_climb,
                 kind=str(cap.get('kind') or ''),
-                air_v=((limits_for(str(cap.get('kind') or 'UGV'),float(speeds.get(pid,.8))).min_continuous_speed
+                motion_spec=cap.get('motion') or {},
+                air_v=((limits.min_continuous_speed
                         if self.enforce_profiles else .75*float(speeds.get(pid,.8)))
                        if can_climb and altitude > 0 else 0.0),
                 heading_initialized=bool(
@@ -147,6 +149,8 @@ class BehaviorRunner:
         self._site = list(behavior.site)
         self._inside = False
         self.behavior.station_holds = self._station_holds
+        from task_area_motion import TaskAreaMotion
+        self.task_motion=TaskAreaMotion(self)
         self.ingress_formation = None
         if formation:
             from formation_motion import IngressFormation
@@ -154,6 +158,8 @@ class BehaviorRunner:
 
     def _station_holds(self, pid, target, tolerance=0.35):
         agent = self.agents.get(pid)
+        if agent and getattr(agent,'_task_station_loop',None):
+            return distance(target,agent._task_station_anchor)<=tolerance
         return bool(agent and agent.can_climb and agent.z > 0
                     and agent.loiter
                     and (agent.loiter.matches(target, tolerance)
@@ -830,9 +836,8 @@ class BehaviorRunner:
         target = [float(target[0]), float(target[1])]
         agent._requested_target = list(source_target or target)
         now = float(self.time if now is None else now)
-        if source_target is not None and agent.can_climb and agent.altitude > 0:
-            # 行为层保留原始航点，到点判定认安全投影点。否则飞机到达
-            # 威胁区边界后会停在原地，状态机却永远等待区内的原坐标。
+        if source_target is not None:
+            # 原始航点保留在任务中，到点判定使用满足平台约束的实际接近点。
             if hasattr(self.behavior, 'set_effective_target'):
                 self.behavior.set_effective_target(
                     agent.pid, source_target, target)
@@ -1586,6 +1591,9 @@ class BehaviorRunner:
 
     def _advance_behavior(self, t, dt):
         poses = {pid: (a.x, a.y, a.yaw) for pid, a in self.agents.items()}
+        self.behavior.current_speeds = {
+            pid: (a.air_v if a.can_climb else a.ground_v)
+            for pid, a in self.agents.items()}
         out = self.behavior.step(poses, t, dt)
         self._speed_scale = out.get('speed_scale') or {}
         self._air_speed_scale = out.get('air_speed_scale') or {}
@@ -1608,8 +1616,12 @@ class BehaviorRunner:
         if self.ingress_formation:
             transport.update(self.ingress_formation.arrival_waits(out,t))
         pursuit_pids = set(out.get('pursuit_pids') or ())
+        managed=self.task_motion.update(targets,out,transport,t)
         for pid, agent in self.agents.items():
+            if pid in managed:continue
             if pid in transport:
+                from task_station_motion import finish_station
+                finish_station(agent)
                 endpoint, route, scale = transport[pid]
                 scales = self._air_speed_scale if agent.can_climb else self._speed_scale
                 scales[pid] = scale
@@ -1622,6 +1634,8 @@ class BehaviorRunner:
                 self._set_target(agent, endpoint, planned_route=route, force=changed, now=t)
                 continue
             formation_handoff=getattr(agent,'_formation_document',None) is not None
+            if pid in self.task_motion.released:
+                formation_handoff=True;self.task_motion.released.discard(pid)
             agent._formation_document=None
             window_fn = getattr(self.behavior, 'motion_window', None)
             if callable(window_fn):
@@ -1640,6 +1654,17 @@ class BehaviorRunner:
                 and self._air_segment_clear(agent, (agent.x, agent.y), steering)
                 else None)
             radius = (out.get('loiter_radius') or {}).get(pid)
+            if (radius is None and agent.kind=='QUAV' and pid in getattr(self.behavior,'air_pids',())
+                    and self.behavior.kind=='hold' and phase in ('坚守在位','接替','增援')):
+                radius=float(self.behavior.params.get('air_orbit_radius_m') or 20)
+            if agent.kind=='QUAV':
+                from task_station_motion import quad_station,finish_station
+                if radius is not None and target is not None and not out.get('done'):
+                    if quad_station(self,agent,target,radius):
+                        loop=agent._task_station_loop
+                        self._air_speed_scale[pid]=min(self._air_speed_scale.get(pid,1),loop.speed_mps/max(agent.speed,.1))
+                        continue
+                if finish_station(agent):formation_handoff=True
             if radius is not None and agent.altitude > 0 and target is not None:
                 if (agent.loiter is None
                         or agent.loiter_target is None
@@ -1655,6 +1680,8 @@ class BehaviorRunner:
             self._set_target(agent, target,
                              planned_route=(routes or {}).get(pid),
                              pursuit=pid in pursuit_pids, force=formation_handoff, now=t)
+            if (target is not None and agent.target_moving and phase not in ('机动','进场','展开','撤离')
+                    and pid not in pursuit_pids):agent.continuous_patrol=True
         if getattr(self.behavior,'done',False):
             out['done'] = True
         return out, phase, debug
@@ -1744,6 +1771,10 @@ class BehaviorRunner:
                 }
             self._control_offset=k*self.dt
             for agent in self.agents.values():
+                if getattr(agent,'_waiting_loop',None):
+                    from waiting_motion import update_wait_motion
+                    update_wait_motion(agent)
+                if self.task_motion.advance(agent,self.dt):continue
                 if self.enforce_profiles and agent.kind == 'QUAV':
                     self._advance_polyline(agent,self._air_speed_scale.get(agent.pid,1.0))
                     limits=limits_for(agent,agent.speed)
@@ -1784,6 +1815,7 @@ class BehaviorRunner:
                                 # path; reaching one must not start another
                                 # circle around that transient waypoint.
                                 and not agent.target_moving
+                                and not getattr(agent,'_task_motion',None)
                                 # Recon/patrol routes are discrete scan or
                                 # checkpoint targets; orbiting before reaching
                                 # them prevents their own progress logic.
@@ -1882,7 +1914,7 @@ class BehaviorRunner:
                         for other_id, (other_before, other_after,
                                        other_kind) in accepted.items():
                             if not separated(
-                                    before, after, agent.kind,
+                                    before, after, agent,
                                     other_before, other_after, other_kind):
                                 raise TrafficConflict(other_id)
                         # Do not advance through a peer whose own candidate
@@ -1895,8 +1927,8 @@ class BehaviorRunner:
                                 continue
                             other = self.agents[other_id]
                             if not separated(
-                                    before, after, agent.kind,
-                                    other_before, other_before, other.kind):
+                                    before, after, agent,
+                                    other_before, other_before, other):
                                 raise TrafficConflict(other_id)
                         router = (self._air_router() if agent.can_climb
                                   else getattr(self.nav, 'route_router', None))
@@ -1952,7 +1984,7 @@ class BehaviorRunner:
                                 if avoided is None:
                                     return self._fail_motion_tick(
                                         before_states, pid, exc, k * self.dt)
-                            accepted[pid] = (before, avoided, agent.kind)
+                            accepted[pid] = (before, avoided, agent)
                             self.events.append(dict(
                                 kind='traffic_avoidance', pid=pid,
                                 other_pid=exc.other_pid, held=False,
@@ -2012,7 +2044,7 @@ class BehaviorRunner:
                                 pid=pid, other_pid=conflict.other_pid,
                                 held=True, t=self.time + k * self.dt))
                     else:
-                        accepted[pid] = (before, after, agent.kind)
+                        accepted[pid] = (before, after, agent)
                 if self.transition_guard:
                     for pid, (before, after, _kind) in accepted.items():
                         self.transition_guard(

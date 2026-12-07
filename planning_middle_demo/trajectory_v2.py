@@ -15,7 +15,7 @@ from pathlib import Path
 
 from fleet import kind_of, pid_of
 
-KIND_NAME = {"UGV": "轮式车", "TANK": "履带车", "PLANE": "固定翼", "QUAV": "四旋翼"}
+KIND_NAME = {"UGV": "履带无人车", "TANK": "主战坦克", "PLANE": "固定翼", "QUAV": "四旋翼"}
 KIND_SHAPE = {"UGV": "square", "TANK": "diamond", "PLANE": "triangle", "QUAV": "circle"}
 TYPE_COLOR = {"patrol": "#2563eb", "blockade": "#dc2626", "recon": "#7c3aed",
               "assault": "#ea580c", "hold": "#15803d"}
@@ -415,6 +415,19 @@ def _hold_replay(trace, job_id=None):
 def build_replay_data(scenario, report, trace):
     """以场景初始位为起点，最终报告仅补身份，不倒灌最终位置/状态。"""
     final_info = {p["pid"]: p for p in report.get("platforms", [])}
+    from fleet import PLANNING_PARAMS
+    formation = ((scenario.get('_meta') or {}).get('interop') or {}).get('formation') or {}
+    initial_units = {p.get('robot_id'): p for p in formation.get('formation',{}).get('units',[])}
+    def initial_state(p, no, kind):
+        unit = initial_units.get(no,{})
+        battery = next((v for v in (p.get('_battery'),p.get('battery'),unit.get('battery'),
+            PLANNING_PARAMS.get(kind,{}).get('battery'),100.0) if v is not None),100.0)
+        return dict(initial_battery=float(battery), initial_status=unit.get('status',p.get('_status','READY')),
+            name=p.get('name') or unit.get('name') or unit.get('unit_id') or p.get('pid') or pid_of(no),
+            start_yaw=p.get('_start_yaw',unit.get('heading_rad',0)),
+            start_z=p.get('z') if p.get('z') is not None else
+                next((v for v in (p.get('_start_z'),unit.get('altitude_m'),0) if v is not None),0)
+                if report.get('motion')=='real' else 0)
     workers = {}
     for p in scenario.get("platforms", []):
         no = p.get("robot_no")
@@ -431,22 +444,20 @@ def build_replay_data(scenario, report, trace):
                 # worker and its pose without inventing a current flight type.
                 kind = "unknown"
         workers[pid] = dict(pid=pid, no=no, kind=kind or "unknown",
-                            start=list(p["pos"]), start_z=p.get("z", p.get("_start_z", 0)
-                                if report.get("motion") == "real" else 0),
-                            initial_battery=p.get("battery"), samples=[])
-    def append_sample(pid, pos, *, t, z=0, yaw=0, battery=None, job=None,
+                            start=list(p["pos"]), samples=[], **initial_state(p,no,kind))
+    def append_sample(pid, pos, *, t, z=None, yaw=0, battery=None, job=None,
                       status="progress", phase=None, command=None,
                       progress=None):
         if not pid or pos is None or len(pos) < 2:
             return
         if pid not in workers:
             info = final_info.get(pid, {})
-            workers[pid] = dict(pid=pid, no=info.get("robot_no"),
-                                kind=info.get("kind", "unknown"), start=list(pos),
-                                start_z=z, initial_battery=None,
-                                samples=[], initial_unknown=True)
+            no=info.get('robot_no');kind=info.get('kind','unknown')
+            first=dict(pid=pid,z=z,battery=battery)
+            workers[pid] = dict(pid=pid, no=no, kind=kind, start=list(pos),
+                                samples=[], initial_unknown=True, **initial_state(first,no,kind))
         workers[pid]["samples"].append(dict(
-            t=float(t), x=float(pos[0]), y=float(pos[1]), z=float(z or 0),
+            t=float(t), x=float(pos[0]), y=float(pos[1]), z=None if z is None else float(z),
             yaw=float(yaw or 0), battery=battery, job=job, status=status,
             phase=phase, command=command, progress=progress))
 
@@ -457,7 +468,7 @@ def build_replay_data(scenario, report, trace):
             append_sample(
                 ev.get("worker_id"), ev.get("pos"),
                 t=ev.get("sim_s", row.get("sim_s", 0)),
-                z=ev.get("z", 0), yaw=ev.get("yaw", 0),
+                z=ev.get("z"), yaw=ev.get("yaw", 0),
                 battery=ev.get("battery"), job=ev.get("job_id"),
                 status=ev.get("status"), phase=ev.get("phase"),
                 command=ev.get("command_id"), progress=ev.get("progress"))
@@ -470,7 +481,7 @@ def build_replay_data(scenario, report, trace):
                 ev.get("pid"), ev.get("pos"),
                 t=ev.get("sim_s", ev.get("recorded_at_sim_s",
                                         row.get("sim_s", 0))),
-                z=ev.get("z", 0), yaw=ev.get("yaw", 0),
+                z=ev.get("z"), yaw=ev.get("yaw", 0),
                 battery=ev.get("battery"), job=None,
                 status=(ev.get("status") or
                         ("succeeded" if ev.get("phase") in ("returned", "recovered")
@@ -484,7 +495,7 @@ def build_replay_data(scenario, report, trace):
             append_sample(
                 ev.get("pid"), ev.get("pos"),
                 t=ev.get("t", row.get("sim_s", 0)),
-                z=ev.get("z", 0), yaw=ev.get("yaw", 0),
+                z=ev.get("z"), yaw=ev.get("yaw", 0),
                 battery=ev.get("battery"), job=ev.get("job_id"),
                 status="progress", phase=ev.get("phase"),
                 command="behavior:" + str(ev.get("job_id")))
@@ -502,7 +513,7 @@ def build_replay_data(scenario, report, trace):
                     continue
                 append_sample(
                     pid, pose[:2], t=sample.get("t", row.get("sim_s", 0)),
-                    z=pose[3] if len(pose) > 3 else 0,
+                    z=pose[3] if len(pose) > 3 else None,
                     yaw=pose[2] if len(pose) > 2 else 0,
                     battery=None, job=job_id, status="progress",
                     phase=sample.get("phase"),
@@ -525,6 +536,14 @@ def build_replay_data(scenario, report, trace):
                     sample["status"] = previous["status"]
             dedup[sample["t"]] = sample
         samples = [dedup[t] for t in sorted(dedup)]
+        battery=worker['initial_battery'];last_job=None;z=worker['start_z']
+        for sample in samples:
+            if sample.get('battery') is not None:battery=sample['battery']
+            if sample.get('job'):last_job=sample['job']
+            if sample.get('z') is not None:z=sample['z']
+            sample['battery']=battery
+            sample['last_job']=last_job
+            sample['z']=z
         prev = worker["start"]
         distance = 0.0
         for sample in samples:

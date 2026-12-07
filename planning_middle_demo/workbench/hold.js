@@ -60,7 +60,7 @@
   function appState() {
     try { return typeof state !== 'undefined' ? state : null; } catch (e) { return null; }
   }
-  const num = (v, d = 1) => (v == null ? '—' : Number(v).toFixed(d));
+  const num = (v, d = 2) => DisplayFormat.number(v,d);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const shortPid = (pid) => String(pid || '').replace('rover_', '#');
@@ -324,7 +324,7 @@
           '<div class="ck-ticker" id="hl-ticker"></div>' +
           '<div class="ck-ribbon" id="hl-ribbon" aria-label="坚守过程事件分布"></div>' +
           '<div class="ck-clock">' +
-            '<button class="button small" id="hl-play">▶ 播放</button>' +
+            '<button class="button small" id="hl-play">▶ 执行</button>' +
             '<input type="range" id="hl-scrub" min="0" max="' + Math.round(endTime()) + '" value="0" step="0.5">' +
             '<span id="hl-time">0.0 / ' + Math.round(endTime()) + ' s</span>' +
             '<label class="ck-speed">速度<select id="hl-rate">' +
@@ -390,7 +390,7 @@
   function setPlaying(on) {
     C.playing = !!on;
     const btn = el('#hl-play');
-    if (btn) btn.textContent = C.playing ? 'Ⅱ 暂停' : '▶ 播放';
+    if (btn) btn.textContent = C.playing ? 'Ⅱ 暂停' : '▶ 执行';
     if (C.playing) {
       if (C.t >= endTime()) C.t = 0;
       C.last = performance.now();
@@ -998,7 +998,7 @@
     C.visible = false;
     C.playing = false;
     const btn = el('#hl-play');
-    if (btn) btn.textContent = '▶ 播放';
+    if (btn) btn.textContent = '▶ 执行';
   }
 
   function syncTime(t) {

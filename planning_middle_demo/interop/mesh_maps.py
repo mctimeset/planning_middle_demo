@@ -19,7 +19,7 @@ def validate_positions(scenario, *, tasks=True, platforms=True):
 
     def check(point, label, is_air=False, altitude=0, radius=None):
         clearance=margin if radius is None else radius
-        x, y = point
+        x, y = point[:2]
         edge=max(5,clearance)
         if not (bounds[0]+edge <= x <= bounds[2]-edge and bounds[1]+edge <= y <= bounds[3]-edge):
             raise ValueError(label + '超出地图运行区（边界预留5米）')
@@ -48,11 +48,14 @@ def validate_positions(scenario, *, tasks=True, platforms=True):
         if scenario.meta.get('enforce_platform_profiles'):
             from motion_contract import envelope,altitude_clearance
             check(unit.position,'平台 %s 的位置' % unit.unit_id,unit.is_air,
-                altitude_clearance(unit.platform_class,unit.altitude_m) if unit.is_air else 0,
-                envelope(unit.platform_class)['footprint_radius_m'])
-            if unit.platform_class=='QUAV':
+                altitude_clearance(unit,unit.altitude_m) if unit.is_air else 0,
+                envelope(unit)['footprint_radius_m'])
+            # A live/replay snapshot is an airborne pose, not a new ground
+            # pad. Height-aware body clearance is checked above; only a
+            # grounded quadrotor needs the additional takeoff/landing check.
+            if unit.platform_class=='QUAV' and unit.altitude_m <= 1e-6:
                 check(unit.position,'四旋翼 %s 的垂直起降点' % unit.unit_id,False,0,
-                    envelope('QUAV')['footprint_radius_m'])
+                    envelope(unit)['footprint_radius_m'])
         else:
             check(unit.position, '平台 %s 的位置' % unit.unit_id, unit.is_air, unit.altitude_m)
     if tasks:
@@ -64,7 +67,7 @@ def validate_positions(scenario, *, tasks=True, platforms=True):
                        target=task.target, params=task.params,
                        min_units=task.min_units, max_units=task.max_units)
             for point in task_boundary_points(raw):
-                x, y = point
+                x, y = point[:2]
                 if not (bounds[0]+5 <= x <= bounds[2]-5 and bounds[1]+5 <= y <= bounds[3]-5):
                     raise ValueError('任务 %s 超出地图运行区' % task.task_id)
 
@@ -94,14 +97,16 @@ def ensure_takeoff_clearance(formation, bounds, required_per_class=4):
 def ensure_ground_recovery_clearance(formation, bounds):
     """Keep maneuvering space around parked ground members on new full-map runs."""
     from motion_contract import envelope
+    from .profile_configuration import resolved_profile
+    shapes={k:resolved_profile(k,(formation.get('meta') or {}).get('platform_parameter_overrides'))['envelope'] for k in ('UGV','TANK')}
     from .random_tasks import _prepare_obstacles, _point_is_clear
     units=[u for u in formation['formation']['units'] if u['platform_class'] in ('UGV','TANK')]
     zones=_prepare_obstacles([z['area']['polygon'] for z in formation.get('constraints',[])
         if z.get('type')=='no_go' and z.get('applies_to','ground') in ('ground','all')])
-    largest=max((float(envelope(u['platform_class'])['footprint_radius_m']) for u in units),default=0)
+    largest=max((float(shapes[u['platform_class']]['footprint_radius_m']) for u in units),default=0)
     selected=[]
     for unit in units:
-        radius=float(envelope(unit['platform_class'])['footprint_radius_m'])
+        radius=float(shapes[unit['platform_class']]['footprint_radius_m'])
         pad=radius+largest+1
         raw=unit['position'];home=(raw['x'],raw['y']) if isinstance(raw,dict) else tuple(raw)
         def legal(point):
@@ -130,6 +135,8 @@ def deploy_fleet(formation, doc):
     bounds = doc['bounds']
     from .random_tasks import _prepare_obstacles, _point_is_clear
     from motion_contract import envelope
+    from .profile_configuration import resolved_profile
+    shapes={k:resolved_profile(k,(formation.get('meta') or {}).get('platform_parameter_overrides'))['envelope'] for k in ('UGV','TANK','PLANE','QUAV')}
     constraints = [z for z in formation['constraints']
                    if z.get('type') == 'no_go']
     zone_cache = {}
@@ -182,12 +189,13 @@ def deploy_fleet(formation, doc):
     grid_radius = max(bounds[2]-bounds[0], bounds[3]-bounds[1])
     grid = list(_local_grid_candidates(bounds, anchor, grid_radius, step=20))
     legal_cache = {}
+    legal_nodes = {}
     selected = {'ground': [], 'air': []}
     selected_all = []
     for unit in formation['formation']['units']:
         is_air = unit['platform_class'] in ('PLANE', 'QUAV')
         bucket = selected['air' if is_air else 'ground']
-        shape=envelope(unit['platform_class'])
+        shape=shapes[unit['platform_class']]
         # Home points must hold the real platform footprint even when a
         # legacy input has not set enforce_platform_profiles yet.  A 2 m
         # generic clearance let 11 m tanks spawn against buildings.
@@ -209,14 +217,15 @@ def deploy_fleet(formation, doc):
                     if 'QUAV' in (kind, old_kind) else 4.5)
                 for old, old_radius, old_kind in selected_all)
 
-        cache_key = (is_air, radius, float(unit.get('altitude_m') or 0.0))
-        candidates = [p for p in nodes
-                      if _point_is_clear(p, zones, radius)
-                      and (unit['platform_class'] != 'QUAV'
-                           or _point_is_clear(p, ground_zones, radius))
-                      and bounds[0]+radius <= p[0] <= bounds[2]-radius
-                      and bounds[1]+radius <= p[1] <= bounds[3]-radius
-                      and separated(p)]
+        cache_key = (kind, is_air, radius, float(unit.get('altitude_m') or 0.0))
+        if cache_key not in legal_nodes:
+            legal_nodes[cache_key] = [p for p in nodes
+                if _point_is_clear(p, zones, radius)
+                and (unit['platform_class'] != 'QUAV'
+                     or _point_is_clear(p, ground_zones, radius))
+                and bounds[0]+radius <= p[0] <= bounds[2]-radius
+                and bounds[1]+radius <= p[1] <= bounds[3]-radius]
+        candidates = [p for p in legal_nodes[cache_key] if separated(p)]
         if not candidates:
             if cache_key not in legal_cache:
                 legal_cache[cache_key] = [

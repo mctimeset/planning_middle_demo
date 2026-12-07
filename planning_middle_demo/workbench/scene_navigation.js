@@ -120,7 +120,7 @@ function drawGrid(context, W, H, project, scale, cx, cy) {
       const x=Math.min(...points.map(p=>p[0])), y=Math.min(...points.map(p=>p[1]));
       // “仅对空”等措辞直接说明平台适用范围，避免地面平台经过空中威胁框时
       // 被误解为违反了执行约束。
-      const text='威胁区 I='+Number(threat.intensity).toFixed(2)+' · '+style.text;
+      const text='威胁区 I='+DisplayFormat.number(threat.intensity)+' · '+style.text;
       ctx.font='10px "Microsoft YaHei"';ctx.fillStyle=style.labelFill;ctx.fillRect(x,y-17,ctx.measureText(text).width+8,16);ctx.fillStyle=style.labelText;ctx.fillText(text,x+4,y-5);
     }
     const workers = (run.replay || {}).workers || [];
@@ -128,7 +128,7 @@ function drawGrid(context, W, H, project, scale, cx, cy) {
       const colors={UGV:'#3f6fa3',TANK:'#8a6b3d',PLANE:'#2f8f86',QUAV:'#bd559d'};
       for(const w of workers) { if(!w.start)continue;const q=P(w.start);ctx.beginPath();ctx.arc(q[0],q[1],3,0,Math.PI*2);ctx.strokeStyle=colors[w.kind]||'#64748b';ctx.lineWidth=1;ctx.stroke(); }
       const starts=workers.map(w=>w.start).filter(Boolean);
-      if(starts.length){const q=P([starts.reduce((n,p)=>n+p[0],0)/starts.length,Math.max(...starts.map(p=>p[1]))]);const counts={};workers.forEach(w=>counts[w.kind]=(counts[w.kind]||0)+1);const names={UGV:'轮式车',TANK:'履带车',PLANE:'固定翼',QUAV:'四旋翼'};const text='出发阵地（初始待命区，非任务区）· 编成 '+workers.length+' 台（'+Object.keys(counts).map(k=>(names[k]||k)+' '+counts[k]).join(' · ')+'）';ctx.font='10px "Microsoft YaHei"';ctx.fillStyle='#ffffffdd';ctx.fillRect(q[0]-10,q[1]-34,ctx.measureText(text).width+8,16);ctx.fillStyle='#47647e';ctx.fillText(text,q[0]-6,q[1]-22);}
+      if(starts.length){const q=P([starts.reduce((n,p)=>n+p[0],0)/starts.length,Math.max(...starts.map(p=>p[1]))]);const counts={};workers.forEach(w=>counts[w.kind]=(counts[w.kind]||0)+1);const names={UGV:'履带无人车',TANK:'主战坦克',PLANE:'固定翼',QUAV:'四旋翼'};const text='出发阵地（初始待命区，非任务区）· 编成 '+workers.length+' 台（'+Object.keys(counts).map(k=>(names[k]||k)+' '+counts[k]).join(' · ')+'）';ctx.font='10px "Microsoft YaHei"';ctx.fillStyle='#ffffffdd';ctx.fillRect(q[0]-10,q[1]-34,ctx.measureText(text).width+8,16);ctx.fillStyle='#47647e';ctx.fillText(text,q[0]-6,q[1]-22);}
     }
     ctx.restore();
   }

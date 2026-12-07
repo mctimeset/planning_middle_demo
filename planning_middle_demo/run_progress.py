@@ -1,6 +1,7 @@
 """Atomic, bounded run progress and an early read-only planning preview."""
 import html
 import json
+import logging
 import os
 import time
 
@@ -30,11 +31,16 @@ class RunProgress:
             self.stage_started=now
         self.data.update(fields,stage=stage,label=LABELS[stage])
         if changed or now-self.last_write>=1 or stage=='complete':
-            write_json(self.directory/'progress.json',dict(self.data,
-                elapsed_s=round(now-self.started,2),stage_elapsed_s=round(now-self.stage_started,2),
-                updated_at_s=time.time(),
-                stage_times_s={k:round(v,2) for k,v in self.timings.items()}))
             self.last_write=now
+            try:
+                write_json(self.directory/'progress.json',dict(self.data,
+                    elapsed_s=round(now-self.started,2),stage_elapsed_s=round(now-self.stage_started,2),
+                    updated_at_s=time.time(),
+                    stage_times_s={k:round(v,2) for k,v in self.timings.items()}))
+            except PermissionError as error:
+                # Progress is transient UI metadata; core result writes retain
+                # their transactional errors and the next update retries this.
+                logging.warning('进度状态暂时无法写入，下次更新重试：%s',error)
 
     def plan(self, stage, plan=None, scene=None, sim_s=0):
         if plan is None:

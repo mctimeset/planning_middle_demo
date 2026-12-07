@@ -57,7 +57,7 @@ class BenchmarkScenarioTests(unittest.TestCase):
                 item for item in scenario.platforms
                 if item.platform_class == "QUAV"
             ]
-            self.assertEqual({item.robot_id for item in quav}, set(range(51, 61)))
+            self.assertEqual({item.robot_id for item in quav}, set(range(41, 51)))
             plane = [
                 item for item in scenario.platforms
                 if item.platform_class == "PLANE"
@@ -219,7 +219,8 @@ class BenchmarkScenarioTests(unittest.TestCase):
         self.assertEqual(len(workbench_server.BENCHMARK_SCENARIOS), 4)
         self.assertEqual(len(workbench_server.CASE_SCENARIOS), 2)
         self.assertEqual(set(workbench_server.MAP_SCENARIOS), {'interop_overture_navigation'})
-        self.assertEqual(len(workbench_server.ALL_SCENARIOS), 12)
+        self.assertEqual(len(workbench_server.ALL_SCENARIOS), 13)
+        self.assertIn('zkk_task', workbench_server.ALL_SCENARIOS)
         config = workbench_server.validate_config(
             {
                 "scenario": "interop_bench_multitask",

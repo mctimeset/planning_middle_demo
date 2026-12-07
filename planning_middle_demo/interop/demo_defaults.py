@@ -88,6 +88,7 @@ def fleet_task_defaults(task):
             polygon = polygon.get('polygon')
         if polygon:
             params['search_points'] = recon_search_points(polygon, task['min_units'])
+            params['_auto_search_points'] = deepcopy(params['search_points'])
     elif kind in ('T-SEC', 'T-HLD'):
         params['roles'] = (dict(boundary=2,gate=2,intercept=1,reserve=0,air=1)
                            if kind=='T-SEC' else dict(post=4,reserve=1,support=0,relay=0,air=1))
@@ -170,6 +171,7 @@ _PARAM_POINT_KEYS = {
     'staging_center', 'assessment_post', 'withdraw_point', 'center',
 }
 _PARAM_NESTED_POINT_KEYS = {
+    '_auto_search_points', '_auto_search_starts',
     'gates', 'intruders', 'positions', 'search_starts', 'search_points',
     'checkpoints', 'tracking_target', 'relay_target', 'observation_target',
 }
@@ -367,7 +369,8 @@ def platform_runtime_inputs(message, formation):
     sixteen-seat demo task defaults or the demo-only window extension.
     Legacy frozen records remain untouched.
     """
-    message, formation = deepcopy(message), deepcopy(formation)
+    from .identifiers import normalize_robot_document
+    message, formation = normalize_robot_document([message,formation])
     for task in message['tasks']:
         task.setdefault('params', {}).setdefault('sensor_radius_mode', 'inherit')
     formation.setdefault('meta', {}).update(enforce_platform_profiles=True,
@@ -382,6 +385,20 @@ def platform_runtime_inputs(message, formation):
         if spec['min_altitude_agl_m'] is not None:
             unit['altitude_m'] = max(spec['min_altitude_agl_m'],
                 min(float(unit.get('altitude_m') or 0),spec['max_altitude_m']))
+    if len(message.get('tasks') or []) > 1:
+        # Independent task runners used to assign their first aircraft the
+        # same 300 m layer. Concurrent departures then collided before either
+        # could climb to a task-local layer. New multi-task templates need
+        # fleet-wide separation from their initial airborne state onward.
+        from flight_altitudes import assign_air_altitudes
+        caps = {unit['unit_id']: dict(kind=unit['platform_class'],
+                can_climb=True, start_z=unit.get('altitude_m', 0),
+                speed=unit['speed_mps']) for unit in units
+                if unit['platform_class'] in ('PLANE', 'QUAV')}
+        altitudes, _ = assign_air_altitudes({}, caps)
+        for unit in units:
+            if unit['unit_id'] in altitudes:
+                unit['altitude_m'] = altitudes[unit['unit_id']]
     def remap(value):
         if isinstance(value,dict):
             return {renamed.get(k,k):remap(v) for k,v in value.items()}

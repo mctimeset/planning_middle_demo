@@ -106,7 +106,8 @@ def run_seed(seed, directory, capture=None, edit=None, recorder=None, progress=N
     from interop.message import parse_message
     from interop.runtime import InteropPlanner, nav_from_scenario
     from run_demo_v2 import simulate
-    scenario = deepcopy(seed['scenario'])
+    from interop.identifiers import normalize_robot_document
+    scenario = normalize_robot_document(seed['scenario'])
     bundle = scenario['_meta']['interop']
     parsed = parse_message(bundle['message'], bundle['formation'])
     config = seed['config']
@@ -167,7 +168,7 @@ def prepare_branch(directory, payload):
         raise ValueError('无效的回放编辑配置')
     required = {'source_run', 'sim_s', 'snapshot_token', 'tasks', 'units',
                 'exclude_tasks', 'delete_tasks'}
-    allowed = required | {'targets', 'observation_targets', 'target_library'}
+    allowed = required | {'targets', 'observation_targets', 'target_library', 'threats', 'platform_parameter_overrides'}
     if set(payload) - allowed or not required <= payload.keys():
         raise ValueError('回放编辑缺少时刻、状态标识、任务或平台配置')
     tick = payload['sim_s']
@@ -179,7 +180,7 @@ def prepare_branch(directory, payload):
     run_seed(seed, directory, capture=tick, edit=payload)
     changes = {k: deepcopy(payload[k]) for k in
                ('tasks', 'units', 'exclude_tasks', 'delete_tasks')}
-    for key in ('targets', 'observation_targets', 'target_library'):
+    for key in ('targets', 'observation_targets', 'target_library', 'threats', 'platform_parameter_overrides'):
         if key in payload:
             changes[key] = deepcopy(payload[key])
     seed['history'].append(dict(at_s=tick, changes=changes))

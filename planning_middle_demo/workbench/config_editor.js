@@ -75,7 +75,7 @@
   else updateLiveSetting();
   const statuses = {READY: '可用', OFFLINE: '停用', LOST: '失联', BUSY: '占用', DAMAGED: '受损'};
   const classNames = {UGV: '无人履带战车（UGV）', TANK: '重型主战坦克（MBT / TANK）', PLANE: '固定翼无人机（FWUAV / PLANE）', QUAV: '四旋翼无人机（QUAV）'};
-  const classRanges = {UGV: [1, 20], TANK: [21, 30], PLANE: [31, 40], QUAV: [51, 60]};
+  const classRanges = {UGV: [1, 20], TANK: [21, 30], PLANE: [31, 40], QUAV: [41, 50]};
   for (const [value, name] of Object.entries(classNames)) newUnitClass.add(new Option(name, value));
   const platformGroups = new Map();
   let unitRows = [];
@@ -1071,6 +1071,7 @@
     }};
   }
 
+  const taskCameras=new WeakMap();
   function taskMap(canvas, row, slots) {
     if (!config || !row.isConnected) return;
     const context = canvas.getContext('2d');
@@ -1095,11 +1096,18 @@
     const xs = points.map(([x]) => x), ys = points.map(([, y]) => y);
     const extent = editorMap?.bounds || formation.meta?.map_scene_bounds || formation.meta?.scene_bounds ||
       [Math.min(...xs) - 12, Math.min(...ys) - 12, Math.max(...xs) + 12, Math.max(...ys) + 12];
-    const [xmin, ymin, xmax, ymax] = extent;
-    const scale = Math.min((width - 24) / (xmax - xmin), (height - 24) / (ymax - ymin));
-    const left = (width - (xmax - xmin) * scale) / 2;
-    const top = (height - (ymax - ymin) * scale) / 2;
-    const project = ([x, y]) => [left + (x - xmin) * scale, top + (ymax - y) * scale];
+    let camera=taskCameras.get(canvas);
+    if(!camera){
+      camera={bounds:extent.slice(),getBounds(){return this.bounds;},setBounds(bounds){this.bounds=bounds.slice();camera.repaint?.();}};
+      taskCameras.set(canvas,camera);window.SceneNavigation?.bind(canvas,camera);
+    }
+    camera.repaint=()=>taskMap(canvas,row,slots);
+    const bounds=camera.getBounds(),rect=canvas.getBoundingClientRect();
+    if(!(rect.width>0&&rect.height>0))return;
+    const viewport=window.SceneNavigation.project(canvas,bounds);
+    const sx=width/rect.width,sy=height/rect.height,scale=viewport.scale*sx;
+    const project=point=>{const q=viewport.point(point);return [q[0]*sx,q[1]*sy];};
+    canvas.dataset.viewBounds=JSON.stringify(bounds);
     function draw(points, closed, color, fill) {
       context.beginPath();
       points.forEach((point, index) => {
@@ -1143,6 +1151,7 @@
         context.fillStyle = '#245b53'; context.fillText(text, 12, height - 10);
       }
     } catch { /* Incomplete radii are validated when previewing or saving. */ }
+    try{for(const zone of window.ThreatEditor?.get()||[])draw(zone.area?.polygon||zone.area,true,'#b43b50','#b43b5024');}catch{}
     for (const pose of poses) draw([pose], false, '#527bb0', '#dbe9fd');
     for (const target of targetRows().filter(item => row.targetKeys?.has(item.libraryKey))) {
       try {
@@ -1174,9 +1183,9 @@
       context.fillText(String(index + 1), x + 5, y + 12);
     });
     return event => {
-      const box = canvas.getBoundingClientRect();
-      return [xmin + ((event.clientX - box.left) * width / box.width - left) / scale,
-        ymax - ((event.clientY - box.top) * height / box.height - top) / scale];
+      const box=canvas.getBoundingClientRect(),v=window.SceneNavigation.project(canvas,camera.getBounds());
+      return [v.cx+(event.clientX-box.left-box.width/2)/v.scale,
+              v.cy-(event.clientY-box.top-box.height/2)/v.scale];
     };
   }
 
@@ -1190,7 +1199,7 @@
     const hint = document.createElement('p');
     hint.className = 'editor-hint';
     hint.textContent = (fresh ? '已载入' + template.label + '演示模板。' : '') +
-      '绿色为当前任务，棕色为已有任务，灰色为障碍，蓝点为可纳入的平台。感知圈以任务首个点为中心示意半径，编辑数值后同步更新；运行时圆心跟随平台。';
+      '滚轮缩放、拖动平移；绿色为当前任务，棕色为已有任务，灰色为障碍，蓝点为可纳入的平台。感知圈以任务首个点为中心示意半径，编辑数值后同步更新；运行时圆心跟随平台。';
     const actions = document.createElement('div');
     actions.className = 'patrol-actions';
     const recommend = button('推荐任务位置', 'button');
@@ -1229,7 +1238,7 @@
           const unit = unitRow.getConfig(false);
           return unit?.status === 'READY'
             ? [[unit.unit_id, {kind: unit.platform_class,
-                label: unit.unit_id + ' · ' + (classNames[unit.platform_class] || unit.platform_class)}]]
+                label: window.WorkbenchPlatforms.label(unit) + ' · ' + (classNames[unit.platform_class] || unit.platform_class)}]]
             : [];
         } catch { return []; }
       }));
@@ -1242,7 +1251,7 @@
           !latestSlots.some(other => other !== slot && other.pinned_unit === id));
         const kinds = new Set(eligible.map(id => ready.get(id).kind));
         for (const kind of kinds) {
-          const selected = slot.pinned_class === kind && assigned ? ' · ' + slot.unit_id : '';
+          const selected = slot.pinned_class === kind && assigned ? ' · ' + assigned.label : '';
           options['class:' + kind] = classNames[kind] + ' · 自动选台' + selected;
         }
         for (const id of eligible) options['unit:' + id] = ready.get(id).label;
@@ -1307,11 +1316,11 @@
               repair_recon_starts: repairReconStarts} : {}),
             max_ticks: Number($('#editor-ticks').value) || config.max_ticks,
             message: {...config.message, tasks: included},
-            formation: {...config.formation, formation: {...config.formation.formation, units: selectedUnits}},
+            formation: {...config.formation, constraints:currentConstraints(), formation: {...config.formation.formation, units: selectedUnits}},
             targets: selectedTargets.filter(target => selectedIds.has(target.task_id))})
         });
         if (id !== requestId || !row.isConnected) return;
-        if ((choosePlace || center || result.geometry_params?.search_points) && result.target) applyPlacement(result);
+        if ((choosePlace || center || result.geometry_params?.search_points || result.geometry_params?.search_starts) && result.target) applyPlacement(result);
         latestSlots = result.slots || [];
         repaint();
         renderSlots();
@@ -1580,18 +1589,28 @@
     renderOptional();
     const originalStarts = task.params?.search_points;
     let automaticSearchPoints = false;
+    let manualSearchPoints = task.params._manual_search_points === true ||
+      (Array.isArray(task.params._auto_search_points) &&
+       JSON.stringify(task.params._auto_search_points) !== JSON.stringify(originalStarts));
     let searchPointAdjustments = task.params?._recon_start_adjustments;
     if (task.task_type === 'T-RCN' && geometryType.get() === 'area' && Array.isArray(originalStarts)) {
       const generated = reconGridPoints(geometryControl.get(), originalStarts.length);
-      automaticSearchPoints = task.params._manual_search_points !== true && (fresh ||
+      automaticSearchPoints = !manualSearchPoints && (fresh ||
         JSON.stringify(task.params._auto_search_points) === JSON.stringify(originalStarts) ||
         (generated.length === originalStarts.length &&
         generated.every((point, index) => distance(point, originalStarts[index]) < 1e-4)));
     }
-    function syncSearchPoints() {
-      if (!automaticSearchPoints || !rendered.has('search_points') || geometryType.get() !== 'area') return;
+    function syncSearchPoints(force = false) {
+      if (task.task_type !== 'T-RCN' || !rendered.has('search_points') || geometryType.get() !== 'area') return;
       const count = min.get();
       if (!Number.isInteger(count) || count < 1 || count > 50) return;
+      if (!automaticSearchPoints) {
+        // Saved generated runs can predate the auto marker. Resize their
+        // untouched stations when the crew changes; explicit manual edits win.
+        if (manualSearchPoints || rendered.get('search_points').get().length === count) return;
+        automaticSearchPoints = true;
+      }
+      if (!force && rendered.get('search_points').get().length === count) return;
       const points = reconGridPoints(geometryControl.get(), count);
       const node = rendered.get('search_points');
       node.el.remove();
@@ -1696,7 +1715,13 @@
         }
         if (result.geometry_params._auto_search_points) {
           automaticSearchPoints = true;
+          manualSearchPoints = false;
           searchPointAdjustments = result.geometry_params._recon_start_adjustments;
+          dirty = true;
+        }
+        if (result.geometry_params._auto_search_starts) {
+          task.params._auto_search_starts = clone(result.geometry_params._auto_search_starts);
+          task.params._recon_start_adjustments = clone(result.geometry_params._recon_start_adjustments || []);
           dirty = true;
         }
         for (const moved of result.targets) {
@@ -1723,9 +1748,12 @@
       tools.invalidate();
     }
     for (const event of ['input', 'change']) fields.addEventListener(event, e => {
-      if (rendered.get('search_points')?.el.contains(e.target)) automaticSearchPoints = false;
+      if (rendered.get('search_points')?.el.contains(e.target)) {
+        automaticSearchPoints = false;
+        manualSearchPoints = true;
+      }
       if (event === 'change' && (e.target === min.input || geometryControl.el?.contains(e.target))) {
-        try { syncSearchPoints(); } catch (err) { showError(err.message); }
+        try { syncSearchPoints(e.target !== min.input); } catch (err) { showError(err.message); }
       }
       dirty = true;
       tools?.invalidate();
@@ -1737,6 +1765,7 @@
       if (row.pendingDelete || (!isLive && !enabled.checked)) return null;
       if (isLive && !dirty) return task;
       try {
+        syncSearchPoints();
         const redKeys = ['tracking_target', 'observation_target', 'relay_target', 'intruders'];
         const params = Object.fromEntries(Object.entries(task.params)
           .filter(([key]) => redKeys.includes(key) ||
@@ -1756,7 +1785,8 @@
             if (searchPointAdjustments) params._recon_start_adjustments = clone(searchPointAdjustments);
           } else {
             delete params._auto_search_points;
-            params._manual_search_points = true;
+            if (manualSearchPoints) params._manual_search_points = true;
+            else delete params._manual_search_points;
             delete params._recon_start_adjustments;
           }
         }
@@ -1819,7 +1849,7 @@
     UGV: '地面机动，转弯半径较小',
     TANK: '地面平台，载荷最高',
     PLANE: '固定翼，需持续前飞并满足转弯和高度限制',
-    QUAV: '四旋翼，可悬停与原地换向，编号51至60为本地模拟扩展',
+    QUAV: '四旋翼，可悬停与原地换向，使用41至50号平台',
   };
 
   function loadPlatformGroups(platforms) {
@@ -1859,20 +1889,43 @@
       empty.textContent = '此类别暂无平台。';
       body.append(controls, empty, rows);
       const reference=document.createElement('details');
-      const heading=document.createElement('summary');heading.textContent='基准参数与运动配置 · '+classProfiles[cls].model;
+      const heading=document.createElement('summary');
+      const names={UGV:'无人履带战车',TANK:'重型主战坦克',PLANE:'中小型固定翼无人机',QUAV:'小型四旋翼无人机'};
+      heading.textContent=names[cls]+'：基准参数与运动配置';
       const table=document.createElement('table');table.className='editor-physical-parameters';
       const head=document.createElement('tr');
       for(const name of ['参数','数值','单位']){const cell=document.createElement('th');cell.textContent=name;head.append(cell);}
       table.append(head);
       const entries=[...(classProfiles[cls].parameters||[]),
-        ...Object.entries(classProfiles[cls].envelope).map(([key,value])=>({name:({'length_m':'碰撞体长度','width_m':'碰撞体宽度','height_m':'碰撞体高度','horizontal_margin_m':'单侧水平安全余量','vertical_margin_m':'单侧垂直安全余量','footprint_radius_m':'含余量圆包络半径'})[key]||key,value,unit:'m'})),
-        {name:'任务选定速度',value:classProfiles[cls].speed_mps,unit:'m/s'},
-        {name:'可用任务时间预算',value:classProfiles[cls].endurance_s,unit:'s'}];
-      for(const entry of entries){const tr=document.createElement('tr');
-        const value=entry.value==null?({'not_applicable':'不适用','pending_configuration':'待配置'})[entry.status]||'未提供'
-          :typeof entry.value==='number'?displayNumber(entry.value):typeof entry.value==='boolean'?(entry.value?'是':'否'):entry.value;
-        for(const text of [entry.name,value,entry.unit||'—']){const cell=document.createElement('td');cell.textContent=String(text);tr.append(cell);}table.append(tr);}
-      const explanation=document.createElement('p');explanation.className='editor-hint';explanation.textContent=classProfiles[cls].configuration_note;
+        ...Object.entries(classProfiles[cls].envelope).map(([key,value])=>({edit_key:'envelope.'+key,name:({'length_m':'碰撞体长度','width_m':'碰撞体宽度','height_m':'碰撞体高度','horizontal_margin_m':'单侧水平安全余量','vertical_margin_m':'单侧垂直安全余量','footprint_radius_m':'含余量圆包络半径'})[key]||key,value,unit:'m'}))];
+      const linked=new Map();
+      config.formation.meta||={};config.formation.meta.platform_parameter_overrides||={};
+      const overrides=config.formation.meta.platform_parameter_overrides;
+      for(const entry of entries){
+        const tr=document.createElement('tr'),label=document.createElement('td'),value=document.createElement('td'),unit=document.createElement('td');
+        label.textContent=entry.name;unit.textContent=entry.unit||'—';
+        const boolean=typeof entry.value==='boolean'||entry.value_type==='boolean';
+        const numeric=typeof entry.value==='number'||entry.value_type==='number'||(entry.value==null&&entry.unit&&entry.unit!=='—');
+        const input=document.createElement(boolean?'select':'input');
+        if(boolean){if(entry.value==null)input.add(new Option('待配置',''));input.add(new Option('是','true'));input.add(new Option('否','false'));input.value=entry.value==null?'':String(entry.value);}
+        else{input.type=numeric?'number':'text';if(numeric){input.step='any';input.min='0';}input.value=entry.value==null?'':typeof entry.value==='number'?displayNumber(entry.value):String(entry.value);input.placeholder=entry.status==='not_applicable'?'不适用':'待配置';}
+        input.setAttribute('aria-label',names[cls]+' '+entry.name);input.dataset.profileKey=entry.edit_key;
+        input.disabled=!config.editable||entry.status==='not_applicable'||entry.edit_key==='envelope.footprint_radius_m';
+        if(!linked.has(entry.edit_key))linked.set(entry.edit_key,[]);linked.get(entry.edit_key).push(input);
+        const remember=()=>{
+          const edited=boolean?(input.value===''?null:input.value==='true'):input.value.trim()===''?null:numeric?Number(input.value):input.value;
+          overrides[cls]||={};overrides[cls][entry.edit_key]=edited;
+          for(const other of linked.get(entry.edit_key)||[])if(other!==input)other.value=input.value;
+          // Edits stay in the draft; route checks run only on preview/save/run.
+          const read=key=>Number((linked.get('envelope.'+key)||[])[0]?.value);
+          const radius=Math.hypot(read('length_m'),read('width_m'))/2+read('horizontal_margin_m');
+          for(const out of linked.get('envelope.footprint_radius_m')||[])if(Number.isFinite(radius))out.value=displayNumber(radius);
+        };
+        input.addEventListener('input',remember);input.addEventListener('change',remember);
+        value.append(input);tr.append(label,value,unit);table.append(tr);
+      }
+      const explanation=document.createElement('p');explanation.className='editor-hint';
+      explanation.textContent='参数随本次配置保存，保存或开始运行时统一校验并应用。碰撞圆包络随尺寸与安全余量更新。';
       reference.append(heading,table,explanation);body.prepend(reference);
       details.append(summary, body);
       units.append(details);
@@ -1938,8 +1991,12 @@
         ? {...profile.sensor, type: unit.sensor}
         : profile.sensor;
     const motionValue = unit.motion || profile.motion;
-    const id = textRow('平台编号', unit.unit_id);
+    const id = textRow('平台关联标识', unit.unit_id);
+    id.el.hidden = true;
     const robot = numberRow('机器人编号', unit.robot_id);
+    const displayId = textRow('平台编号', window.WorkbenchPlatforms.label(unit));
+    displayId.input.readOnly = true;
+    fields.append(displayId.el);
     const platform = selectRow('平台类别', unit.platform_class, classNames);
     const type = textRow('平台类型字段（platform_type）', unit.platform_type ?? '');
     const status = selectRow('可用状态', unit.status || 'READY', statuses);
@@ -1978,11 +2035,24 @@
     row.statusNode = status.input;
     row.included = enabled;
     row.originalRobotId = fresh ? null : unit.robot_id;
+    row.carId = unit.car_id ?? ((unit.team_id ?? config?.formation?.formation?.team_id ?? 1)*100+Number(unit.robot_id));
+    const feedbackDirty = new Set();
+    for(const control of [x,y,z,yaw,status])control.input.addEventListener('input',()=>feedbackDirty.add(control));
+    row.applyFeedback = feedback => {
+      if(row.pendingDelete || Number(row.robotNode.value)!==Number(unit.robot_id))return;
+      const set=(control,value)=>{if(value!=null&&!feedbackDirty.has(control)&&document.activeElement!==control.input)control.input.value=displayNumber(value);};
+      set(x,feedback.position?.x);set(y,feedback.position?.y);set(z,feedback.altitude_m);set(yaw,feedback.heading_rad);
+      if(feedback.status&&!feedbackDirty.has(status)&&document.activeElement!==status.input)status.input.value=feedback.status;
+      updateTitle();
+    };
+
     unitRows.push(row);
     let groupClass = cls;
     let dirty = false;
     const updateTitle = () => {
-      const unitId = id.input.value.trim() || '新平台';
+      const unitId = window.WorkbenchPlatforms.label({unit_id: id.input.value.trim(),
+        robot_id: robot.input.value, platform_class: platform.get()});
+      displayId.input.value = unitId;
       details.querySelector('summary').textContent =
         unitId + ' · ' + (row.pendingDelete ? '待删除' : statuses[status.get()]);
       ready.checked = status.get() === 'READY';
@@ -2013,6 +2083,7 @@
         '）。腾出名额后填写空闲编号。';
     }
     robot.input.addEventListener('change', () => {
+      updateTitle();
       placeUnitInGroup(row, groupClass);
       updateNumberHint();
     });
@@ -2020,6 +2091,7 @@
       const previous = groupClass;
       groupClass = platform.get();
       robot.input.value = nextRobotId(groupClass, row) ?? '';
+      updateTitle();
       placeUnitInGroup(row, groupClass).details.open = true;
       platform.input.focus();
       updatePlatformGroup(previous);
@@ -2169,12 +2241,12 @@
     try {
       if (source.value === 'run' && !id) throw Error('请先选择一条运行记录');
       const data = await api(id ? '/api/editor/' + encodeURIComponent(id) + (source.value === 'run' ? '?at_s=' + replayTime : '')
-        : '/api/editor?preset=' + encodeURIComponent(preset.value) + '&defer_placement=1&map_id=' + encodeURIComponent(window.BrowserIntegration.mapId()));
+        : '/api/editor?preset=' + encodeURIComponent(preset.value) + '&map_id=' + encodeURIComponent(window.BrowserIntegration.mapId()));
       if (token !== loadToken) return;
       config = data;
       syncObjectiveFromConfig();
       if(source.value==='initial')window.BrowserIntegration?.groundRoadMode(config.request?.ground_road_mode||'free');
-      window.ThreatEditor?.load(data,source.value==='preset'||source.value==='initial');
+      window.ThreatEditor?.load(data,data.editable);
       setNewTaskTypes();
       note.textContent = !data.editable ? '已显示该模板或运行保存的配置。' : id
         ? (source.value === 'run' ? '已恢复暂停时刻的运行状态；完成项锁定，修改后从此处续算。' : '已读取初始配置，保存后另建完整运行。')
@@ -2222,7 +2294,7 @@
         config = current.config;
         source.value = 'live';
         syncObjectiveFromConfig();
-        window.ThreatEditor?.load(config,false);
+        window.ThreatEditor?.load(config,config.editable);
         setNewTaskTypes();
         source.disabled = true;
         $('#editor-preset-field').hidden = true;
@@ -2268,7 +2340,6 @@
     openEditor(true);
   };
   $('#config-dialog .dialog-footer').prepend(editPreset);
-  const threatButton=button('威胁区设置','button');threatButton.id='open-threat-editor';threatButton.onclick=async()=>{$('#config-dialog').close();preset.value=scenarioSelect.value;source.value='preset';dialog.showModal();await loadConfig();document.getElementById('threat-editor').scrollIntoView({block:'start'});};$('#config-dialog .dialog-footer').prepend(threatButton);
   $('#editor-close').onclick = () => { if (!submitting) dialog.close(); };
   dialog.addEventListener('cancel', event => { if (submitting) event.preventDefault(); });
   dialog.addEventListener('close', () => {
@@ -2380,6 +2451,7 @@
     libraryTargetCard(entry, true);
     refreshObservationLinks();
   };
+  function currentConstraints(){return [...(config.formation.constraints||[]).filter(zone=>zone.type!=='threat'),...window.ThreatEditor.get()];}
   function collectDraft() {
     const rows = [...tasks.children];
     const definitions = observationRows();
@@ -2434,7 +2506,7 @@
       const request={...(config.request||{}),scenario:config.preset,objective:objectiveInput.value||'makespan',
         map_id:config.request?.map_id||window.BrowserIntegration.mapId(),randomize_tasks:false,reseed_on_run:false};
       const desktopInput={request,message:{...config.message,tasks:draft.selectedTasks},
-        formation:{...config.formation,formation:{...config.formation.formation,units:draft.selectedUnits}},targets:draft.selectedTargets};
+        formation:{...config.formation,constraints:currentConstraints(),formation:{...config.formation.formation,units:draft.selectedUnits}},targets:draft.selectedTargets};
       const result=await api('/api/compare',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({scenario:config.preset,map_id:request.map_id,desktop_input:desktopInput})});
       compareResult.innerHTML='<table><thead><tr><th>方向</th><th>分配</th><th>目标得分 J</th><th>完成时间 / 秒</th><th>能耗</th><th>暴露</th><th>耗时 / 毫秒</th></tr></thead><tbody>'+result.results.map(r=>
@@ -2454,7 +2526,7 @@
           (task.params.search_points || task.params.search_starts))) {
         throw Error('当前服务尚未加载侦察起点避障修复，请打开更新后的工作台服务再保存运行。');
       }
-      const changes={tasks:selectedTasks, units:selectedUnits, targets:selectedTargets,
+      const changes={platform_parameter_overrides:config.formation.meta?.platform_parameter_overrides||{},tasks:selectedTasks, units:selectedUnits, targets:selectedTargets,threats:window.ThreatEditor.get(),
         exclude_tasks:configs.filter(item=>!item.row.included.checked).map(item=>item.task.task_id),
         delete_tasks:rows.filter(row=>row.pendingDelete&&row.originalTaskId).map(row=>row.originalTaskId)};
       if(pausedId){
@@ -2470,7 +2542,7 @@
           objective:$('#config-objective').value||config.objective||'makespan',
           max_ticks:Number($('#editor-ticks').value),motion:'real',avoid:true,behavior:true});
         payload={...request,randomize_tasks:false,reseed_on_run:false,
-          edit:{source_run:source.value==='initial'?config.run_id:null,tasks:selectedTasks,units:selectedUnits,targets:selectedTargets,threats:window.ThreatEditor.get()}};
+          edit:{platform_parameter_overrides:config.formation.meta?.platform_parameter_overrides||{},source_run:source.value==='initial'?config.run_id:null,message:config.message,formation:config.formation,tasks:selectedTasks,units:selectedUnits,targets:selectedTargets,threats:window.ThreatEditor.get()}};
       }
       const response=await api('/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       dialog.close();watchProcess(response.id);
@@ -2518,6 +2590,12 @@
     }
     poll();
   });
+
+setInterval(async()=>{
+  if(!document.getElementById('editor-dialog')?.open||!config||config.snapshot_token||config.request?.scenario!=='zkk_task')return;
+  try{const result=await api('/api/interfaces/status');if(result.map_id!==config.request.map_id||(config.message?.console?.battle_id&&config.message.console.battle_id!==result.battle_id))return;for(const row of unitRows){const value=result.feedback?.platforms?.[String(row.carId)];if(value)row.applyFeedback?.(value);}}catch(error){/* Keep the editable snapshot when feedback is unavailable. */}
+},1000);
+
 })();
 
 for(const id of ['editor-observation-library','editor-target-library','editor-add-observation','editor-add-library-target','editor-library-slot']) { const node=document.getElementById(id); if(node)node.hidden=true; }

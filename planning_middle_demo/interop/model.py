@@ -2,8 +2,8 @@
 """interop 的统一数据模型（4.1 输入 → 内部对象 → 4.2 输出）。
 
 分层与 M2 一致：Scenario → Task → Subtask → Assignment → VelocityCommand；
-另外补了冲突、未分配与指标对象。所有时间字段单位为秒，坐标为场景单位
-（由编成表 meta.cell_size_m 定义，默认 1 单位 = 1 米）。
+另外补了冲突、未分配与指标对象。时间字段单位为秒，坐标采用米制世界值，
+编成表 meta.cell_size_m 固定为 1。
 """
 
 from dataclasses import dataclass, field
@@ -69,6 +69,12 @@ class Platform:
     # 运行适配器用：该平台已被在途作业占用到的时刻（秒）；静态规划恒为 0。
     busy_until_s: float = 0.0
     physical_spec: Dict[str, Any] = field(default_factory=dict)
+    car_id: Optional[int] = None
+    team_id: int = 1
+    actor_name: str = ""
+    actor_type: int = 0
+    team_explicit: bool = False
+    ammo: Optional[int] = None
 
     @property
     def topic(self) -> str:

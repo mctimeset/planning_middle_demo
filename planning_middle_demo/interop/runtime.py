@@ -228,13 +228,13 @@ def _sec_behavior_params(task: Task) -> Optional[Dict[str, Any]]:
     params = task.params
     out = dict(area=area)
     for key in ("gates", "control_level", "engagement_authority",
-                "control_objective", "sensor_radius_m", "standoff_m",
+                "control_objective", "sensor_radius_m", "standoff_m", "gate_standoff_m",
                 "warn_range_m", "warning_response_s", "retreat_clearance_m",
                 "intercept_standoff_m", "intercept_post",
                 "reserve_post", "intruders", "target_start_mode", "max_leak_rate", "rotation_s",
                 "occupancy_tolerance_s", "boundary_sample_m",
                 "air_altitude_m", "air_orbit_radius_m", "air_orbit_period_s",
-                "air_speed_mps", "air_capabilities", "air_unit"):
+                "air_speed_mps", "air_capabilities", "air_unit", "max_steps"):
         if key in params:
             out[key] = params[key]
     out["roles"] = params.get("roles") or {}
@@ -297,19 +297,17 @@ def _apply_hld_ground_projection(
     task: Task,
     behavior: Dict[str, Any],
 ) -> None:
-    """Keep strict-road execution geometry equal to the planned subtask targets.
+    """Keep hold execution seats equal to the admissible planned targets.
 
     Ground target projection happens during decomposition.  Without feeding
     the projected targets back into the runtime behavior, planning reaches the
     legal road points but the state machine immediately redirects the same
     platforms to the original off-road posts and repeatedly logs route failures.
-    Only the strict-road projection records are consumed here; normal maps and
-    frozen legacy inputs retain their authored behavior geometry.
+    Strict-road seats and free-space approach points share the same role mapping.
+    Authored input geometry remains in the original interface message.
     """
     meta = scenario.meta or {}
-    if meta.get("ground_road_mode", "free") != "strict":
-        return
-    projection = meta.get("ground_target_projection") or {}
+    projection = (meta.get("ground_target_projection") or {}) if meta.get('ground_road_mode')=='strict' else (meta.get('task_access_points') or {})
     if not isinstance(projection, dict):
         return
     records = [
@@ -324,7 +322,7 @@ def _apply_hld_ground_projection(
     # Any periodic lateral patrol around that point is generally off-road and
     # causes the local router to reject every refresh.  Keep the platform on
     # the planned road point for the duration of the hold phase.
-    behavior["patrol_enabled"] = False
+    if meta.get('ground_road_mode')=='strict':behavior["patrol_enabled"] = False
     positions = {
         "post:%s" % item.get("id"): item
         for item in behavior.get("positions") or []
@@ -457,7 +455,7 @@ def to_v2_dict(scenario: Scenario, raw_message: Optional[Dict[str, Any]] = None,
     # scenario, so materialize the projection here as well.  Otherwise the
     # planner receives road targets later while the behavior state machine has
     # already captured the original off-road posts.
-    if ((scenario.meta or {}).get("ground_road_mode", "free") == "strict"
+    if ((scenario.meta or {}).get('enforce_platform_profiles')
             and not (scenario.meta or {}).get("ground_target_projection")):
         from .templates import decompose
         decompose(scenario)
@@ -641,6 +639,8 @@ def to_v2_dict(scenario: Scenario, raw_message: Optional[Dict[str, Any]] = None,
         "_meta": meta,
         "platforms": [dict(robot_no=p.robot_id,
                            pos=[p.position[0], p.position[1]],
+                           _battery=p.battery,
+                           **({'_ammo': p.ammo} if p.ammo is not None else {}),
                            _platform_class=p.platform_class,
                            _payload_kg=p.payload_kg, _sensor=dict(p.sensor_spec),
                            _physical=dict(p.physical_spec),
@@ -1234,7 +1234,7 @@ class InteropPlanner(object):
         platforms = []
         for item in self.scenario.platforms:
             live = coord.platforms.get(fleet.pid_of(item.robot_id))
-            platform = Platform(**{**item.__dict__})
+            platform = __import__('dataclasses').replace(item)
             if live is not None:
                 platform.position = (float(live.pos[0]), float(live.pos[1]))
                 platform.heading_rad = float(getattr(live, "yaw", 0.0))

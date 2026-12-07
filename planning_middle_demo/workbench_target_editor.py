@@ -109,10 +109,10 @@ def _number(value, name, minimum=None):
 
 def _point(value, name):
     if isinstance(value, dict) and 'x' in value and 'y' in value:
-        value = [value['x'], value['y']]
-    if not isinstance(value, (list, tuple)) or len(value) != 2:
-        raise ValueError('%s必须是 [x, y] 坐标' % name)
-    return [_number(value[0], name + ' X'), _number(value[1], name + ' Y')]
+        value = [value['x'], value['y']] + ([value['z']] if 'z' in value else [])
+    if not isinstance(value, (list, tuple)) or len(value) not in (2, 3):
+        raise ValueError('%s必须是 [x, y] 或 [x, y, z] 坐标' % name)
+    return [_number(v, name + ' ' + axis) for v, axis in zip(value, ('X','Y','Z'))]
 
 
 def _text(value, name):
@@ -329,6 +329,11 @@ def apply_targets(tasks, targets, skip_task_ids=()):
                 raise ValueError('%s 的突击目标形状必须是 point/key_point/target_list'
                                  % task_id)
             value = cleaned['point']
+            prior_point = task.get('target', {}).get(kind)
+            if kind == 'target_list' and prior_point:
+                prior_point = prior_point[0]
+            if len(value) == 2 and isinstance(prior_point, (list, tuple)) and len(prior_point) == 3:
+                value = value + [prior_point[2]]
             target = {kind: [value] if kind == 'target_list' else value}
             task['target'] = target
             params['target_id'] = cleaned['target_id']

@@ -131,16 +131,20 @@ def _quintic(p0, p1, v0, v1, a0, a1, h):
 
 def _at(coefficients, t):
     p, v, a = [], [], []
+    # Reuse powers across both axes and all three derivatives. Keep the
+    # original products and sum()'s compensated accumulation: changing to
+    # Horner form can perturb clearance decisions through round-off.
+    t2, t3, t4, t5 = t**2, t**3, t**4, t**5
     for c in coefficients:
-        p.append(sum(c[j]*t**j for j in range(6)))
-        v.append(sum(j*c[j]*t**(j-1) for j in range(1, 6)))
-        a.append(sum(j*(j-1)*c[j]*t**(j-2) for j in range(2, 6)))
+        p.append(sum((c[0]*1.0,c[1]*t,c[2]*t2,c[3]*t3,c[4]*t4,c[5]*t5)))
+        v.append(sum((c[1]*1.0,2*c[2]*t,3*c[3]*t2,4*c[4]*t3,5*c[5]*t4)))
+        a.append(sum((2*c[2]*1.0,6*c[3]*t,12*c[4]*t2,20*c[5]*t3)))
     norm = math.hypot(*v)
     curvature = (v[0]*a[1]-v[1]*a[0])/max(norm**3, 1e-15)
     return tuple(p), math.atan2(v[1], v[0]), curvature
 
 
-def _samples(points, source_indices, initial=None):
+def _samples(points, source_indices, initial=None, final=None):
     lengths = [math.dist(a, b) for a, b in zip(points, points[1:])]
     directions = [((b[0]-a[0])/h, (b[1]-a[1])/h)
                   for a, b, h in zip(points, points[1:], lengths)]
@@ -155,6 +159,10 @@ def _samples(points, source_indices, initial=None):
         yaw, curvature = initial
         tangents[0] = (math.cos(yaw), math.sin(yaw))
         seconds[0] = (-math.sin(yaw)*curvature, math.cos(yaw)*curvature)
+    if final is not None:
+        yaw, curvature = final
+        tangents[-1] = (math.cos(yaw), math.sin(yaw))
+        seconds[-1] = (-math.sin(yaw)*curvature, math.cos(yaw)*curvature)
     result = []
     for i, h in enumerate(lengths):
         coeff = _quintic(points[i], points[i+1], tangents[i], tangents[i+1],
@@ -181,7 +189,7 @@ def _leg(samples, limits, terminal_stop=True):
     angular_accel = limits.max_yaw_accel
     accel = min(limits.max_accel, angular_accel/(3*peak_k)) if peak_k > 1e-9 else limits.max_accel
     decel = min(limits.max_decel, angular_accel/(3*peak_k)) if peak_k > 1e-9 else limits.max_decel
-    profile = _profile(limits.kind)
+    profile = limits.profile or _profile(limits.kind)
     planning, rule = profile['planning'], profile['turning_rule']
     reference = planning['min_turn_radius_ref_m']
     exponent = rule['speed_exponent']
@@ -213,8 +221,11 @@ def _leg(samples, limits, terminal_stop=True):
 def prepare(points, indices, platform, segment_free, initial=None):
     """Fit shared derivatives; split rejected blends at original waypoints."""
     limits = limits_for(platform, platform.speed)
-    rule = _profile(limits.kind)['turning_rule']
+    rule = (limits.profile or _profile(limits.kind))['turning_rule']
     floor = float(rule['radius_floor_m'])
+    loop = getattr(platform, '_waiting_loop', None)
+    closed_wait = loop is not None and math.dist(points[0], points[-1]) < 1e-7
+    seam = (loop.entry_yaw, 0.0) if closed_wait else None
 
     def fit(first, last):
         for i in range(first+1, last):
@@ -225,7 +236,8 @@ def prepare(points, indices, platform, segment_free, initial=None):
                 # A reversal has no nonzero-speed tangent; preserve a real stop.
                 return fit(first, i)+fit(i, last)
         samples = _samples(points[first:last+1], indices[first:last+1],
-                           initial if first == 0 else None)
+                           (seam or initial) if first == 0 else None,
+                           seam if last == len(points)-1 else None)
         bad = False
         curved = any(abs(sample[2]) > 1e-9 for sample in samples)
         if last-first > 1 or curved:

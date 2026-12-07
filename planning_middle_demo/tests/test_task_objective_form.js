@@ -9,6 +9,7 @@ class Element {
   constructor(tag='div') { this.tagName=tag;this.children=[];this.dataset={};this.listeners={};this.value='';this.textContent='';
     this.classList={toggle(){}}; }
   append(...nodes) { for(const node of nodes){node.remove?.();node.parentElement=this;this.children.push(node);} }
+  add(node) { this.append(node); }
   remove() { if(this.parentElement){const a=this.parentElement.children;a.splice(a.indexOf(this),1);this.parentElement=null;} }
   insertBefore(node,before) {node.remove();const i=this.children.indexOf(before);this.children.splice(i<0?this.children.length:i,0,node);node.parentElement=this;}
   replaceChildren(...nodes) {for(const child of [...this.children])child.remove();this.append(...nodes);}
@@ -35,6 +36,9 @@ const noop=()=>{};
 const fixture={task_id:'A',task_type:'T-PTL',priority:1,target:{point:[30,0]},
   min_units:1,max_units:1,window:{start_s:0,end_s:400},params:{duration_s:8},depends_on:[]};
 const context=vm.createContext({console,Element,objectiveInput,tasks,targets,source:editorSource,live:false,
+  unitRows:[],classProfiles:{},Option:class extends Element {
+    constructor(text,value) {super('option');this.textContent=text;this.value=value;}
+  },
   config:{objective:'makespan',editable:true,completed:[],message:{tasks:[fixture]},
     task_types:{'T-PTL':{label:'巡逻警戒',params:[],demo:fixture,demo_targets:[]},
       'T-SEC':{label:'区域封控',params:[],demo:{...fixture,task_type:'T-SEC'},demo_targets:[]}}},
@@ -47,7 +51,7 @@ const context=vm.createContext({console,Element,objectiveInput,tasks,targets,sou
   taskDependencies:()=>({el:new Element(),get:()=>[],refresh:noop}),
   taskTools:()=>({box:new Element(),invalidate:noop,repaint:noop,renderSlots:noop}),
   refreshObservationLinks:noop,syncTargets:noop,showError:error=>{throw Error(error)},
-  button:()=>new Element('button'),targetCard:noop,classNames:{},
+  button:()=>new Element('button'),targetCard:noop,classNames:{UGV:'无人履带战车',TANK:'重型主战坦克',PLANE:'固定翼无人机',QUAV:'四旋翼无人机'},
   card:(parent,_,included)=>{const row=new Element(),details=new Element('details'),fields=new Element();
     const enabled=new Element('input');enabled.checked=included;row.append(enabled,details);
     details.append(new Element('summary'),fields);parent.append(row);return {row,details,fields,enabled};}
@@ -58,7 +62,8 @@ const onDefaultChange=source.slice(source.indexOf("  objectiveInput.addEventList
 const cardCode=source.slice(source.indexOf('  function taskCard('),source.indexOf('  const sensorNames ='));
 const draftCode=source.slice(source.indexOf('  function createTaskDraft('),source.indexOf('  addTask.onclick ='));
 const syncCode=source.slice(source.indexOf('  function syncObjectiveFromConfig('),source.indexOf('  const compareButton='));
-vm.runInContext(settings+onDefaultChange+cardCode+draftCode+syncCode+
+const radiusCode=source.slice(source.indexOf('  function sensorRadius('),source.indexOf('  function taskMap('));
+vm.runInContext(radiusCode+settings+onDefaultChange+cardCode+draftCode+syncCode+
   '\nglobalThis.form={taskCard,createTaskDraft,syncObjectiveFromConfig};',context);
 const row=details=>details.parentElement;
 const setGoal=(item,goal)=>{item.objectiveNode.value=goal;item.objectiveNode.dispatchEvent({type:'change',bubbles:true});};
@@ -101,3 +106,28 @@ assert(!source.includes('手动设置本任务权重'));
 assert(!source.includes('填入说明文档预设'));
 assert(!source.includes("selectRow('权重方式'"));
 console.log('PASS: task form defaults, independent A/B/C, save/reload, single edit, type change, live edit, completed lock, no manual weights');
+
+const radiusRows=tasks.children.filter(item=>item.getConfig);
+const firstRadius=radiusRows[0].sensorRadii();
+assert.equal(Object.keys(firstRadius).length,4);
+const radiusInputs=radiusRows[0].querySelectorAll('input').filter(input=>input.dataset.sensorClass);
+radiusInputs.find(input=>input.dataset.sensorClass==='UGV').value='19.25';
+assert.equal(radiusRows[0].getConfig().params.sensor_radius_by_class_m.UGV,19.25);
+assert.notEqual(radiusRows[1].getConfig().params.sensor_radius_by_class_m?.UGV,19.25);
+assert.equal(radiusRows[0].getConfig().params.sensor_radius_by_class_m.QUAV,firstRadius.QUAV);
+console.log('PASS: four class radii remain independent between task forms');
+
+context.unitRows.push(...[50,30].map(range_m=>({getConfig:()=>({
+  platform_class:'UGV',sensor:{range_m}
+})})));
+const inherited=radiusRows.find(item=>item.getConfig().params.sensor_radius_mode==='inherit');
+assert(inherited);
+assert.equal(inherited.sensorRadii().UGV,30);
+assert.equal(inherited.getConfig().params.sensor_radius_by_class_m,undefined);
+const ugvRadius=radiusInputs.find(input=>input.dataset.sensorClass==='UGV');
+ugvRadius.value='31';
+assert.throws(()=>radiusRows[0].getConfig(),/超过纳入设备上限 30/);
+ugvRadius.value='19.25';
+assert.equal(radiusRows[0].getConfig().params.sensor_radius_by_class_m.UGV,19.25);
+assert.equal(inherited.getConfig().params.sensor_radius_mode,'inherit');
+console.log('PASS: inherited radii follow device limits and explicit overrides respect the minimum limit');

@@ -55,15 +55,15 @@ def peer_corridor_clearance(agent, other, start, end, buffer_m=0.4,
     certified below that radius would be braked to zero every tick, so the
     segment certificate never accepts a leg the speed governor cannot drive.
     """
-    own = envelope(agent.kind)
-    peer = envelope(other.kind)
+    own = envelope(agent)
+    peer = envelope(other)
     vertical = (
         (own["height_m"] + peer["height_m"]) / 2.0
         + own["vertical_margin_m"] + peer["vertical_margin_m"]
     )
-    if abs(centre((*start, agent.z, agent.yaw), agent.kind)
+    if abs(centre((*start, agent.z, agent.yaw), agent)
            - centre((other.x, other.y, other.z, other.yaw),
-                    other.kind)) > vertical:
+                    other)) > vertical:
         return None
     body = own["footprint_radius_m"] + peer["footprint_radius_m"]
     required = max(body + max(0.0, float(buffer_m)), body + 0.25)
@@ -104,6 +104,7 @@ def snapshot_motion(agent):
             if hasattr(loiter, key)
         }
     return dict(
+        task_motion=dict(agent._task_motion) if getattr(agent,'_task_motion',None) else None,
         pose=(agent.x, agent.y, agent.z, agent.yaw),
         air_v=getattr(agent, "air_v", 0.0),
         ground_v=getattr(agent, "ground_v", 0.0),
@@ -121,6 +122,7 @@ def snapshot_motion(agent):
 def restore_motion(agent, state):
     """Roll a rejected integrated tick back without dropping its route."""
     agent.x, agent.y, agent.z, agent.yaw = state["pose"]
+    agent._task_motion=state.get('task_motion')
     agent.air_v = state["air_v"]
     agent.ground_v = state["ground_v"]
     agent.odometer = state["odometer"]
@@ -167,14 +169,20 @@ def hold_for_traffic(agent):
 
 
 def centre(pose,kind):
-    return pose[2] if kind in ('PLANE', 'QUAV') else float(envelope(kind)['height_m'])/2
+    name=getattr(kind,'platform_class',None) or getattr(kind,'kind',None) or kind
+    return pose[2] if name in ('PLANE', 'QUAV') else float(envelope(kind)['height_m'])/2
 
 
 def separated(a0,a1,kind_a,b0,b1,kind_b):
     ea,eb=envelope(kind_a),envelope(kind_b)
     vertical=(ea['height_m']+eb['height_m'])/2+ea['vertical_margin_m']+eb['vertical_margin_m']
-    z0=centre(a0,kind_a)-centre(b0,kind_b)
-    dz=centre(a1,kind_a)-centre(b1,kind_b)-z0
+    name_a=getattr(kind_a,'platform_class',None) or getattr(kind_a,'kind',None) or kind_a
+    name_b=getattr(kind_b,'platform_class',None) or getattr(kind_b,'kind',None) or kind_b
+    air_a,air_b=name_a in ('PLANE','QUAV'),name_b in ('PLANE','QUAV')
+    za0,za1=(a0[2],a1[2]) if air_a else (float(ea['height_m'])/2,)*2
+    zb0,zb1=(b0[2],b1[2]) if air_b else (float(eb['height_m'])/2,)*2
+    z0=za0-zb0
+    dz=za1-zb1-z0
     lo,hi=0.0,1.0
     if abs(dz)<1e-10:
         if abs(z0)>vertical:return True
@@ -189,6 +197,18 @@ def separated(a0,a1,kind_a,b0,b1,kind_b):
     return math.hypot(x+vx*t,y+vy*t)>=ea['footprint_radius_m']+eb['footprint_radius_m']-1e-7
 
 
+def _outside_speed_horizon(agent,other,wanted,v,deceleration,radius,dt):
+    """A sufficient bound for a peer to leave both speed rules unchanged."""
+    radius=max(radius,radius+_occupancy_window(other))
+    forward=2*radius+abs(v)*dt+.1+max(0.,wanted)**2/(2*deceleration)
+    horizon=max(4.,v/max(deceleration,.01)+radius/max(v,1.))
+    other_speed=max(abs(getattr(other,'ground_v',0.)),abs(getattr(other,'air_v',0.)))
+    relative=max(abs(v),abs(wanted)*.25)+other_speed
+    reach=max(forward,radius+relative*horizon)+1e-7
+    dx,dy=other.x-agent.x,other.y-agent.y
+    return dx*dx+dy*dy>reach*reach
+
+
 def safe_speed(agent,others,wanted,dt=.1):
     """Brake for bodies ahead; priority resolves predicted crossing conflicts."""
     from continuous_motion import braking_deceleration
@@ -201,10 +221,12 @@ def safe_speed(agent,others,wanted,dt=.1):
     own_target=getattr(agent,'target',None)
     for other in others:
         if other.pid==agent.pid:continue
-        e,f=envelope(agent.kind),envelope(other.kind)
-        if abs(centre(own,agent.kind)-centre((other.x,other.y,other.z,other.yaw),other.kind))>(e['height_m']+f['height_m'])/2+e['vertical_margin_m']+f['vertical_margin_m']:
+        e,f=envelope(agent),envelope(other)
+        if abs(centre(own,agent)-centre((other.x,other.y,other.z,other.yaw),other))>(e['height_m']+f['height_m'])/2+e['vertical_margin_m']+f['vertical_margin_m']:
             continue
         radius=e['footprint_radius_m']+f['footprint_radius_m']+.25
+        if _outside_speed_horizon(agent,other,wanted,v,deceleration,radius,dt):
+            continue
         other_v=getattr(other,'ground_v',0.0) if limits_for(other,other.speed).can_pivot else getattr(other,'air_v',0.0)
         peer_target=getattr(other,'target',None)
         peer_parked = peer_is_parked(other)
@@ -295,14 +317,14 @@ def recover_traffic(agent, others, router, at_s, blocker=None):
     success = local_detour(agent, peers, router)
     if not success:
         if blocker is None:
-            own = envelope(agent.kind)
+            own = envelope(agent)
             candidates = [peer for peer in peers if agent.pid > peer.pid
-                and abs(centre((agent.x,agent.y,agent.z,agent.yaw),agent.kind)
-                        -centre((peer.x,peer.y,peer.z,peer.yaw),peer.kind))
-                    <= (own['height_m']+envelope(peer.kind)['height_m'])/2
-                       +own['vertical_margin_m']+envelope(peer.kind)['vertical_margin_m']
+                and abs(centre((agent.x,agent.y,agent.z,agent.yaw),agent)
+                        -centre((peer.x,peer.y,peer.z,peer.yaw),peer))
+                    <= (own['height_m']+envelope(peer)['height_m'])/2
+                       +own['vertical_margin_m']+envelope(peer)['vertical_margin_m']
                 and math.dist((agent.x,agent.y),(peer.x,peer.y))
-                    < own['footprint_radius_m']+envelope(peer.kind)['footprint_radius_m']+10]
+                    < own['footprint_radius_m']+envelope(peer)['footprint_radius_m']+10]
             blocker = min(candidates,key=lambda peer:(math.dist(
                 (agent.x,agent.y),(peer.x,peer.y)),peer.pid),default=None)
         if blocker is not None:
@@ -542,7 +564,7 @@ def _bounded_peer_grid(start, target, agent, peers, router):
         return None
     span = math.dist(start, target)
     max_radius = max(
-        [envelope(other.kind)["footprint_radius_m"] for other in peers]
+        [envelope(other)["footprint_radius_m"] for other in peers]
         or [0.0])
     # The search only resolves local crossings.  Large detours belong to the
     # global router; keeping this box bounded prevents a blocked parking slot
@@ -634,7 +656,7 @@ def _final_leg_free(agent, start, end, peers, router):
             start, end, agent, agent.z, agent.z):
         return False
     own_target = getattr(agent, "target", None)
-    own = envelope(agent.kind)
+    own = envelope(agent)
     for other in peers:
         required = peer_corridor_clearance(agent, other, start, end)
         if required is None:
@@ -642,7 +664,7 @@ def _final_leg_free(agent, start, end, peers, router):
         peer_target = getattr(other, "target", None)
         if (own_target is not None and peer_target is not None
                 and peer_is_parked(other)):
-            peer = envelope(other.kind)
+            peer = envelope(other)
             body = own["footprint_radius_m"] + peer["footprint_radius_m"]
             if (math.dist(own_target[:2], peer_target[:2])
                     >= body + 0.25
@@ -682,9 +704,9 @@ def yield_clearance(agent, blocker, others, router, try_local=True):
             return False
         return all(
             separated((*a, agent.z, agent.yaw),
-                      (*b, agent.z, agent.yaw), agent.kind,
+                      (*b, agent.z, agent.yaw), agent,
                       (other.x, other.y, other.z, other.yaw),
-                      (other.x, other.y, other.z, other.yaw), other.kind)
+                      (other.x, other.y, other.z, other.yaw), other)
             for other in neighbours
             if getattr(other, "pid", None) != agent.pid
         )
@@ -734,33 +756,76 @@ class Traffic:
     def __init__(self,fleet):
         self.fleet=fleet
         self.rows={}
+        self._motion_subjects={}
 
     def reset(self):
         self.rows={}
+
+    def _motion_subject(self,pid,kind,profile):
+        spec=profile.get('motion')
+        cached=self._motion_subjects.get(pid)
+        if cached is None or cached[0]!=kind or cached[1] is not spec:
+            cached=(kind,spec,SimpleNamespace(kind=kind,motion_spec=spec or {}))
+            self._motion_subjects[pid]=cached
+        return cached[2]
+
+    def _pose_at(self,pid,st,at_s):
+        for t,dt,a,b in self.rows.get(pid,()):
+            if t-1e-8<=at_s<=t+dt+1e-8:
+                u=max(0.0,min(1.0,(at_s-t)/dt))
+                return (a[0]+u*(b[0]-a[0]),a[1]+u*(b[1]-a[1]),
+                        a[2]+u*(b[2]-a[2]),a[3]+u*(b[3]-a[3]))
+        return (*st['pos'],st['z'],st['yaw'])
 
     def subjects(self,at_s,exclude=()):
         result=[]
         for pid,st in self.fleet.platforms.items():
             p=st.get('return_profile') or {}
-            if pid in exclude or st.get('dead') or st.get('disabled') or not p.get('enforce_profiles'):
+            if (pid in exclude or st.get('dead')
+                    or (st.get('disabled') and not st.get('withdrawing'))
+                    or not p.get('enforce_profiles')):
                 continue
-            pose=(*st['pos'],st['z'],st['yaw'])
-            for t,dt,a,b in self.rows.get(pid,[]):
-                if t-1e-8<=at_s<=t+dt+1e-8:
-                    u=max(0.0,min(1.0,(at_s-t)/dt));pose=tuple(a[i]+u*(b[i]-a[i]) for i in range(4));break
+            pose=self._pose_at(pid,st,at_s)
             result.append(SimpleNamespace(pid=pid,x=pose[0],y=pose[1],z=pose[2],yaw=pose[3],
                 kind=p['kind'],speed=p['speed'],ground_v=st.get('_motion_v',0.0),air_v=st.get('_motion_v',0.0),target=st.get('_motion_target'),
+                motion_spec=p.get('motion',{}),
                 arrive_tol=st.get('_arrive_tol',0.0)))
         return result
 
     def check(self,pid,kind,t,dt,a,b,exclude=()):
-        starts={s.pid:s for s in self.subjects(t,exclude)}
-        ends={s.pid:s for s in self.subjects(t+dt,exclude)}
-        for other_id,other in starts.items():
-            if other_id==pid:continue
-            end=ends[other_id]
-            if not separated(a,b,kind,(other.x,other.y,other.z,other.yaw),(end.x,end.y,end.z,end.yaw),other.kind):
+        own_profile=self.fleet.platforms.get(pid,{}).get('return_profile') or {}
+        subject=self._motion_subject(pid,kind,own_profile)
+        # Use the same timestamp interpolation without constructing two full
+        # fleets of namespaces/dictionaries for every 0.1 s transition.
+        for other_id,st in self.fleet.platforms.items():
+            profile=st.get('return_profile') or {}
+            if (other_id==pid or other_id in exclude or st.get('dead')
+                    or (st.get('disabled') and not st.get('withdrawing'))
+                    or not profile.get('enforce_profiles')):
+                continue
+            other_kind=profile['kind']
+            start=self._pose_at(other_id,st,t)
+            end=(self._pose_at(other_id,st,t+dt)
+                 if self.rows.get(other_id) else start)
+            other=self._motion_subject(other_id,other_kind,profile)
+            if not separated(a,b,subject,start,end,other):
                 raise TrafficConflict(other_id)
+            if kind in ('UGV', 'TANK'):
+                # Crews advance a whole second sequentially. A safe 0.1 s
+                # move can still park inside a peer's already committed
+                # later sweep, leaving no legal stationary fallback. Reserve
+                # this stoppable endpoint through the rest of that second.
+                finish=t+dt
+                horizon=math.ceil(finish-1e-8)
+                for at,duration,first,last in self.rows.get(other_id,[]):
+                    lo,hi=max(finish,at),min(horizon,at+duration)
+                    if hi<=lo+1e-8:
+                        continue
+                    u,v=(lo-at)/duration,(hi-at)/duration
+                    p=tuple(x+u*(y-x) for x,y in zip(first,last))
+                    q=tuple(x+v*(y-x) for x,y in zip(first,last))
+                    if not separated(b,b,subject,p,q,other):
+                        raise TrafficConflict(other_id)
 
     def commit(self,pid,t,dt,a,b):
         self.rows.setdefault(pid,[]).append((t,dt,a,b))

@@ -4,7 +4,7 @@
 样例原本只保留参战的几台平台，地图文件（``container_00_combined_scene.sdf``）
 解析出的其余平台在演示里看不到。本工具按 SDF 出生位把缺的机器人补齐：
 已有单元保持原顺序和 ``unit_id``（任务里的 ``air_unit``/``scout_unit`` 仍然有效），
-新增单元用 ``类-编号`` 命名，例如 ``UGV-04``、``QUAV-51``。
+新增单元用 ``类-编号`` 命名，例如 ``UGV-04``、``QUAV-41``。
 
 用法（在 planning_middle_demo 目录）：
     python -m interop.tools.full_roster            # 补齐 interop/scenarios 下全部编成表

@@ -101,7 +101,7 @@ def new_task_seed() -> int:
 def _pair(value: Any) -> bool:
     return (
         isinstance(value, (list, tuple))
-        and len(value) == 2
+        and len(value) in (2,3)
         and all(
             isinstance(item, (int, float)) and not isinstance(item, bool)
             for item in value
@@ -112,7 +112,7 @@ def _pair(value: Any) -> bool:
 def _translate_point(value: Any, dx: float, dy: float) -> Any:
     if not _pair(value):
         return value
-    return [round(float(value[0]) + dx, 3), round(float(value[1]) + dy, 3)]
+    return [round(float(value[0]) + dx, 3), round(float(value[1]) + dy, 3)]+list(value[2:])
 
 
 def _translate_points(value: Any, dx: float, dy: float) -> Any:
@@ -145,7 +145,7 @@ def _task_anchor(task: Dict[str, Any]) -> Sequence[float]:
             return polygon_centroid(polygon)
         route = target.get("route") or []
         if route and _pair(route[0]):
-            return tuple(route[0])
+            return tuple(route[0][:2])
     if task_type == "T-RCN":
         polygon = target.get("area")
         if isinstance(polygon, dict):
@@ -157,17 +157,17 @@ def _task_anchor(task: Dict[str, Any]) -> Sequence[float]:
                   params.get("search_points") or
                   list((params.get("search_starts") or {}).values()))
         if points and _pair(points[0]):
-            return tuple(points[0])
+            return tuple(points[0][:2])
     if task_type == "T-HLD":
-        return tuple(target.get("key_point") or (0.0, 0.0))
+        return tuple((target.get("key_point") or (0.0, 0.0))[:2])
     if task_type == "T-ASL":
         if "point" in target:
-            return tuple(target["point"])
+            return tuple(target["point"][:2])
         if "key_point" in target:
-            return tuple(target["key_point"])
+            return tuple(target["key_point"][:2])
         values = target.get("target_list") or []
         if values:
-            return tuple(values[0])
+            return tuple(values[0][:2])
     raise ValueError("地图随机化不支持任务类型：%s" % task_type)
 
 
@@ -215,6 +215,9 @@ def _translate_task(task: Dict[str, Any], dx: float, dy: float,
                 _translate_point(point, dx, dy)
                 for point in params["search_points"]
             ]
+        for marker in ('_auto_search_points', '_auto_search_starts'):
+            if marker in params:
+                params[marker] = _translate_points(params[marker], dx, dy)
         for key in ("tracking_target", "relay_target"):
             target = params.get(key) or {}
             for point_key in ("start", "goal"):
@@ -305,6 +308,10 @@ def _sec_derived_clear_points(task: Dict[str, Any]) -> Iterable[Sequence[float]]
             yield post["post"]
 
     gates = params.get("gates") or []
+    for gate in gates[:int(roles.get('gate', 0))]:
+        arc = geom.arc_of_point(area, gate['point'])['s']
+        post, _ = geom.point_at(area, arc, float(params.get('gate_standoff_m',6.0)))
+        yield post
     if isinstance(gates, list) and roles.get("gate", 0) > len(gates):
         yield center
     if roles.get("reserve", 0):
@@ -661,7 +668,10 @@ def _orient_recon_start_points(task, obstacles, bounds, clearance, road_nodes=()
                 if result is not None:
                     break
         chosen.append(list(result or point))
+    generated = params.get('_auto_search_points') == points
     params['search_points'] = chosen
+    if generated:
+        params['_auto_search_points'] = deepcopy(chosen)
 
 
 def _scale_patrol_area(task, factor):
@@ -704,6 +714,59 @@ def _valid_placement_prepared(
     return True
 
 
+def task_reachability(scenario):
+    """Check generated ground seats on the planner's body-inflated grid.
+
+    A point outside a building can still be in a disconnected courtyard.
+    Air-eligible seats do not require ground connectivity. Match distinct
+    vehicles so several individually reachable seats cannot reuse one unit.
+    """
+    from dataclasses import replace
+    from .assignment import hungarian
+    from .gate import gate_platform, prepare_no_go
+    from .routing import Router, NoRouteError
+    from .templates import decompose
+    router = Router(scenario, [])
+    obstacle_index = prepare_no_go(scenario.constraints)
+    originals = {task.task_id: task for task in scenario.tasks}
+    cache = {}
+
+    def reachable(task):
+        parent = replace(originals[task['task_id']], target=task['target'],
+                         params=task.get('params') or {})
+        scene = replace(scenario, tasks=[parent])
+        rows = []
+        for slot in decompose(scene):
+            eligible = [unit for unit in scenario.platforms
+                        if gate_platform(unit, slot, scene, obstacle_index)[0]]
+            # Placement cannot repair a missing capability/class or an
+            # aircraft turning constraint. Leave those to the planner gate.
+            if not eligible or any(unit.is_air for unit in eligible):
+                continue
+            point = slot.target.get('point')
+            if point is None:
+                continue
+            point = tuple(float(v)*scene.cell_size_m for v in point)
+            row = []
+            for unit in scenario.platforms:
+                ok = False
+                if unit in eligible:
+                    key = (unit.unit_id, point)
+                    if key not in cache:
+                        start = tuple(float(v)*scene.cell_size_m for v in unit.position)
+                        try:
+                            cache[key] = (router.profile_segment_free(point, point, unit)
+                                          and router.connected_points(start, point, unit))
+                        except NoRouteError:
+                            cache[key] = False
+                    ok = cache[key]
+                row.append(0.0 if ok else 1e12)
+            rows.append(row)
+        return not rows or sum(rows[r][c] < 1e12 for r, c in hungarian(rows)) == len(rows)
+
+    return reachable
+
+
 def _valid_placement(
     tasks: Sequence[Dict[str, Any]],
     obstacles: Sequence[Sequence[Sequence[float]]],
@@ -735,7 +798,7 @@ def randomize_message(
     map_id: str,
     seed: int,
     scenario_key: str = "", start_point=None, start_positions=None,
-    constraints=None, ground_reachable=None,
+    constraints=None, ground_reachable=None, task_reachable=None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Move task geometry onto clear roads of ``map_id``.
 
@@ -854,6 +917,8 @@ def randomize_message(
             if _valid_placement_prepared(
                 [trial], prepared_obstacles, bounds, clearance
             ):
+                if task_reachable is not None and not task_reachable(trial):
+                    continue
                 if boxes and gap < 20:
                     choices.append((gap, candidate, box))
                     continue

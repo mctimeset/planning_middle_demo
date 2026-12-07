@@ -1,12 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Reusable urban map bridge for benchmark planning and software display.
-
-The generated ``neutral-urban-map/v1`` maps remain the geometry authority.
-This module transforms them into the scenario coordinate frame once, emits
-planner ``no_go`` constraints, and exposes the same transformed geometry to
-the run viewer.  Keeping both paths on one transform prevents the common
-failure where a building is visible on the backdrop but ignored by routing.
-"""
+"""Map resources, planning constraints and display share native world coordinates."""
 
 from copy import deepcopy
 import hashlib
@@ -22,27 +15,9 @@ from typing import Any, Dict, Iterable, List, Sequence, Tuple
 MAP_ROOT = Path(__file__).resolve().parent / "urban_maps"
 Point = Tuple[float, float]
 
-# Uniform scale is deliberate.  The earlier stretched-map bug came from
-# independently scaling X and Y, which turned rectangular footprints and
-# square defense areas into misleading shapes.
-_MAP_FRAMES = {
-    "residential": {
-        "scale": 0.7,
-        "offset": (-280.0, -260.0),
-    },
-    "downtown": {
-        "scale": 0.59,
-        "offset": (-254.0, -225.0),
-    },
-    "mixed": {
-        "scale": 0.43,
-        "offset": (-244.0, -358.0),
-    },
-    "overture_local": {"scale": 1.0, "offset": (0.0, 0.0)},
-    "overture_full": {"scale": 1.0, "offset": (0.0, 0.0)},
-}
-
-MAP_IDS = tuple(_MAP_FRAMES)
+# Resources declare world bounds; all coordinates use one world frame.
+MAP_IDS = tuple(sorted(z.name for z in MAP_ROOT.iterdir() if z.is_dir() and (z/'map.json').is_file()))
+if 'overture_full' not in MAP_IDS:MAP_IDS += ('overture_full',)
 
 
 def _geometry_hash(geometry):
@@ -66,13 +41,15 @@ def map_resource(map_id):
 @lru_cache(maxsize=8)
 def load_map(map_id: str) -> Dict[str, Any]:
     """Load one packaged map and validate the fields used by the runtime."""
-    if map_id not in _MAP_FRAMES:
+    if map_id not in MAP_IDS:
         raise FileNotFoundError("未知城市地图：%s" % map_id)
     resource = map_resource(map_id)
     content = resource.read_bytes()
     if resource.suffix == '.gz':
         content = gzip.decompress(content)
     data = json.loads(content.decode('utf-8-sig'))
+    from map_coordinates import validate_resource
+    data['coordinate_system']=validate_resource(data)
     if map_id == 'overture_full':
         data['runtime'] = dict(grid_cell_m=1.0, grid_margin_m=1.5,
                                grid_max_cells=25000000)
@@ -98,16 +75,8 @@ def load_map(map_id: str) -> Dict[str, Any]:
 
 def _frame(map_id: str) -> Dict[str, Any]:
     data = load_map(map_id)
-    frame = dict(_MAP_FRAMES[map_id])
-    scale = float(frame["scale"])
-    offset_x, offset_y = map(float, frame["offset"])
-    source = [float(value) for value in data["bounds"]]
-    scene_bounds = [
-        round(source[0] * scale + offset_x, 3),
-        round(source[1] * scale + offset_y, 3),
-        round(source[2] * scale + offset_x, 3),
-        round(source[3] * scale + offset_y, 3),
-    ]
+    scale=1.0;offset_x=offset_y=0.0
+    source=list(data["bounds"]);scene_bounds=list(source)
     return dict(
         map_id=map_id,
         doc=data,
@@ -120,10 +89,7 @@ def _frame(map_id: str) -> Dict[str, Any]:
 
 
 def _point(point: Sequence[float], frame: Dict[str, Any]) -> List[float]:
-    return [
-        round(float(point[0]) * frame["scale"] + frame["offset_x"], 3),
-        round(float(point[1]) * frame["scale"] + frame["offset_y"], 3),
-    ]
+    return [point[0],point[1]]
 
 
 def _box_polygon(
@@ -255,7 +221,7 @@ def _mesh_map_items(doc, frame):
 
 
 def apply_map_to_formation(
-    formation: Dict[str, Any], map_id: str
+    formation: Dict[str, Any], map_id: str, *, place_fleet=True
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Return a copied formation enriched with map constraints and metadata."""
     result = deepcopy(formation)
@@ -315,6 +281,8 @@ def apply_map_to_formation(
     source_bytes = map_path.read_bytes()
     meta.update(
         {
+            "coordinate_system": frame["doc"]["coordinate_system"],
+            "cell_size_m": 1,
             "scene": "urban_%s" % map_id,
             "map_id": map_id,
             "map_label": frame["doc"].get("label") or map_id,
@@ -353,7 +321,7 @@ def apply_map_to_formation(
             meta.pop('map_geometry_snapshot_gzip', None)
             meta['map_geometry_snapshot'] = geometry
             meta['map_geometry_sha256'] = _geometry_hash(geometry)
-        if (previous_map != map_id
+        if place_fleet and not meta.get('interface_world_coordinates') and (previous_map != map_id
                 or not result.get('meta', {}).get('mesh_deployment')):
             # A legacy formation can already name a mesh map without having
             # been deployed on it (the old template did). Treat the missing
@@ -375,7 +343,7 @@ def scene_geometry(meta: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError('运行记录中的地图几何快照校验失败')
         geometry.update(sha256=meta.get('map_sha256'), source=meta.get('map_source'), map_id=map_id)
         return geometry
-    if map_id not in _MAP_FRAMES:
+    if map_id not in MAP_IDS:
         return {}
     geometry = dict(_map_items(map_id))
     if meta.get("map_scale") is not None:
@@ -398,13 +366,14 @@ def scene_geometry(meta: Dict[str, Any]) -> Dict[str, Any]:
 
 def map_catalog(map_ids=None) -> List[Dict[str, Any]]:
     result = []
-    for map_id in (_MAP_FRAMES if map_ids is None else map_ids):
+    for map_id in (MAP_IDS if map_ids is None else map_ids):
         doc = load_map(map_id)
         result.append(
             {
                 "id": map_id,
                 "label": doc.get("label") or map_id,
                 "bounds": doc["bounds"],
+                "coordinate_system": doc["coordinate_system"],
                 "buildings": len({item.get('building_id', item.get('id'))
                                   for item in doc.get('buildings', [])}),
                 "roads": len(doc.get("roads") or []),

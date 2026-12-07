@@ -129,8 +129,11 @@ def validate_draft(backend, payload, *, materialize_inputs=True, place_template=
             'request', 'message', 'formation', 'targets'}:
         raise ValueError('配置只能包含 request、message、formation 和 targets')
     request = backend.validate_config(payload.get('request'))
-    message = deepcopy(payload.get('message'))
-    formation = deepcopy(payload.get('formation'))
+    from interop.identifiers import normalize_robot_document
+    message,formation = normalize_robot_document([payload.get('message'),payload.get('formation')])
+    if formation and (formation.get('meta') or {}).get('platform_parameter_overrides'):
+        from interop.profile_configuration import apply_configuration
+        formation=apply_configuration(formation,formation['meta']['platform_parameter_overrides'])
     if request['scenario'] in backend.INTEROP_SCENARIOS:
         from interop.message import parse_message
         if not isinstance(message, dict) or not isinstance(formation, dict):
@@ -171,11 +174,13 @@ def validate_draft(backend, payload, *, materialize_inputs=True, place_template=
         template_placement = (place_template and request['scenario'] in (
             'interop_recon','interop_patrol','interop_containment','interop_hold','interop_asl'))
         if materialize_inputs and (request['randomize_tasks'] or template_placement):
-            from interop.random_tasks import randomize_message, randomize_threats
+            from interop.random_tasks import randomize_message, randomize_threats, task_reachability
             positions = [unit.get('position') for unit in formation['formation']['units']]
             positions = [(p['x'], p['y']) if isinstance(p, dict) else p for p in positions if p]
             start_point = tuple(sum(p[i] for p in positions)/len(positions) for i in (0,1)) if positions else None
             ground_reachable = None
+            placement_scene = parse_message(message, formation)
+            task_reachable = task_reachability(placement_scene)
             if any(task.get('task_type') == 'T-RCN'
                    and isinstance(task.get('params', {}).get('platform_mix'), dict)
                    and (task.get('params', {}).get('platform_mix') or {}).get('mode') == 'quota'
@@ -202,7 +207,7 @@ def validate_draft(backend, payload, *, materialize_inputs=True, place_template=
                 message, request['map_id'], request['task_seed'],
                 request['scenario'], start_point=start_point,
                 start_positions=positions, constraints=formation.get('constraints', []),
-                ground_reachable=ground_reachable)
+                ground_reachable=ground_reachable, task_reachable=task_reachable)
             placement['mode'] = 'randomized' if request['randomize_tasks'] else 'fixed_template'
             if request['randomize_tasks']:
                 formation = randomize_threats(formation, message, request['map_id'],

@@ -6,6 +6,7 @@ import os
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import logging
 import math
 import mimetypes
 from pathlib import Path
@@ -53,6 +54,8 @@ INTEROP_SCENARIOS = {
     'interop_recon', 'interop_asl'
 } | set(BENCHMARK_SCENARIOS) | set(CASE_SCENARIOS)
 INTEROP_SCENARIOS.add('interop_overture_navigation')
+INTEROP_SCENARIOS.add('zkk_task')
+ALL_SCENARIOS['zkk_task']='上级任务接收'
 # 4.1 原生场景：工作台直接读消息+编成表，规划走 interop，运行时用派生 v2 视图。
 INTEROP_PAIRS = {'interop_containment': ('area_containment.message.json',
                                          'area_containment.formation.json'),
@@ -79,16 +82,18 @@ ARTIFACTS = {'manifest.json', 'scenario.json', 'report.json', 'trace.jsonl',
              'desktop_input.json', 'input_message.json', 'input_formation.json',
              'agent_tasks.md', 'agent_tasks.csv', 'agent_tasks.json',
              'planning_history.json', 'execution_plan.json'}
+ARTIFACTS.add('run_record.json')
 ARTIFACTS.update({'motion_commands.json', 'motion_commands.csv','planning-preview.html','progress.json'})
 ARTIFACTS.update({
     'chain_viewer.html', 'chain_summary.json', 'chain_verification.json',
     'chain_raw.json', 'initial_config.json', 'final_config.json', 'run_meta.json'})
+ARTIFACTS.update({'top_task_received.json','top_task_adaptation.json','zkk_command_received.json','zkk_command_adaptation.json','zkk_command_history.jsonl','edit_config.json'})
 SOURCES = {'entry': ROOT.parent / 'README.md',
            'interop_readme': ROOT / 'interop' / 'README.md',
            'readme': ROOT / 'README_v2.md', 'planner': ROOT / 'planner_v2.py',
            'coordinator': ROOT / 'coordinator_v2.py', 'fleet': ROOT / 'mock_fleet.py',
            'contracts': ROOT / 'contracts_v2.py'}
-WORKBENCH_VERSION = '2026-12-03-sensor-inheritance-v97'
+WORKBENCH_VERSION = '2026-12-07-sensor-inheritance-v107'
 
 
 class LocalServer(ThreadingHTTPServer):
@@ -205,7 +210,7 @@ def validate_config(data):
         raise ValueError('参数必须是 JSON 对象')
     allowed = {'scenario', 'mode', 'motion', 'avoid', 'max_ticks', 'objective',
                'behavior', 'effect_kind', 'planner', 'map_id',
-               'randomize_tasks', 'task_seed', 'reseed_on_run', 'live', 'ground_road_mode'}
+               'randomize_tasks', 'task_seed', 'reseed_on_run', 'live', 'ground_road_mode', 'platform_link'}
     if set(data) - allowed:
         raise ValueError('存在不支持的参数：' + '、'.join(sorted(set(data) - allowed)))
     result = dict(scenario='interop_containment', mode='normal', motion='real',
@@ -213,6 +218,7 @@ def validate_config(data):
                   effect_kind='damage', planner='interop',
                   randomize_tasks=True, task_seed=0, reseed_on_run=True, live=False,
                   ground_road_mode='free')
+    data=dict(data);data.pop('platform_link',None)
     result.update(data)
     if result['ground_road_mode'] not in ('free','strict'):
         raise ValueError('ground_road_mode 只能是 free 或 strict')
@@ -258,7 +264,7 @@ def validate_config(data):
         raise ValueError(
             '无效地图；请选择地图目录中的内置地图'
         )
-    if result['map_id'] == 'source' and result['scenario'] not in CASES:
+    if result['map_id'] == 'source' and result['scenario'] not in CASES and result['scenario']!='zkk_task':
         raise ValueError('原始地图仅用于同事综合案例')
     for key in ('avoid', 'behavior', 'randomize_tasks', 'reseed_on_run', 'live'):
         if type(result[key]) is not bool:
@@ -393,6 +399,10 @@ def run_worker(out):
     from reporting_v2 import render_text
     from chain_trace import ChainRecorder, export_chain
     from run_progress import RunProgress
+    from workbench_records import stamp, now, read
+    lifecycle=read(out/'run_record.json',{})
+    stamp(out,created_at=lifecycle.get('created_at') or now(),
+        started_at=lifecycle.get('started_at') or now(),finished_at=None,state='running')
     progress = RunProgress(out)
     progress.update('placement')
     config = validate_config(read_json(out / 'request.json'))
@@ -596,9 +606,11 @@ def run_worker(out):
         exec_x, exec_p = execution_exposure(replay, scenario41.constraints, evidence['intervals'])
         report['execution_exposure'] = round(exec_x, 3)
         report['execution_detection_probability'] = round(exec_p, 4)
+    from interop.replan_resolution import replan_resolution
+    report['timing_resolution']=replan_resolution(audit,report['simulated_until_s'],scenario.get('K',8))
     if chain_recorder is not None:
         from interop.config_resolution import config_resolution
-        report['timing_resolution'] = config_resolution(audit,chain_recorder.commands,chain_recorder.feedback,
+        report['config_switch_resolution'] = config_resolution(audit,chain_recorder.commands,chain_recorder.feedback,
             report['simulated_until_s'],max(1,int(scenario.get('K',8))))
         if chain_recorder.motion is not None:
             report['motion_commands'] = chain_recorder.motion.write(out,report,
@@ -643,6 +655,7 @@ def run_worker(out):
     # The complete simulation trace was atomically published before exports.
     # Do not truncate that file while the user is already viewing the replay.
     (out / 'summary.txt').write_text(render_text(scenario, report, audit, include_events=False), encoding='utf-8')
+    stamp(out,finished_at=now(),state='complete')
     progress.update('complete',result_ready=True)
 
 
@@ -790,6 +803,9 @@ def load_run(run_id):
 
 
 def run_view(run_id, out, scenario, report, trace):
+    from workbench_records import run_record, platform_specs
+    from interop.replan_resolution import display_report
+    report=display_report(report,trace,scenario.get('K',8))
     from trajectory_v2 import build_replay_data
     replay = build_replay_data(scenario, report, trace)
     obstacles, geometry_note = [], ''
@@ -942,6 +958,7 @@ def run_view(run_id, out, scenario, report, trace):
                      if not exports_pending and (out / 'chain_summary.json').is_file() else None)
     from workbench_assets3d import map_binding
     return dict(id=run_id, scenario=scenario, report=report, trace=trace, replay=replay,
+                record=run_record(out,report,scenario,trace),platform_specs=platform_specs(scenario),
                 scene3d_asset=map_binding(backdrop or {}),
                 manifest=read_json(out / 'manifest.json') if (out / 'manifest.json').exists() else {},
                 obstacles=obstacles, geometry_note=geometry_note, scene_map=backdrop,
@@ -1141,7 +1158,9 @@ def desktop_run(run_id, at_s=None):
 from workbench_sessions import SessionWorkbench
 
 
-class Workbench(SessionWorkbench):
+from workbench_interfaces import InterfaceWorkbench, interface_get, interface_post, INTERFACE_POSTS
+
+class Workbench(InterfaceWorkbench, SessionWorkbench):
     def __init__(self):
         self.lock = threading.RLock()
         self.live_lock = threading.Lock()
@@ -1151,6 +1170,8 @@ class Workbench(SessionWorkbench):
         self.process_error = None
         self.process = None
         self.current = None
+        from interop.platform_feedback import PlatformFeedbackStore
+        self.feedback=PlatformFeedbackStore(OUTPUTS / "_feedback")
 
     def start(self, data, desktop_input=None):
         if not isinstance(data, dict):
@@ -1185,9 +1206,15 @@ class Workbench(SessionWorkbench):
             run_id = datetime.now().strftime('workbench_%Y%m%d_%H%M%S_%f')
             out = OUTPUTS / run_id
             out.mkdir(parents=True, exist_ok=False)
+            from workbench_records import stamp, now
+            stamp(out,created_at=now(),state='created')
             (out / 'request.json').write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding='utf-8')
             if desktop_input is not None:
                 (out / 'desktop_input.json').write_text(json.dumps(desktop_input, ensure_ascii=False, indent=2), encoding='utf-8')
+                demo=(desktop_input['message'].get('_meta') or {}).get('top_task_demo')
+                if demo:
+                    for name,value in [('top_task_received.json',demo['original_payload']),('top_task_adaptation.json',demo['adaptation'])]:
+                        (out/name).write_text(json.dumps(value,ensure_ascii=False,indent=2),encoding='utf-8')
             with (out / 'worker.log').open('w', encoding='utf-8') as log:
                 self.process = subprocess.Popen([sys.executable, '-X', 'utf8', str(Path(__file__).resolve()),
                                                  '--worker', str(out)], stdout=log, stderr=log,
@@ -1217,23 +1244,21 @@ class Workbench(SessionWorkbench):
         return None
 
     def catalog(self):
+        from workbench_records import run_record, read, history_order
+        process=self.status()
         runs = []
-        for out in sorted((entry for root in run_roots() for entry in root.iterdir()), key=lambda p: p.name, reverse=True):
-            if not out.is_dir() or not (out / 'report.json').is_file():
-                continue
-            if not (out / 'trace.jsonl').is_file():
-                continue
-            if out.name.startswith('workbench_') and not (out / 'report.json').is_file():
-                continue
-            # Do not expose a partial run before the subprocess finishes exporting.
-            if self.process and out.name == self.current and self.process.poll() is None:
-                continue
+        seen=set()
+        for out in (entry for root in run_roots() for entry in sorted(root.iterdir(),key=lambda p:p.name,reverse=True)):
+            if not out.is_dir() or out.name in seen:continue
+            seen.add(out.name)
+            if not (out/'report.json').is_file() and not (out/'run_record.json').is_file():continue
             try:
-                r = read_json(out / 'report.json')
-                if self._scenario_label(out) not in ALL_SCENARIOS or r.get('motion') != 'real':
-                    continue
+                r = read(out/'report.json',{})
+                if r and r.get('motion') != 'real':continue
+                record=run_record(out,report=r,process=process)
                 metrics = r.get('plan_objective_metrics') or plan_objective_metrics(out)
-                runs.append(dict(id=out.name, done=r['done'], total=len(r['jobs']),
+                runs.append(dict(id=out.name, record=record,available=record['available'],
+                                 done=r.get('done'), total=len(record['tasks']),
                                  scenario=self._scenario_label(out),
                                  mode=r.get('mode', 'normal'), motion=r.get('motion', 'real'),
                                  avoid=r.get('avoid', False), behavior=r.get('behavior', False),
@@ -1256,15 +1281,16 @@ class Workbench(SessionWorkbench):
                                  timeouts=r.get('timeouts', 0)))
             except (OSError, ValueError, KeyError):
                 continue
-        # Prefer a current multi-task relay run, otherwise the latest current run.
-        default_run = next((r['id'] for r in runs if int(r.get('total') or 0) >= 2), None)
-        default_run = default_run or (runs[0]['id'] if runs else None)
+        runs.sort(key=lambda r:history_order(r['record']),reverse=True)
+        default_run=next((r['id'] for r in runs if r['available']),None)
         return dict(service='planning-middle-workbench/v1',
                     platform_profiles=__import__('interop.platform_profiles',fromlist=['editor_profiles']).editor_profiles(),
                     app_root=str(ROOT.resolve()), outputs_root=str(OUTPUTS.resolve()),
                     version=WORKBENCH_VERSION,
                     features=dict(planner=True,
+                                  native_navigation=__import__('interop.native_navigation',fromlist=['available']).available(),
                                   recon_start_placement=True,
+                                  airborne_pose_clearance=True,
                                   canonical_platform_parameters=True,editable_before_run=True,
                                   formation_transit=True,
                                   ground_road_mode=True,
@@ -1282,6 +1308,7 @@ class Workbench(SessionWorkbench):
                                   map_selection=True,
                                   randomized_task_points=True),
                     default_run=default_run,
+                    interfaces=self.interface_status(),
                     scenarios=ALL_SCENARIOS,
                     maps=__import__(
                         'workbench_maps', fromlist=['map_catalog']
@@ -1298,18 +1325,24 @@ def make_handler(app):
         def send(self, body, content_type='application/json; charset=utf-8', code=200):
             if not isinstance(body, bytes):
                 body = json.dumps(body, ensure_ascii=False).encode('utf-8')
-            self.send_response(code)
-            self.send_header('Content-Type', content_type)
-            self.send_header('Content-Length', str(len(body)))
-            self.send_header('Cache-Control', 'no-store')
-            self.send_header('X-Content-Type-Options', 'nosniff')
-            self.send_header('Connection', 'close')
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.send_response(code)
+                self.send_header('Content-Type', content_type)
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.send_header('Connection', 'close')
+                self.end_headers()
+                self.wfile.write(body)
+            except (ConnectionError, TimeoutError):
+                self.close_connection = True
+                logging.getLogger(__name__).warning('响应连接已中断 client=%s path=%s',
+                    self.client_address[0], self.path)
 
         def do_GET(self):
             path = unquote(urlparse(self.path).path)
             try:
+                if interface_get(app,path,self.send):return
                 if path in ('/map3d','/map3d/'):
                     from workbench_assets3d import resource
                     body,mime=resource('/scene3d/map.html')
@@ -1349,12 +1382,12 @@ def make_handler(app):
                         from workbench_replay_editor import playback_config
                         draft=playback_config(run_path(run_id), query['at_s'][0])
                         from interop.platform_profiles import editor_profiles
-                        draft['platform_profiles']=editor_profiles()
-                        return self.send(draft)
-                    return self.send(configuration(sys.modules[__name__],
+                        draft['platform_profiles']=editor_profiles((draft['formation'].get('meta') or {}).get('platform_parameter_overrides'))
+                        return self.send(app.feedback_config(draft))
+                    return self.send(app.feedback_config(configuration(sys.modules[__name__],
                         query.get('preset', ['interop_containment'])[0], run_id,
                         query.get('map_id', [None])[0],
-                        defer_placement=query.get('defer_placement',['0'])[0]=='1'))
+                        defer_placement=query.get('defer_placement',['0'])[0]=='1')))
                 if path == '/api/maps':
                     from workbench_maps import map_catalog
                     return self.send(map_catalog())
@@ -1371,7 +1404,7 @@ def make_handler(app):
                 if path == '/api/desktop/config':
                     from desktop_workflow import get_config
                     query = parse_qs(urlparse(self.path).query)
-                    return self.send(get_config(sys.modules[__name__], query.get('scenario', ['interop_containment'])[0], query.get('run', [None])[0]))
+                    return self.send(app.feedback_config(get_config(sys.modules[__name__], query.get('scenario', ['interop_containment'])[0], query.get('run', [None])[0])))
                 if path.startswith('/api/desktop/events/'):
                     document = load_run(path.split('/')[-1])
                     return self.send(dict(id=document['id'], events=(document.get('replay') or {}).get('events') or []))
@@ -1404,6 +1437,9 @@ def make_handler(app):
                             'request.json','planning-preview.html','progress.json','worker.log') and report_path.is_file():
                         if read_json(report_path).get('exports_pending'):
                             return self.send({'error':'详细报告仍在导出，地图与执行回放已可查看。'},code=409)
+                    if parts[3]=='chain_viewer.html' and (file.parent/'archive/report.json').is_file():
+                        from chain_trace import build_chain_viewer
+                        return self.send(build_chain_viewer(file.parent,write=False),content_type='text/html; charset=utf-8')
                     # Historical plans get a derived export without rewriting their evidence.
                     if not file.is_file() and parts[3] in ('agent_tasks.md', 'agent_tasks.csv', 'agent_tasks.json'):
                         from interop.agent_tasks import agent_artifact
@@ -1412,9 +1448,9 @@ def make_handler(app):
                             raise FileNotFoundError()
                         return self.send(agent_artifact(data, parts[3]), content_type='text/plain; charset=utf-8')
                 elif path in ('/', '/index.html', '/app.js', '/containment.js',
-                              '/hold.js', '/task_details.js', '/styles.css',
+                              '/hold.js', '/task_details.js', '/styles.css', '/display_format.js',
                               '/workbench_ui.js', '/workbench_ui.css', '/map_import.js',
-                              '/desktop_bridge.js', '/scene_navigation.js', '/replay_pose.js', '/config_editor.js', '/live_map_adapter.js', '/browser_integration.js', '/favicon.svg'):
+                              '/desktop_bridge.js', '/scene_navigation.js', '/replay_pose.js', '/config_editor.js', '/live_map_adapter.js', '/browser_integration.js', '/platform_identity.js', '/platform_execution.js', '/favicon.svg'):
                     file = STATIC / ('index.html' if path == '/' else path[1:])
                 else:
                     raise FileNotFoundError()
@@ -1442,7 +1478,7 @@ def make_handler(app):
             # reached desktop_workflow. Read up to the same ceiling enforced
             # by the route below; larger bodies are rejected without parsing.
             read_limit = (256 << 20) if self.path.startswith(
-                ('/api/desktop/', '/api/editor/', '/api/live/')
+                ('/api/desktop/', '/api/editor/', '/api/live/', '/api/zkk/', '/api/platform/')
             ) or self.path == '/api/runs' else 4096
             if 0 < length <= read_limit:
                 body = self.rfile.read(length)
@@ -1453,7 +1489,7 @@ def make_handler(app):
             expected = 'http://' + self.headers.get('Host', '')
             if origin and origin != expected:
                 return self.send({'error': '仅允许工作台本身发起运行'}, code=403)
-            if not self.path.startswith('/api/live/') and self.path not in ('/api/editor/task-preview', '/api/runs', '/api/compare', '/api/desktop/validate',
+            if self.path not in INTERFACE_POSTS and not self.path.startswith('/api/live/') and self.path not in ('/api/editor/task-preview', '/api/runs', '/api/compare', '/api/desktop/validate',
                                  '/api/desktop/editor-metadata',
                                  '/api/desktop/editor-targets',
                                  '/api/desktop/editor-preview',
@@ -1461,10 +1497,11 @@ def make_handler(app):
                                  '/api/desktop/delete', '/api/desktop/restore'):
                 return self.send({'error': '接口不存在'}, code=404)
             try:
-                limit = (256 << 20) if self.path.startswith(('/api/desktop/', '/api/editor/', '/api/live/')) or self.path in ('/api/runs','/api/compare') else 4096
+                limit = (256 << 20) if self.path.startswith(('/api/desktop/', '/api/editor/', '/api/live/', '/api/zkk/', '/api/platform/')) or self.path in ('/api/runs','/api/compare') else 4096
                 if length < 1 or length > limit:
                     raise ValueError('请求大小无效')
                 data = json.loads(body)
+                if interface_post(app,self.path,data,self.send):return
                 if self.path.startswith('/api/live/'):
                     return self.send(app.live_command(self.path.split('/')[3], data))
                 if self.path == '/api/editor/task-preview':
@@ -1518,13 +1555,21 @@ def make_handler(app):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8766)
+    parser.add_argument('--lan', action='store_true', help='同时启动局域网顶级任务和人工ZKK命令接收服务')
+    parser.add_argument('--gateway-host', default='0.0.0.0', help='--lan 接收监听地址')
+    parser.add_argument('--top-port', type=int, default=8075)
+    parser.add_argument('--command-port', type=int, default=50000)
     parser.add_argument('--open', action='store_true')
     parser.add_argument('--open-path', default='/',
                         help='--open 时打开的页面路径，例如 /?new=interop')
     parser.add_argument('--worker', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.worker:
-        run_worker(args.worker)
+        try:run_worker(args.worker)
+        except Exception:
+            from workbench_records import stamp, now
+            stamp(args.worker,finished_at=now(),state='error')
+            raise
         return
     OUTPUTS.mkdir(exist_ok=True)
     server = None
@@ -1545,7 +1590,7 @@ def main():
             try:
                 with urlopen(url + '/api/catalog', timeout=2) as response:
                     existing = json.load(response)
-                if (existing.get('service') == 'planning-middle-workbench/v1'
+                if (not args.lan and existing.get('service') == 'planning-middle-workbench/v1'
                         and existing.get('version') == WORKBENCH_VERSION
                         and 'interop_bench_multitask' in (existing.get('templates') or {})
                         and (existing.get('features') or {}).get('planner')
@@ -1554,7 +1599,8 @@ def main():
                           % (existing.get('version', 'unknown'), url), flush=True)
                     webbrowser.open(url + args.open_path)
                     return
-                print('端口 %d 上是旧版工作台，改在下一个可用端口启动。' % port,
+                print(('端口 %d 已有服务，改在下一端口启动本次局域网工作台。' if args.lan
+                       else '端口 %d 上是旧版工作台，改在下一个可用端口启动。') % port,
                       flush=True)
             except (OSError, ValueError):
                 print('端口 %d 已被其他程序占用，尝试下一个端口。' % port,
@@ -1564,6 +1610,15 @@ def main():
         parser.exit(2, '端口 %s 均被占用；请用 --port 指定其他端口。\n'
                     % '/'.join(str(p) for p in tried))
     url = 'http://127.0.0.1:%d' % server.server_port
+    gateway_service = None
+    if args.lan:
+        from interop.gateway import Gateway, GatewayService
+        try:
+            gateway_service = GatewayService(Gateway(workbench_url=url),
+                host=args.gateway_host, ports=(args.top_port,args.command_port)).start()
+        except (OSError, ValueError) as error:
+            server.server_close()
+            parser.exit(2, '接口端口启动失败：%s；请检查监听IP、端口占用与权限。\n' % error)
     print('MARL workbench %s: %s' % (WORKBENCH_VERSION, url), flush=True)
     if args.open:
         webbrowser.open(url + args.open_path)
@@ -1572,6 +1627,8 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        if gateway_service is not None:
+            gateway_service.stop()
         server.server_close()
 
 

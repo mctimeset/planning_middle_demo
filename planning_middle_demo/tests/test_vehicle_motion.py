@@ -37,7 +37,7 @@ class KinematicsTests(unittest.TestCase):
 
     def test_faster_platform_has_larger_turn_radius(self):
         slow = limits_for('UGV', 0.8)
-        planning = limits_for('UGV', 10.0)
+        planning = limits_for('UGV', planning_for('UGV')['planning_speed_mps'])
         self.assertGreater(planning.max_yaw_rate, slow.max_yaw_rate)
         self.assertGreater(
             turn_radius_for('UGV', 10.0),
@@ -46,25 +46,16 @@ class KinematicsTests(unittest.TestCase):
         self.assertAlmostEqual(planning.min_turn_radius, 5.73)
 
     def test_canonical_platform_profiles_match_current_document(self):
-        self.assertEqual(planning_for('UGV')['planning_speed_mps'], 10)
+        self.assertAlmostEqual(planning_for('UGV')['planning_speed_mps'], 20/3.6)
         self.assertEqual(planning_for('TANK')['planning_speed_mps'], 15)
         self.assertEqual(planning_for('QUAV')['planning_speed_mps'], 20)
-        self.assertEqual(planning_for('PLANE')['planning_speed_mps'], 60)
-        self.assertEqual(motion_spec_for('PLANE')['min_speed_mps'], 45)
-        self.assertEqual(motion_spec_for('PLANE')['min_turn_radius_m'], 100)
-        self.assertAlmostEqual(
-            motion_spec_for('PLANE')['max_yaw_rate_rad_s'],
-            0.8,
-        )
-        self.assertEqual(envelope_for('TANK')['footprint_radius_m'], 6.772)
-        self.assertAlmostEqual(
-            limits_for('PLANE', 45.0).min_turn_radius,
-            56.25,
-        )
-        self.assertAlmostEqual(
-            limits_for('PLANE', 60.0).min_turn_radius,
-            100.0,
-        )
+        self.assertEqual(planning_for('PLANE')['planning_speed_mps'], 28.3)
+        self.assertEqual(motion_spec_for('PLANE')['min_speed_mps'], 28.3)
+        self.assertAlmostEqual(motion_spec_for('PLANE')['min_turn_radius_m'], 175.137702229)
+        self.assertAlmostEqual(motion_spec_for('PLANE')['max_yaw_rate_rad_s'], 28.3/175.137702229)
+        self.assertAlmostEqual(envelope_for('TANK')['footprint_radius_m'], 6.190857347298228)
+        self.assertAlmostEqual(limits_for('PLANE', 28.3).min_turn_radius, 175.137702229)
+        self.assertGreater(limits_for('PLANE', 45).min_turn_radius, limits_for('PLANE', 28.3).min_turn_radius)
 
     def test_current_scenarios_match_canonical_speed_and_endurance(self):
         scenario_root = ROOT / 'interop' / 'scenarios'

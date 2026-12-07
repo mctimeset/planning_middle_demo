@@ -69,7 +69,7 @@
     try { return typeof taskPalette !== 'undefined' ? taskPalette : ['#288d79']; }
     catch (e) { return ['#288d79']; }
   }
-  const num = (v, d = 1) => (v == null ? '—' : Number(v).toFixed(d));
+  const num = (v, d = 2) => DisplayFormat.number(v,d);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const roleName = (role) => {
@@ -289,7 +289,7 @@
           '<div class="ck-ticker" id="ck-ticker"></div>' +
           '<div class="ck-ribbon" id="ck-ribbon" aria-label="控制过程事件分布"></div>' +
           '<div class="ck-clock">' +
-            '<button class="button small" id="ck-play">▶ 播放</button>' +
+            '<button class="button small" id="ck-play">▶ 执行</button>' +
             '<input type="range" id="ck-scrub" min="0" max="' + Math.round(endTime()) + '" value="0" step="0.5">' +
             '<span id="ck-time">0.0 / ' + Math.round(endTime()) + ' s</span>' +
             '<label class="ck-speed">速度<select id="ck-rate">' +
@@ -362,7 +362,7 @@
   function setPlaying(on) {
     C.playing = !!on;
     const btn = el('#ck-play');
-    if (btn) btn.textContent = C.playing ? 'Ⅱ 暂停' : '▶ 播放';
+    if (btn) btn.textContent = C.playing ? 'Ⅱ 暂停' : '▶ 执行';
     if (C.playing) {
       if (C.t >= endTime()) C.t = 0;
       C.last = performance.now();
@@ -932,7 +932,7 @@
     C.visible = false;
     C.playing = false;
     const btn = el('#ck-play');
-    if (btn) btn.textContent = '▶ 播放';
+    if (btn) btn.textContent = '▶ 执行';
   }
 
   // 两个视角共用同一轮运行，切换时把时刻带过去，避免"切过去又是 T+0"。

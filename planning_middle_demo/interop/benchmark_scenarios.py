@@ -103,6 +103,11 @@ def _complex_tasks() -> List[Dict[str, Any]]:
         ],
         intercept_post=[-100, -130],
         air_altitude_m=70,
+        # This showcase starts a new containment operation a kilometre from
+        # home. Its synthetic intruders exercise established control, rather
+        # than crossing the boundary while the crew is still in transit.
+        target_start_mode='after_control',
+        max_steps=1800,
         intruders=[
             {
                 "target_id": "BENCH-SEC-X1",
@@ -145,7 +150,7 @@ def _complex_tasks() -> List[Dict[str, Any]]:
         # 600 s for two 400 m laps, which is what "running very long" meant
         # for this suite.
         air_patrol_speed_mps=20,
-        start_units=["U1", "U3", "U4", "QUAV-53"],
+        start_units=["U1", "U3", "U4", "QUAV-43"],
         observation_target={
             "target_id": "BENCH-PTL-OBS",
             # Cross along the west edge, matching the "target traverses one
@@ -192,7 +197,7 @@ def _complex_tasks() -> List[Dict[str, Any]]:
             "U1": [35, -145],
             "U2": [145, -55],
             "U3": [35, -55],
-            "QUAV-51": [145, -145],
+            "QUAV-41": [145, -145],
         },
         tracking_target={
             "target_id": "BENCH-RCN-TRK",
@@ -208,7 +213,7 @@ def _complex_tasks() -> List[Dict[str, Any]]:
     hold["priority"] = 2
     hold["target"]["key_point"] = [140, 10]
     hold["params"].update(
-        air_unit="QUAV-51",
+        air_unit="QUAV-41",
         positions=[
             {
                 "id": "P1",
@@ -260,8 +265,8 @@ def _complex_tasks() -> List[Dict[str, Any]]:
         # (spread 15.56 m >= 15.04 m).
         objective_radius=11.0,
     )
-    assault["params"]["scout"]["unit"] = "QUAV-52"
-    assault["params"]["assessor"]["unit"] = "QUAV-51"
+    assault["params"]["scout"]["unit"] = "QUAV-42"
+    assault["params"]["assessor"]["unit"] = "QUAV-41"
     tasks = [containment, patrol, recon, hold, assault]
     # These are completion-oriented stress scenes, not deadline regressions.
     # Give the crew time for transit, work and withdrawal; the dedicated

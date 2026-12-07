@@ -5,12 +5,12 @@ fleet.py —— 下游编成与平台参数层（v2）
 事实来源（均已在《机器人移动话题说明.md》核对）：
   * 当前编成 50 台、四类、按号段划分：
       01–20 UGV（差速）  21–30 TANK（履带外观+差速代理）
-      31–40 PLANE（固定翼）  51–60 QUAV（四旋翼）
+      31–40 PLANE（固定翼）  41–50 QUAV（四旋翼）
   * 每台一个 `/container_00/robot_XXX/cmd_vel` 移动话题（geometry_msgs/msg/Twist，
     三位编号；旧版 `/rover_XX/cmd_vel` 已停用），位姿在
     `/model/robot_XXX/pose`。容器名/位姿前缀/话题后缀可用环境变量覆盖：
     `FLEET_CONTAINER_NAME`、`FLEET_POSE_PREFIX`、`FLEET_CMD_SUFFIX`。
-  * 31–40 和 51–60 支持 linear.z（升降）；地面平台 z 恒为 0。
+  * 31–40 和 41–50 支持 linear.z（升降）；地面平台 z 恒为 0。
   * Twist 不含目标/时长/电量；停止必须显式发全零（无超时自动停车）。
 
 本文件登记两套**互不混用**的数值：
@@ -54,10 +54,10 @@ FLEET_RANGES = [
     ("UGV", 1, 20),
     ("TANK", 21, 30),
     ("PLANE", 31, 40),
-    ("QUAV", 51, 60),  # Local simulation extension; no existing bridge models implied.
+    ("QUAV", 41, 50),
 ]
 FLEET_SIZE = 50
-MAX_ROBOT_ID = 60  # Includes explicitly local quadrotor instances.
+MAX_ROBOT_ID = 50
 CLIMB_KINDS = {"PLANE", "QUAV"}
 
 
@@ -187,14 +187,14 @@ if __name__ == "__main__":
     assert roster[20]["kind"] == "TANK" and roster[20]["pose_topic"] == "/model/robot_021/pose"
     assert roster[30]["kind"] == "PLANE" and roster[30]["can_climb"]
     assert kind_of(1) == "UGV" and kind_of(21) == "TANK"
-    assert kind_of(31) == "PLANE" and kind_of(51) == "QUAV"
-    for retired in (41, 50):
+    assert kind_of(31) == "PLANE" and kind_of(41) == "QUAV" and kind_of(50) == "QUAV"
+    for retired in (51, 60):
         try:
             kind_of(retired)
         except ValueError:
             pass
         else:
-            raise AssertionError("飞翼号段仍被识别：%d" % retired)
+            raise AssertionError("越界号段仍被识别：%d" % retired)
     assert pid_of(7) == "rover_07"
     for kind in ("UGV", "TANK", "PLANE", "QUAV"):
         p = PLANNING_PARAMS[kind]

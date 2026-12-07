@@ -158,7 +158,7 @@
     const grid=document.createElement('div');grid.className='param-fields';
     Object.assign(grid.style,{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:'12px',marginBottom:'12px'});
     grid.append(...Object.values(entries).map(e=>e.box),scopeLabel);
-    const remove=document.createElement('button');remove.type='button';remove.className='button';remove.textContent='删除威胁区';remove.disabled=!editable;remove.onclick=()=>{card.remove();paint();};
+    const remove=document.createElement('button');remove.type='button';remove.className='button';remove.textContent='删除威胁区';remove.disabled=!editable;remove.onclick=()=>{card.remove();changed();};
     const locate=document.createElement('button');locate.type='button';locate.className='button';locate.textContent='定位威胁区';
     locate.onclick=()=>{try{const zone=card.read(),points=zone.area?.polygon||zone.area;
       const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
@@ -172,8 +172,9 @@
       const unchanged=values.x===(x0+x1)/2&&values.y===(y0+y1)/2&&values.width===x1-x0&&values.height===y1-y0;
       const polygon=unchanged?clone(points):points.map(p=>[values.x+(p[0]-(x0+x1)/2)*values.width/(x1-x0),values.y+(p[1]-(y0+y1)/2)*values.height/(y1-y0)]);
       return {...clone(zone),constraint_id:values.id,type:'threat',intensity:values.intensity,applies_to:scope.value,area:zone.area?.polygon?{...clone(zone.area),polygon}:polygon};
-    };card.addEventListener('input',paint);card.addEventListener('change',paint);rows.append(card);
+    };card.addEventListener('input',changed);card.addEventListener('change',changed);rows.append(card);
   }
+  function changed(){paint();window.dispatchEvent(new Event('workbench-editor-map'));}
   function paint(){
     if(!data||!canvas.clientWidth)return;const ctx=canvas.getContext('2d');
     const width=canvas.clientWidth,height=canvas.clientHeight,ratio=devicePixelRatio||1;
@@ -206,13 +207,13 @@
   new ResizeObserver(paint).observe(canvas);
   document.getElementById('add-threat').onclick=()=>{let n=1;const ids=[...rows.children].map(row=>{try{return row.read().constraint_id;}catch{return '';}});while(ids.includes('THREAT-'+n))n++;
     const cx=view?(view[0]+view[2])/2:0,cy=view?(view[1]+view[3])/2:0;
-    add({constraint_id:'THREAT-'+n,type:'threat',applies_to:'ground',intensity:.7,area:{polygon:[[cx-20,cy-20],[cx+20,cy-20],[cx+20,cy+20],[cx-20,cy+20]]}});paint();};
+    add({constraint_id:'THREAT-'+n,type:'threat',applies_to:'ground',intensity:.7,area:{polygon:[[cx-20,cy-20],[cx+20,cy-20],[cx+20,cy+20],[cx-20,cy+20]]}});changed();};
   window.ThreatEditor={load(config,allowed){
     const version=++loadVersion;data=config;editable=allowed;geometry=backdrop=view=null;
     delete canvas.dataset.mapId;delete canvas.dataset.mapBounds;delete canvas.dataset.viewBounds;
     rows.replaceChildren();for(const zone of config.formation.constraints||[])if(zone.type==='threat')add(zone);
     document.getElementById('add-threat').disabled=!editable;
-    document.getElementById('threat-editor-note').textContent=editable?'支持新增、删除、移动和缩放；保存后参与本轮规划。此编辑配置按当前位置保存，不再次随机化。':'当前是运行状态，只读查看威胁区。要修改请在起始状态中选择“当前运行初始配置（另建运行）”。';
+    document.getElementById('threat-editor-note').textContent=editable?'支持新增、删除、移动和缩放；保存后参与本轮规划。此编辑配置按当前位置保存，不再次随机化。':'当前配置只读。';
     mapStatus.textContent='正在读取当前地图全景…';for(const button of [fit,zoomIn,zoomOut])button.disabled=true;paint();
     loadGeometry(config).then(map=>{if(version!==loadVersion)return;
       geometry=map;view=map.bounds.slice();backdrop=prepareBackdrop(map);
