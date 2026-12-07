@@ -275,7 +275,7 @@ for _kind,_entries in TASK_PARAM_CATALOG.items():
 _COMMON_REQUIREMENTS = [
     dict(key='sensor_radius_by_class_m', kind='object',
          template={'UGV': 35, 'TANK': 35, 'PLANE': 35, 'QUAV': 35},
-         label='分平台任务感知半径（米）'),
+         label='本任务有效感知半径覆盖值（米）'),
     dict(key='payload_required_kg', kind='number'),
     dict(key='sensor_required', kind='object',
          template={'type': 'eo', 'min_range_m': 1000.0,
@@ -306,7 +306,7 @@ PARAM_LABELS = {
     'cell': '网格尺寸（米）',
     'coverage_target': '覆盖率目标（0–1）',
     'sensor_radius_m': '探测半径（米）',
-    'sensor_radius_by_class_m': '分平台任务感知半径（米）',
+    'sensor_radius_by_class_m': '本任务有效感知半径覆盖值（米）',
     'platform_mix': '平台类别配额',
     'classes': '平台类别',
     'mode': '配比方式',

@@ -578,6 +578,8 @@ def to_v2_dict(scenario: Scenario, raw_message: Optional[Dict[str, Any]] = None,
                 behavior["relay_verdict"] = True
         jobs.append(job)
     for task, job in zip(scenario.tasks, jobs):
+        if 'sensor_radius_mode' in task.params:
+            job.setdefault('_behavior', {})['sensor_radius_mode'] = task.params['sensor_radius_mode']
         if 'sensor_radius_by_class_m' in task.params:
             job.setdefault('_behavior', {})['sensor_radius_by_class_m'] = dict(
                 task.params['sensor_radius_by_class_m'])

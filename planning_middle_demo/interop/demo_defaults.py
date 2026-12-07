@@ -71,6 +71,7 @@ def fleet_task_defaults(task):
     task['max_units'] = task['min_units']
     params = task.setdefault('params', {})
     params['platform_mix'] = task_mix(kind)
+    params.setdefault('sensor_radius_mode', 'inherit')
     if kind == 'T-PTL':
         params['patrol_lane_inset_m'] = max(
             12.0, float(params.get('patrol_lane_inset_m') or 0.0))
@@ -370,6 +371,8 @@ def platform_runtime_inputs(message, formation):
     """
     from .identifiers import normalize_robot_document
     message, formation = normalize_robot_document([message,formation])
+    for task in message['tasks']:
+        task.setdefault('params', {}).setdefault('sensor_radius_mode', 'inherit')
     formation.setdefault('meta', {}).update(enforce_platform_profiles=True,
         enforce_air_turns=True, motion_model='acceleration_limited')
     units = formation['formation']['units']

@@ -9,6 +9,7 @@ class Element {
   constructor(tag='div') { this.tagName=tag;this.children=[];this.dataset={};this.listeners={};this.value='';this.textContent='';
     this.classList={toggle(){}}; }
   append(...nodes) { for(const node of nodes){node.remove?.();node.parentElement=this;this.children.push(node);} }
+  add(node) { this.append(node); }
   remove() { if(this.parentElement){const a=this.parentElement.children;a.splice(a.indexOf(this),1);this.parentElement=null;} }
   insertBefore(node,before) {node.remove();const i=this.children.indexOf(before);this.children.splice(i<0?this.children.length:i,0,node);node.parentElement=this;}
   replaceChildren(...nodes) {for(const child of [...this.children])child.remove();this.append(...nodes);}
@@ -35,6 +36,9 @@ const noop=()=>{};
 const fixture={task_id:'A',task_type:'T-PTL',priority:1,target:{point:[30,0]},
   min_units:1,max_units:1,window:{start_s:0,end_s:400},params:{duration_s:8},depends_on:[]};
 const context=vm.createContext({console,Element,objectiveInput,tasks,targets,source:editorSource,live:false,
+  unitRows:[],classProfiles:{},Option:class extends Element {
+    constructor(text,value) {super('option');this.textContent=text;this.value=value;}
+  },
   config:{objective:'makespan',editable:true,completed:[],message:{tasks:[fixture]},
     task_types:{'T-PTL':{label:'巡逻警戒',params:[],demo:fixture,demo_targets:[]},
       'T-SEC':{label:'区域封控',params:[],demo:{...fixture,task_type:'T-SEC'},demo_targets:[]}}},
@@ -109,6 +113,21 @@ assert.equal(Object.keys(firstRadius).length,4);
 const radiusInputs=radiusRows[0].querySelectorAll('input').filter(input=>input.dataset.sensorClass);
 radiusInputs.find(input=>input.dataset.sensorClass==='UGV').value='19.25';
 assert.equal(radiusRows[0].getConfig().params.sensor_radius_by_class_m.UGV,19.25);
-assert.notEqual(radiusRows[1].getConfig().params.sensor_radius_by_class_m.UGV,19.25);
+assert.notEqual(radiusRows[1].getConfig().params.sensor_radius_by_class_m?.UGV,19.25);
 assert.equal(radiusRows[0].getConfig().params.sensor_radius_by_class_m.QUAV,firstRadius.QUAV);
 console.log('PASS: four class radii remain independent between task forms');
+
+context.unitRows.push(...[50,30].map(range_m=>({getConfig:()=>({
+  platform_class:'UGV',sensor:{range_m}
+})})));
+const inherited=radiusRows.find(item=>item.getConfig().params.sensor_radius_mode==='inherit');
+assert(inherited);
+assert.equal(inherited.sensorRadii().UGV,30);
+assert.equal(inherited.getConfig().params.sensor_radius_by_class_m,undefined);
+const ugvRadius=radiusInputs.find(input=>input.dataset.sensorClass==='UGV');
+ugvRadius.value='31';
+assert.throws(()=>radiusRows[0].getConfig(),/超过纳入设备上限 30/);
+ugvRadius.value='19.25';
+assert.equal(radiusRows[0].getConfig().params.sensor_radius_by_class_m.UGV,19.25);
+assert.equal(inherited.getConfig().params.sensor_radius_mode,'inherit');
+console.log('PASS: inherited radii follow device limits and explicit overrides respect the minimum limit');

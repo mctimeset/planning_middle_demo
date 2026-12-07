@@ -506,6 +506,7 @@ class MockFleet:
                                    ground_v=st.get('_ground_v', 0.0), ground_w=st.get('_ground_w', 0.0),
                                    payload=delivery.get("payload"),
                                    sensor=delivery.get("sensor"),
+                                   sensor_range_m=(delivery.get("sensor_spec") or {}).get("range_m"),
                                    speed=float(delivery.get("speed") or 0.8))
                         job["bh_runner"].replace_agent(
                             replace_pid, command["worker_id"], (*st["pos"], st["yaw"]),
@@ -733,6 +734,7 @@ class MockFleet:
                              start_z=float(st.get("z") or 0.0),
                              payload=delivery.get("payload"),
                              sensor=delivery.get("sensor"),
+                             sensor_range_m=(delivery.get("sensor_spec") or {}).get("range_m"),
                              speed=float(delivery.get("speed") or speeds[pid]),
                              heading_initialized=bool(
                                  st.get("_heading_initialized", False)))
@@ -787,8 +789,9 @@ class MockFleet:
         """提取行为层的静态结构几何（不随步变化的环/岗/区/点），供可视化。"""
         r = dict(job_id=behavior.job_id, type=behavior.kind,
                  site=[round(v, 2) for v in behavior.site])
-        if behavior.params.get('sensor_radius_by_class_m'):
-            r['sensor_radius_by_class_m'] = dict(behavior.params['sensor_radius_by_class_m'])
+        if behavior.params.get('sensor_radius_by_class_m') or behavior.params.get('sensor_radius_mode'):
+            r['sensor_radius_mode'] = behavior.params.get('sensor_radius_mode', 'legacy')
+            r['sensor_radius_by_class_m'] = dict(behavior.params.get('sensor_radius_by_class_m') or {})
             r['sensor_radii'] = {pid: behavior.sensor_radius_for(pid)
                                  for pid in behavior.pids}
         try:

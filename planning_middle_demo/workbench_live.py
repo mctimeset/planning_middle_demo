@@ -299,7 +299,7 @@ class LiveRun:
         interrupted = {c.job_id for c in stopping}
         from workbench_patrol_editor import check_task_drafts, POINT_PARAMS, POINT_LIST_PARAMS
         geometry_keys = set(POINT_PARAMS) | set(POINT_LIST_PARAMS) | {
-            'search_starts', 'gates', 'positions', 'withdraw', 'sensor_radius_m', 'sensor_radius_by_class_m',
+            'search_starts', 'gates', 'positions', 'withdraw', 'sensor_radius_m', 'sensor_radius_by_class_m', 'sensor_radius_mode',
             'radius', 'objective_radius', 'observe_radius', 'staging_radius'}
         def geometry(task):
             return (task.get('target'), {key: task.get('params', {}).get(key) for key in geometry_keys})
