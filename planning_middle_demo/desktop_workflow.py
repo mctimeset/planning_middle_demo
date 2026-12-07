@@ -231,6 +231,8 @@ def validate_draft(backend, payload, *, materialize_inputs=True, place_template=
         if materialize_inputs:
             from workbench_recon_starts import prepare_recon_starts
             message = prepare_recon_starts(message, formation, request['map_id'])
+            from workbench_patrol_starts import prepare_patrol_starts
+            message = prepare_patrol_starts(message, formation, request['map_id'])
         scenario = parse_message(message, formation)
         if materialize_inputs:
             from interop.mesh_maps import validate_positions

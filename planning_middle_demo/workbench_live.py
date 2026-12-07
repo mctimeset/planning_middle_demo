@@ -253,6 +253,8 @@ class LiveRun:
                                               if task['task_id'] not in core.succeeded_at])
         if pending_message['tasks']:
             prepared = prepare_recon_starts(pending_message, formation, formation.get('meta', {}).get('map_id'))
+            from workbench_patrol_starts import prepare_patrol_starts
+            prepared = prepare_patrol_starts(prepared, formation, formation.get('meta', {}).get('map_id'))
             updated_tasks = {task['task_id']: task for task in prepared['tasks']}
             message = dict(message, tasks=[updated_tasks.get(task['task_id'], task) for task in message['tasks']])
             incoming = {task['task_id']: task for task in message['tasks']}

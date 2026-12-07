@@ -505,6 +505,15 @@ def _evenly_spaced_loop_points(checkpoints: Sequence[Point],
     return list(dict.fromkeys(points))
 
 
+def patrol_layout_key(task: Task):
+    """Bind derived patrol stations to the authored geometry and crew."""
+    area = task_polygon(task, ("patrol_area", "area"))
+    return dict(area=[list(point) for point in area] if area else [],
+                count=task.min_units,
+                inset=float(task.params.get('patrol_lane_inset_m', 0.0) or 0.0),
+                mix=copy.deepcopy(task.params.get('platform_mix')))
+
+
 def patrol_loop(task: Task):
     """读取有序巡逻点，供规划与执行共用。"""
     import containment_geom as geom
@@ -527,6 +536,14 @@ def patrol_loop(task: Task):
         ]
     elif follow_boundary and task.min_units > len(checkpoints):
         checkpoints = _evenly_spaced_loop_points(checkpoints, task.min_units)
+    if (route is None and follow_boundary and area
+            and isinstance(task.params.get('_auto_patrol_layout'), dict)
+            and task.params.get('_auto_patrol_layout') == patrol_layout_key(task)):
+        prepared = task.params.get('_auto_patrol_checkpoints')
+        if isinstance(prepared, list) and len(prepared) == len(checkpoints):
+            checkpoints = [as_point(point) for point in prepared]
+            if not all(geom.inside(area, point) for point in checkpoints):
+                raise PlanningError('%s 的自动起巡点须位于巡逻区内' % task.task_id)
     if len(checkpoints) < (2 if route is not None else 3) or len(set(checkpoints)) != len(checkpoints):
         raise PlanningError("%s 的巡逻航点或区域顶点不足，且各点须互不重复" % task.task_id)
     if route is None and (not area or (
