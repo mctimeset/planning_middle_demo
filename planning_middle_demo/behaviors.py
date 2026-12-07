@@ -129,13 +129,9 @@ class Behavior:
         kind = cap.get('kind')
         if can_climb is None:
             can_climb = cap.get('can_climb', pid in getattr(self, 'air_pids', ()))
-        overrides = self.params.get('sensor_radius_by_class_m') or {}
-        if kind in overrides:
-            return float(overrides[kind])
-        legacy = self.params.get('sensor_radius_m', default)
-        if isinstance(legacy, dict):
-            legacy = legacy.get('air' if can_climb else 'ground', default)
-        return float(legacy) if legacy is not None else None
+        from sensor_ranges import task_radius
+        return task_radius(self.params, kind, cap.get('sensor_range_m'),
+                           can_climb=can_climb, default=default)
 
     def _strict_ground_router(self):
         router = getattr(self.nav, 'route_router', None)
@@ -7216,7 +7212,7 @@ class KeepBehavior(Behavior):
         radius = self._air_watch_radius() + max(
             40.0, 0.35 * self._air_watch_radius())
         return any(distance(tuple(poses[pid])[:2], tuple(self.key_point)) <= radius
-                   and (not self.params.get('sensor_radius_by_class_m') or
+                   and (not self.params.get('sensor_radius_by_class_m') and not self.params.get('sensor_radius_mode') or
                         geom.coverage_ratio(self.samples, [tuple(poses[pid])[:2]],
                                             self.sensor_radius_for(pid)) > 0)
                    for pid in alive)

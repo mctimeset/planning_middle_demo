@@ -132,3 +132,80 @@ class SensorRangeTests(unittest.TestCase):
                     params={'sensor_radius_m': value}, window_start_s=0))
         _check_settings(SimpleNamespace(task_id='A', task_type='T-ASL',
             params={'sensor_radius_m': .25}, window_start_s=0))
+
+
+class SensorInheritanceTests(unittest.TestCase):
+    def test_same_class_devices_inherit_their_own_limits_in_all_behaviors(self):
+        from tests.test_formation_phases import task_runner
+        for kind in ('patrol', 'recon', 'blockade', 'hold', 'assault'):
+            with self.subTest(kind=kind):
+                runner, _ = task_runner(kind)
+                b = runner.behavior
+                b.params['sensor_radius_mode'] = 'inherit'
+                caps = {pid: dict(cap, sensor_range_m=25.5 + i)
+                        for i, (pid, cap) in enumerate(b.platform_caps.items())}
+                b.set_platform_caps(caps)
+                expected = {pid: cap['sensor_range_m'] for pid, cap in caps.items()}
+                self.assertEqual({pid: b.sensor_radius_for(pid) for pid in b.pids}, expected)
+                if kind in ('patrol', 'recon'):
+                    self.assertEqual(b.sensor_radii, expected)
+                from mock_fleet import MockFleet
+                structure = MockFleet(motion='real', nav=runner.nav)._behavior_structure(b)
+                self.assertEqual(structure['sensor_radii'], expected)
+
+    def test_override_validation_checks_each_device_not_class_maximum(self):
+        task = point_task(params={'sensor_radius_mode': 'override',
+                                  'sensor_radius_by_class_m': {'UGV': 50.5}})
+        f = formation(constraints=[])
+        first = f['formation']['units'][0]
+        first['sensor'] = dict(type='eo', range_m=50, fov_deg=60, resolution_m=.3)
+        with self.assertRaisesRegex(ValueError, '超过平台能力上限'):
+            parse_message(message(tasks=[task]), f)
+        task['params']['sensor_radius_by_class_m']['UGV'] = 50
+        scene = parse_message(message(tasks=[task]), f)
+        job = to_v2_dict(scene)['jobs'][0]
+        self.assertEqual(job['_behavior']['sensor_radius_mode'], 'override')
+        from contracts_v2 import build_platforms, delivery_block
+        platform = build_platforms(to_v2_dict(scene))[0]
+        self.assertEqual(delivery_block(platform)['sensor_spec']['range_m'], 50)
+
+    def test_partial_overrides_inherit_and_legacy_is_preserved(self):
+        from sensor_ranges import task_radius
+        params = dict(sensor_radius_mode='override', sensor_radius_by_class_m={'UGV': 10})
+        self.assertEqual(task_radius(params, 'QUAV', 99), 99)
+        self.assertEqual(task_radius(params, 'UGV', 50), 10)
+        self.assertEqual(task_radius({'sensor_radius_m': 40}, 'UGV', 20), 40)
+        with self.assertRaisesRegex(ValueError, '超过'):
+            task_radius(params, 'UGV', 5)
+        for mode in ('bad', True, 3):
+            with self.assertRaises(ValueError):
+                parse_message(message(tasks=[point_task(params={'sensor_radius_mode': mode})]), formation())
+
+    def test_new_presets_inherit_without_mutating_templates(self):
+        from interop.demo_defaults import fleet_task_defaults
+        raw = point_task(params={'sensor_radius_m': 40})
+        before = deepcopy(raw)
+        result = fleet_task_defaults(raw)
+        self.assertEqual(result['params']['sensor_radius_mode'], 'inherit')
+        self.assertEqual(raw, before)
+
+
+    def test_real_dispatch_delivers_sensor_limit_into_runtime_and_replay(self):
+        from tests.test_profile_contract import inputs
+        from interop.runtime import InteropPlanner, nav_from_scenario
+        from run_demo_v2 import simulate
+        msg, f = inputs('QUAV')
+        msg['tasks'][0]['params']['sensor_radius_mode'] = 'inherit'
+        f['formation']['units'][0]['sensor'] = dict(type='eo', range_m=73.25, fov_deg=90, resolution_m=.5)
+        scene = parse_message(msg, f)
+        observed = []
+        def inspect(core, fleet, now):
+            for job in fleet.jobs.values():
+                runner = job.get('bh_runner')
+                if runner:
+                    observed.append(dict(runner.behavior.sensor_radii))
+        simulate(to_v2_dict(scene), planner=InteropPlanner(scene),
+                 nav=nav_from_scenario(scene), behavior=True, motion='real',
+                 max_ticks=5, after_tick=inspect)
+        self.assertTrue(observed, 'No behavior was actually dispatched')
+        self.assertTrue(all(radii == {'rover_51': 73.25} for radii in observed), observed)

@@ -911,6 +911,18 @@ def parse_message(data: Any, formation: Any, *, allow_empty_tasks=False) -> Scen
                                 % (task["task_id"], dep))
 
     platforms, constraints, groups, meta = parse_formation(formation)
+    from sensor_ranges import task_radius
+    for raw in normalized:
+        params = raw['params']
+        if 'sensor_radius_mode' in params:
+            if params['sensor_radius_mode'] not in ('inherit', 'override'):
+                raise WireError('%s.sensor_radius_mode 必须为 inherit 或 override' % raw['task_id'])
+            for platform in platforms:
+                try:
+                    task_radius(params, platform.platform_class,
+                                platform.sensor_spec.get('range_m'), can_climb=platform.is_air)
+                except ValueError as error:
+                    raise WireError('%s / %s: %s' % (raw['task_id'], platform.unit_id, error)) from error
     unit_ids = {platform.unit_id for platform in platforms}
     for raw in normalized:
         if raw["task_type"] != "T-ASL":
