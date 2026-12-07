@@ -1,0 +1,22 @@
+{
+  "protocol": "middle-demo/v2",
+  "objective": "makespan",
+  "H": 120,
+  "K": 5,
+  "platforms": [
+    {"robot_no": 1, "pos": [0, 0]},
+    {"robot_no": 2, "pos": [0, 5]}
+  ],
+  "jobs": [
+    {
+      "job_id": "RECEIPT-DEMO",
+      "pos": [10, 5],
+      "work": 10,
+      "window": [0, 300],
+      "crew": 2,
+      "need_payload": 0,
+      "need_sensor": null,
+      "altitude": 0
+    }
+  ]
+}
