@@ -558,6 +558,15 @@ def preview_task(data):
         [polygon for _, polygon in obstacles if polygon])
     best = None
     for _, candidate, changed, overlap in choices:
+        from workbench_patrol_starts import automatic_patrol, PatrolStartSpace
+        if automatic_patrol(candidate):
+            try:
+                candidate, _ = PatrolStartSpace(candidate, scenario).fit()
+                changed.update({key: candidate.params[key] for key in
+                                ('_auto_patrol_layout', '_auto_patrol_checkpoints')
+                                if key in candidate.params})
+            except ValueError as error:
+                return _preview_result(candidate, changed, overlap, [], str(error))
         if center is not None:
             candidate, starts = _fit_recon_points(candidate, scenario, prepared_obstacles)
             changed.update(starts)
