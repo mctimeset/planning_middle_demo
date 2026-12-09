@@ -30,7 +30,10 @@ def utc_now():
 
 
 def _write_json(path, value):
-    Path(path).write_text(json.dumps(value, ensure_ascii=False, indent=2),
+    # Full-map snapshots contain tens of megabytes of geometry. Compact JSON
+    # retains every field while using the C encoder and avoiding a second
+    # large pretty-printed copy of each archive document.
+    Path(path).write_text(json.dumps(value, ensure_ascii=False, separators=(',', ':')),
                           encoding="utf-8")
 
 

@@ -103,6 +103,11 @@ def _complex_tasks() -> List[Dict[str, Any]]:
         ],
         intercept_post=[-100, -130],
         air_altitude_m=70,
+        # This showcase starts a new containment operation a kilometre from
+        # home. Its synthetic intruders exercise established control, rather
+        # than crossing the boundary while the crew is still in transit.
+        target_start_mode='after_control',
+        max_steps=1800,
         intruders=[
             {
                 "target_id": "BENCH-SEC-X1",

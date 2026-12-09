@@ -14,7 +14,7 @@ from dataclasses import replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .errors import PlanningError
-from .geometry import bbox, polygon_centroid
+from .geometry import bbox, point_in_polygon, polygon_centroid
 from .message import CLASS_RANGES, target_point, target_points
 from .model import Platform, Scenario, Subtask, Task
 
@@ -342,7 +342,10 @@ def _decompose_sec(task: Task, platforms: Sequence[Platform]) -> List[Subtask]:
                 items.append(({"point": list(post["post"])},
                               "boundary:%d/%d" % (post["index"], boundary_count)))
         for index, gate in enumerate(gates[:roles["gate"]]):
-            items.append(({"point": list(gate["point"])}, "gate:%s" % gate["gate_id"]))
+            arc = geom.arc_of_point(polygon, gate['point'])['s']
+            point, _ = geom.point_at(polygon, arc,
+                                    float(task.params.get('gate_standoff_m', 6.0)))
+            items.append(({"point": list(point)}, "gate:%s" % gate["gate_id"]))
         for _ in range(max(0, roles["gate"] - len(gates))):
             items.append(({"point": list(center)}, "gate:unassigned"))
         for _ in range(roles["intercept"]):
@@ -502,6 +505,15 @@ def _evenly_spaced_loop_points(checkpoints: Sequence[Point],
     return list(dict.fromkeys(points))
 
 
+def patrol_layout_key(task: Task):
+    """Bind derived patrol stations to the authored geometry and crew."""
+    area = task_polygon(task, ("patrol_area", "area"))
+    return dict(area=[list(point) for point in area] if area else [],
+                count=task.min_units,
+                inset=float(task.params.get('patrol_lane_inset_m', 0.0) or 0.0),
+                mix=copy.deepcopy(task.params.get('platform_mix')))
+
+
 def patrol_loop(task: Task):
     """读取有序巡逻点，供规划与执行共用。"""
     import containment_geom as geom
@@ -524,6 +536,16 @@ def patrol_loop(task: Task):
         ]
     elif follow_boundary and task.min_units > len(checkpoints):
         checkpoints = _evenly_spaced_loop_points(checkpoints, task.min_units)
+    if (route is None and follow_boundary and area
+            and isinstance(task.params.get('_auto_patrol_layout'), dict)
+            and task.params.get('_auto_patrol_layout') == patrol_layout_key(task)):
+        prepared = task.params.get('_auto_patrol_checkpoints')
+        if isinstance(prepared, list) and len(prepared) == len(checkpoints):
+            checkpoints = [as_point(point) for point in prepared]
+            # Match start placement: a boundary-following patrol may retain
+            # vertices and edge points when only its blocked stations move.
+            if not all(point_in_polygon(point, area) for point in checkpoints):
+                raise PlanningError('%s 的自动起巡点须位于巡逻区内' % task.task_id)
     if len(checkpoints) < (2 if route is not None else 3) or len(set(checkpoints)) != len(checkpoints):
         raise PlanningError("%s 的巡逻航点或区域顶点不足，且各点须互不重复" % task.task_id)
     if route is None and (not area or (
@@ -1023,7 +1045,7 @@ def _apply_platform_mix(task: Task, items: List[Subtask],
             raise PlanningError('%s.platform_mix.min_each 必须是正整数' % task.task_id)
         required={kind:min_each for kind in classes}
 
-    def class_fits(item: Subtask, kind: str) -> bool:
+    def class_fits(item: Subtask, kind: str, *, ready_only=False) -> bool:
         if item.required_domain == 'air' and kind not in ('PLANE', 'QUAV'):
             return False
         if item.required_domain == 'ground' and kind not in ('UGV', 'TANK'):
@@ -1032,6 +1054,7 @@ def _apply_platform_mix(task: Task, items: List[Subtask],
             from .gate import has_capabilities, sensor_ok, motion_ok
             return any(
                 platform.platform_class == kind
+                and (not ready_only or platform.status == 'READY')
                 and has_capabilities(platform, item.required_capabilities)
                 and platform.payload + 1e-6 >= item.min_payload
                 and platform.payload_kg + 1e-6 >= item.payload_required_kg
@@ -1071,7 +1094,15 @@ def _apply_platform_mix(task: Task, items: List[Subtask],
     # and leave only payload-requiring roles for quadrotors.
     from .assignment import hungarian
     impossible = 1e9
-    matrix = [[abs(index-row) if class_fits(item, kind) else impossible
+    # A class may have the right capability only on an OFFLINE member. The
+    # old status-blind rotation could bind that class to a scarce role while
+    # READY members supported a different, complete role/class matching.
+    # Prefer available matches without deleting structural seats: an all-busy
+    # or unavailable roster must retain its quota and concrete rejection codes.
+    unavailable_cost = len(free)**2 + 1
+    matrix = [[(abs(index-row) + (0 if class_fits(item, kind, ready_only=True)
+                                else unavailable_cost))
+               if class_fits(item, kind) else impossible
                for index, item in enumerate(free)]
               for row, kind in enumerate(remaining_required)]
     pairs = hungarian(matrix)

@@ -253,6 +253,8 @@ class LiveRun:
                                               if task['task_id'] not in core.succeeded_at])
         if pending_message['tasks']:
             prepared = prepare_recon_starts(pending_message, formation, formation.get('meta', {}).get('map_id'))
+            from workbench_patrol_starts import prepare_patrol_starts
+            prepared = prepare_patrol_starts(prepared, formation, formation.get('meta', {}).get('map_id'))
             updated_tasks = {task['task_id']: task for task in prepared['tasks']}
             message = dict(message, tasks=[updated_tasks.get(task['task_id'], task) for task in message['tasks']])
             incoming = {task['task_id']: task for task in message['tasks']}
@@ -297,7 +299,7 @@ class LiveRun:
         interrupted = {c.job_id for c in stopping}
         from workbench_patrol_editor import check_task_drafts, POINT_PARAMS, POINT_LIST_PARAMS
         geometry_keys = set(POINT_PARAMS) | set(POINT_LIST_PARAMS) | {
-            'search_starts', 'gates', 'positions', 'withdraw', 'sensor_radius_m', 'sensor_radius_by_class_m',
+            'search_starts', 'gates', 'positions', 'withdraw', 'sensor_radius_m', 'sensor_radius_by_class_m', 'sensor_radius_mode',
             'radius', 'objective_radius', 'observe_radius', 'staging_radius'}
         def geometry(task):
             return (task.get('target'), {key: task.get('params', {}).get(key) for key in geometry_keys})
@@ -352,7 +354,13 @@ class LiveRun:
                 old_state.update(pos=platform.pos, yaw=platform.yaw, z=float(row['altitude_m']),
                                  battery=platform.battery, ammo=platform.ammo,
                                  disabled=row['status'] != 'READY')
+                # OFFLINE removes the member from allocation, but a member
+                # already deployed still has a physical body and must get home.
+                old_state['withdrawing'] = bool(
+                    row['status'] == 'OFFLINE' and old_state.get('return_profile'))
                 fleet.return_state.pop(platform.pid, None)
+                for key in ('_return_agent', '_wait_agent', '_return_watch'):
+                    old_state.pop(key, None)
                 if old_state.get('return_profile'):
                     old_state['return_profile'].update(motion=spec.motion_spec,speed=spec.speed_mps)
                 budget=old_state.get('_mission_budget')

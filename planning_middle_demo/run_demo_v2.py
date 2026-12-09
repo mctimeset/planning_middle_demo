@@ -234,7 +234,6 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
                 break
         if core.settled() and not fleet.returns_pending():
             break
-
     report = core.report()
     report['formation'] = fleet.formation_returns.summary()
     report['mission_budgets']={pid:st['_mission_budget'].snapshot()

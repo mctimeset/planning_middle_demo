@@ -13,17 +13,47 @@
 
 单位：米、秒、弧度。规划侧场景单位默认 1 单位 = 1 米（编成表 cell_size_m）。
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import math
 from typing import Optional
 from functools import lru_cache
+from collections import UserDict, OrderedDict
+from enum import Enum
 
 from interop.platform_profiles import profile_for
 
 
+class _TrackedParams(UserDict):
+    """Version normal mapping writes on the private canonical snapshot."""
+    def __init__(self,values):
+        self._revision=0
+        self._token=object()
+        super().__init__(values)
+
+    def __setitem__(self,key,value):
+        self.data[key]=value
+        self._revision+=1
+
+    def __delitem__(self,key):
+        del self.data[key]
+        self._revision+=1
+
+    def clear(self):
+        self.data.clear()
+        self._revision+=1
+
+    def __ior__(self,other):
+        self.update(other)
+        return self
+
+
 @lru_cache(maxsize=5)
 def _motion_profile(kind):
-    return profile_for(kind)
+    from interop.profile_configuration import runtime_profile
+    profile=dict(runtime_profile(kind))
+    for section in ('planning','turning_rule'):
+        profile[section]=_TrackedParams(profile[section])
+    return profile
 
 
 @dataclass(frozen=True)
@@ -45,6 +75,55 @@ class KinematicLimits:
     min_altitude_agl: Optional[float]
     max_altitude_agl: Optional[float]
     profile: dict = field(default=None,compare=False,repr=False)
+
+
+@lru_cache(maxsize=512)
+def _cached_limits(**fields):
+    # Frozen values may be shared. The full calculated field set is the key,
+    # so changing a profile or speed cannot reuse a stale set of limits.
+    return KinematicLimits(**fields)
+
+
+class _Missing(Enum):
+    VALUE=0
+
+
+_MISSING=_Missing.VALUE
+_LIMIT_FIELDS=('planning_speed_mps','min_turn_radius_ref_m','max_speed_mps',
+    'max_acceleration_mps2','max_deceleration_mps2','max_reverse_speed_mps',
+    'max_yaw_rate_rad_s','max_yaw_acceleration_rad_s2','max_lateral_acceleration_mps2',
+    'pivot_yaw_rate_rad_s','can_pivot','max_climb_mps','max_descent_mps',
+    'min_altitude_agl_m','max_altitude_agl_m')
+_TURN_FIELDS=('radius_floor_m','speed_exponent','min_continuous_speed_mps')
+
+
+class _LimitSpec:
+    __slots__=('planning','turning','profile')
+    def __init__(self,planning,turning,profile):
+        self.profile=profile
+        self.planning=tuple(planning.get(key,_MISSING) for key in _LIMIT_FIELDS)
+        self.turning=tuple(turning.get(key,_MISSING) for key in _TURN_FIELDS)
+
+
+@lru_cache(maxsize=1024)
+def _calculate_spec_limits(kind,speed,spec):
+    return replace(_calculate_limits(kind,speed,spec.planning,spec.turning),profile=spec.profile)
+
+
+_BOUND_LIMITS=OrderedDict()
+
+
+def _bind_profile(limits,profile):
+    # Equal kinematics may still have different envelopes or turn rules.
+    # Retaining the profile also prevents identity reuse while cached.
+    key=(id(profile),limits)
+    cached=_BOUND_LIMITS.get(key)
+    if cached is None:
+        cached=replace(limits,profile=profile)
+        if len(_BOUND_LIMITS)>=1024:
+            _BOUND_LIMITS.popitem(last=False)
+        _BOUND_LIMITS[key]=cached
+    return cached
 
 
 
@@ -74,13 +153,30 @@ def limits_for(platform, speed_mps=None):
     speed = _speed_of(platform, speed_mps)
     try:
         from interop.profile_configuration import runtime_profile
-        profile = runtime_profile(platform if kind else 'UGV')
+        profile = (runtime_profile(platform) if getattr(platform,'motion_spec',None)
+                   else _motion_profile(kind or 'UGV'))
     except ValueError:
         if kind and str(kind).upper() not in ('', 'UGV', 'TANK', 'PLANE', 'QUAV'):
             raise
         profile = _motion_profile('UGV')
     planning = profile['planning']
     rule = profile['turning_rule']
+    if isinstance(planning,_TrackedParams) and isinstance(rule,_TrackedParams):
+        revision=(planning._revision,rule._token,rule._revision)
+        cached=getattr(planning,'_limit_spec',None)
+        if cached is None or cached[0]!=revision:
+            cached=(revision,_LimitSpec(planning,rule,profile))
+            planning._limit_spec=cached
+        return _calculate_spec_limits(kind,speed,cached[1])
+    return _bind_profile(_calculate_limits(kind,speed,
+        tuple(planning.get(key,_MISSING) for key in _LIMIT_FIELDS),
+        tuple(rule.get(key,_MISSING) for key in _TURN_FIELDS)),profile)
+
+
+@lru_cache(maxsize=1024)
+def _calculate_limits(kind,speed,planning_values,turning_values):
+    planning={key:value for key,value in zip(_LIMIT_FIELDS,planning_values) if value is not _MISSING}
+    rule={key:value for key,value in zip(_TURN_FIELDS,turning_values) if value is not _MISSING}
     behavior = dict(yaw_accel=float(planning['max_yaw_acceleration_rad_s2']),
                     pivot_yaw_rate=float(planning['pivot_yaw_rate_rad_s']))
     planning_speed = float(planning['planning_speed_mps'])
@@ -100,8 +196,7 @@ def limits_for(platform, speed_mps=None):
     )
     maximum=float(planning.get('max_speed_mps',planning_speed))
     max_speed = min(speed, maximum) if speed > 1e-6 else maximum
-    return KinematicLimits(
-        profile=profile,
+    return _cached_limits(
         kind=kind or 'UNKNOWN',
         max_speed=max_speed,
         max_reverse_speed=float(planning['max_reverse_speed_mps']),

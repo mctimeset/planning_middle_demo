@@ -970,34 +970,70 @@
     refreshTargetTools();
   }
 
-  function sensorRadius(value) {
+  function sensorRadius(value, initialMode) {
     const group = document.createElement('div');
     group.className = 'param-group wide';
     group.dataset.sensorRadius = '';
     const head = document.createElement('div');
     head.className = 'param-field-head';
     const title = document.createElement('span');
-    title.textContent = '分平台任务感知半径（米）';
-    head.append(title);
+    title.textContent = '本任务有效感知半径（米）';
+    const mode = document.createElement('select');
+    mode.dataset.sensorMode = '';
+    mode.add(new Option('继承各设备的平台能力上限', 'inherit'));
+    mode.add(new Option('手动覆盖（不超过平台上限）', 'override'));
+    mode.value = initialMode;
+    head.append(title, mode);
     const fields = document.createElement('div');
     fields.className = 'param-fields';
     const controls = Object.entries(classNames).map(([kind, label]) => {
       const node = numberRow(label, value[kind]);
       node.input.min = '0';
       node.input.dataset.sensorClass = kind;
+      node.input.disabled = initialMode === 'inherit';
       fields.append(node.el);
       return [kind, node];
     });
     group.append(head, fields);
     group.append(Object.assign(document.createElement('p'), {className: 'editor-hint',
-      textContent: '四类平台分别设置，须大于 0，可输入小数。地图按每台平台所属类别画圈；侦察、巡逻、封控和坚守的覆盖或发现规则使用对应半径，突击任务仅用于显示。'}));
-    return {el: group, get() {
+      textContent: '新任务默认半径：UGV 50、TANK 80、固定翼 200、四旋翼 100 米，可按类别调整，不能超过该类别任一纳入设备的上限。选择继承时各设备使用自身上限；编辑图仅示意同类最小值，运行按每台设备实际值画圈。未覆盖类别继续继承。突击任务仅用于显示。'}));
+    const ceilings = () => {
+      const result = {};
+      for (const row of unitRows) {
+        const unit = row.getConfig(false);
+        if (!unit) continue;
+        const radius = typeof unit.sensor === 'object' ? unit.sensor.range_m : classProfiles[unit.platform_class]?.sensor?.range_m;
+        if (Number.isFinite(radius) && radius > 0)
+          result[unit.platform_class] = Math.min(result[unit.platform_class] ?? Infinity, radius);
+      }
+      return result;
+    };
+    const sync = () => {
+      const limits = ceilings();
+      for (const [kind, node] of controls) {
+        node.input.disabled = mode.value === 'inherit';
+        if (mode.value === 'inherit') node.input.value = limits[kind] ?? '';
+        node.input.placeholder = '继承平台上限';
+        node.input.title = limits[kind] ? '纳入设备最小上限：' + limits[kind] + ' 米' : '该类未纳入设备';
+      }
+      return limits;
+    };
+    mode.addEventListener('change', sync);
+    return {el: group, mode: () => mode.value, effective() {
+      return mode.value === 'inherit' ? sync() : this.get();
+    }, get() {
+      const limits = sync();
+      if (mode.value === 'inherit') return {};
       const values = {};
       for (const [key, node] of controls) {
+        if (!node.input.value.trim()) continue;
         const radius = node.get();
-        if (radius <= 0) throw Error(node.el.textContent + '必须大于 0');
+        if (!(radius > 0 && Number.isFinite(radius))) throw Error('任务感知半径必须为大于0的有限数值');
+        if (limits[key] !== undefined && radius > limits[key])
+          throw Error(key + '任务感知半径超过纳入设备上限 ' + limits[key] + ' 米');
         values[key] = radius;
       }
+      if (!Object.keys(values).length) throw Error('请填写至少一个覆盖值，或选择继承平台上限');
       return values;
     }};
   }
@@ -1529,7 +1565,7 @@
       const isRadius = key === 'sensor_radius_by_class_m';
       const primary = isRadius || ['coverage_target', 'hold_criteria', 'control_level', 'target_start_mode'].includes(key) ||
         (key === 'effect' && isAssault());
-      const node = isRadius ? sensorRadius(value)
+      const node = isRadius ? sensorRadius(value, task.params.sensor_radius_mode || 'override')
         : paramRow(key, value, spec || {}, remove);
       node.spec = spec;
       rendered.set(key, node);
@@ -1538,33 +1574,43 @@
       renderOptional();
     }
     row.sensorRadii = () => {
-      return rendered.get('sensor_radius_by_class_m')?.get();
+      return rendered.get('sensor_radius_by_class_m')?.effective();
     };
     const legacyRadius = task.params.sensor_radius_m ??
       template.demo?.params.sensor_radius_m ?? (task.task_type === 'T-RCN' ? {ground: 9, air: 13} : 35);
     const classRadii = Object.fromEntries(Object.keys(classNames).map(kind => [kind,
-      task.params.sensor_radius_by_class_m?.[kind] ?? (typeof legacyRadius === 'number'
+      task.params.sensor_radius_by_class_m?.[kind] ?? (task.params.sensor_radius_mode === 'override' ? '' : typeof legacyRadius === 'number'
         ? legacyRadius : legacyRadius[['PLANE', 'QUAV'].includes(kind) ? 'air' : 'ground'] ?? 35)]));
     addParam('sensor_radius_by_class_m', classRadii, catalogByKey.get('sensor_radius_by_class_m'));
     for (const [key, value] of Object.entries(task.params || {})) {
-      if (isExcluded(key)) continue;
+      if (isExcluded(key) || key === 'sensor_radius_mode') continue;
       addParam(key, value, catalogByKey.get(key));
     }
     renderOptional();
     const originalStarts = task.params?.search_points;
     let automaticSearchPoints = false;
+    let manualSearchPoints = task.params._manual_search_points === true ||
+      (Array.isArray(task.params._auto_search_points) &&
+       JSON.stringify(task.params._auto_search_points) !== JSON.stringify(originalStarts));
     let searchPointAdjustments = task.params?._recon_start_adjustments;
     if (task.task_type === 'T-RCN' && geometryType.get() === 'area' && Array.isArray(originalStarts)) {
       const generated = reconGridPoints(geometryControl.get(), originalStarts.length);
-      automaticSearchPoints = task.params._manual_search_points !== true && (fresh ||
+      automaticSearchPoints = !manualSearchPoints && (fresh ||
         JSON.stringify(task.params._auto_search_points) === JSON.stringify(originalStarts) ||
         (generated.length === originalStarts.length &&
         generated.every((point, index) => distance(point, originalStarts[index]) < 1e-4)));
     }
-    function syncSearchPoints() {
-      if (!automaticSearchPoints || !rendered.has('search_points') || geometryType.get() !== 'area') return;
+    function syncSearchPoints(force = false) {
+      if (task.task_type !== 'T-RCN' || !rendered.has('search_points') || geometryType.get() !== 'area') return;
       const count = min.get();
       if (!Number.isInteger(count) || count < 1 || count > 50) return;
+      if (!automaticSearchPoints) {
+        // Saved generated runs can predate the auto marker. Resize their
+        // untouched stations when the crew changes; explicit manual edits win.
+        if (manualSearchPoints || rendered.get('search_points').get().length === count) return;
+        automaticSearchPoints = true;
+      }
+      if (!force && rendered.get('search_points').get().length === count) return;
       const points = reconGridPoints(geometryControl.get(), count);
       const node = rendered.get('search_points');
       node.el.remove();
@@ -1669,6 +1715,7 @@
         }
         if (result.geometry_params._auto_search_points) {
           automaticSearchPoints = true;
+          manualSearchPoints = false;
           searchPointAdjustments = result.geometry_params._recon_start_adjustments;
           dirty = true;
         }
@@ -1701,9 +1748,12 @@
       tools.invalidate();
     }
     for (const event of ['input', 'change']) fields.addEventListener(event, e => {
-      if (rendered.get('search_points')?.el.contains(e.target)) automaticSearchPoints = false;
+      if (rendered.get('search_points')?.el.contains(e.target)) {
+        automaticSearchPoints = false;
+        manualSearchPoints = true;
+      }
       if (event === 'change' && (e.target === min.input || geometryControl.el?.contains(e.target))) {
-        try { syncSearchPoints(); } catch (err) { showError(err.message); }
+        try { syncSearchPoints(e.target !== min.input); } catch (err) { showError(err.message); }
       }
       dirty = true;
       tools?.invalidate();
@@ -1715,12 +1765,19 @@
       if (row.pendingDelete || (!isLive && !enabled.checked)) return null;
       if (isLive && !dirty) return task;
       try {
+        syncSearchPoints();
         const redKeys = ['tracking_target', 'observation_target', 'relay_target', 'intruders'];
         const params = Object.fromEntries(Object.entries(task.params)
           .filter(([key]) => redKeys.includes(key) ||
             ['sensor_radius_m', 'enforce_platform_profiles', 'enforce_flight_envelope','wait_for_all_arrivals','air_search_orbit_radius_m','air_search_speed_mps'].includes(key) ||
             (key.startsWith('_') && key !== '_slot_units')));
         for (const [key, node] of rendered) params[key] = node.get();
+        params.sensor_radius_mode = rendered.get('sensor_radius_by_class_m').mode();
+        if (params.sensor_radius_mode === 'inherit') {
+          delete params.sensor_radius_by_class_m;
+          delete params.sensor_radius_m;
+        }
+
         if (type.get() === 'T-RCN' && Array.isArray(params.search_points)) {
           if (automaticSearchPoints) {
             params._auto_search_points = clone(params.search_points);
@@ -1728,7 +1785,8 @@
             if (searchPointAdjustments) params._recon_start_adjustments = clone(searchPointAdjustments);
           } else {
             delete params._auto_search_points;
-            params._manual_search_points = true;
+            if (manualSearchPoints) params._manual_search_points = true;
+            else delete params._manual_search_points;
             delete params._recon_start_adjustments;
           }
         }
@@ -1950,9 +2008,9 @@
     const endurance = numberRow('续航（秒）', unit.endurance_s ?? profile.endurance_s);
     const payloadKg = numberRow('载荷（模型值）', unit.payload ?? {UGV:6,TANK:8,PLANE:2,QUAV:0}[unit.platform_class]);
     const sensorType = selectRow('传感器类别', sensorValue.type || 'eo', sensorNames);
-    const sensorRange = numberRow('平台探测距离（米）', sensorValue.range_m ?? profile.sensor.range_m);
+    const sensorRange = numberRow('平台感知能力上限（米）', sensorValue.range_m ?? profile.sensor.range_m);
     sensorRange.input.min = '0';
-    sensorRange.input.title = '用于任务传感器能力筛选；地图感知圈请修改任务感知半径。';
+    sensorRange.input.title = '跟随设备保存；任务默认继承此值，手动覆盖不能超过此上限。';
     const sensorFov = numberRow('视场（度）', sensorValue.fov_deg ?? profile.sensor.fov_deg);
     const sensorResolution = numberRow('分辨率（米）', sensorValue.resolution_m ?? profile.sensor.resolution_m);
     const maxSpeed = numberRow('最大速度（米/秒）', motionValue.max_speed_mps ?? profile.motion.max_speed_mps);
@@ -1971,7 +2029,7 @@
       turnRadius.el, climbRate.el, ceiling.el, ...[...extras.values()].map(node => node.el));
     for(const control of [sensorFov,sensorResolution,maxSpeed,maxAccel,maxYaw,turnRadius,climbRate,ceiling]) control.el.hidden=true;
     fields.append(Object.assign(document.createElement('p'), {className: 'editor-hint wide',
-      textContent: '平台探测距离用于传感器能力筛选。修改地图感知圈及任务实际覆盖范围，请在任务配置中修改“任务感知半径”。'}));
+      textContent: '平台感知能力上限同时用于能力筛选及任务默认感知范围；任务可设置不超过此上限的有效半径。'}));
     row.unitId = id.input;
     row.robotNode = robot.input;
     row.statusNode = status.input;

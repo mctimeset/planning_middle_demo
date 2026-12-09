@@ -506,6 +506,7 @@ class MockFleet:
                                    ground_v=st.get('_ground_v', 0.0), ground_w=st.get('_ground_w', 0.0),
                                    payload=delivery.get("payload"),
                                    sensor=delivery.get("sensor"),
+                                   sensor_range_m=(delivery.get("sensor_spec") or {}).get("range_m"),
                                    speed=float(delivery.get("speed") or 0.8))
                         job["bh_runner"].replace_agent(
                             replace_pid, command["worker_id"], (*st["pos"], st["yaw"]),
@@ -733,6 +734,7 @@ class MockFleet:
                              start_z=float(st.get("z") or 0.0),
                              payload=delivery.get("payload"),
                              sensor=delivery.get("sensor"),
+                             sensor_range_m=(delivery.get("sensor_spec") or {}).get("range_m"),
                              speed=float(delivery.get("speed") or speeds[pid]),
                              heading_initialized=bool(
                                  st.get("_heading_initialized", False)))
@@ -787,8 +789,9 @@ class MockFleet:
         """提取行为层的静态结构几何（不随步变化的环/岗/区/点），供可视化。"""
         r = dict(job_id=behavior.job_id, type=behavior.kind,
                  site=[round(v, 2) for v in behavior.site])
-        if behavior.params.get('sensor_radius_by_class_m'):
-            r['sensor_radius_by_class_m'] = dict(behavior.params['sensor_radius_by_class_m'])
+        if behavior.params.get('sensor_radius_by_class_m') or behavior.params.get('sensor_radius_mode'):
+            r['sensor_radius_mode'] = behavior.params.get('sensor_radius_mode', 'legacy')
+            r['sensor_radius_by_class_m'] = dict(behavior.params.get('sensor_radius_by_class_m') or {})
             r['sensor_radii'] = {pid: behavior.sensor_radius_for(pid)
                                  for pid in behavior.pids}
         try:
@@ -1199,10 +1202,9 @@ class MockFleet:
         hold_verdict_not_succeeded = (
             done and behavior.kind == "hold" and bool(verdict)
             and verdict.get("verdict") != "succeeded")
-        containment_timed_out = (
+        containment_not_succeeded = (
             done and isinstance(behavior, ContainmentBehavior)
-            and behavior.params.get("target_start_mode") == "after_control"
-            and verdict.get("timeout"))
+            and bool(verdict) and verdict.get('verdict') != 'succeeded')
         if done and isinstance(result,dict) and result.get('constraint_failure'):
             status,note='failed',result['termination']
         elif recon_result:
@@ -1232,8 +1234,11 @@ class MockFleet:
             if status not in ("failed", "pending"):
                 status = "failed"
             note = verdict.get("reason") or "要点坚守裁决未达成"
-        elif containment_timed_out:
-            status, note = "failed", verdict["reason"]
+        elif containment_not_succeeded:
+            status = verdict.get('verdict') or 'failed'
+            if status not in ('failed', 'pending'):
+                status = 'failed'
+            note = verdict.get('reason') or '封控裁决未达成'
         elif relay_verdict:
             verdict = behavior.verdict
             status = "succeeded" if verdict["verdict"] == "succeeded" else "failed"
@@ -1275,7 +1280,7 @@ class MockFleet:
                                     subtask_progress=1.0 if wire_status=="succeeded" else frac)
                 if ((recon_result or relay_verdict
                      or hold_verdict_not_succeeded
-                     or containment_timed_out)
+                            or containment_not_succeeded)
                         and status in ("failed", "pending")):
                     event["terminal"] = True
                 if status == 'failed':
@@ -1284,7 +1289,7 @@ class MockFleet:
                     event['attempt_complete'] = True
                     event['inconclusive'] = True
                 if status == 'failed' and (
-                        hold_verdict_not_succeeded or containment_timed_out):
+                        hold_verdict_not_succeeded or containment_not_succeeded):
                     event["final_failure"] = True
                 events.append(event)
                 st["active"] = False
@@ -1312,7 +1317,8 @@ class MockFleet:
             return True
         # A task may consume the entire final control second. Return then starts
         # next poll; absence of a state is not evidence of completed recovery.
-        return any(pid in self.home and not st.get('dead') and not st.get('disabled')
+        return any(pid in self.home and not st.get('dead')
+                   and (not st.get('disabled') or st.get('withdrawing'))
                    and st.get('_mission_budget') is not None
                    and pid not in self.return_state
                    for pid,st in self.platforms.items())
@@ -1352,14 +1358,15 @@ class MockFleet:
         from city_nav import NavError
         for pid,st in self.platforms.items():
             if not st.get('active') and pid in self.home and pid not in reserved and (st.get('return_profile') or {}).get('enforce_profiles'):
-                st['_motion_target']=self.home[pid]
+                passage = self.return_state.get(pid, {}).get('passage_yield')
+                st['_motion_target'] = passage['target'] if passage else self.home[pid]
         before_return = {pid:self._pose(st) for pid,st in self.platforms.items()}
         formation_handled = self.formation_returns.step(now, reserved) if self.formation_enabled else set()
         for pid, st in self.platforms.items():
             if pid in formation_handled:
                 continue
             if (pid not in self.home or st["active"] or st["dead"]
-                    or st.get("disabled")):
+                    or (st.get("disabled") and not st.get('withdrawing'))):
                 continue
             profile = st.get("return_profile")
             if not profile:
@@ -1368,7 +1375,7 @@ class MockFleet:
                 from profile_return import step_return
                 step_return(self,pid,st,now,reserved)
                 continue
-            if pid in reserved:
+            if pid in reserved and not st.get('withdrawing'):
                 if (self.motion == "real" and profile["can_climb"]
                         and st["z"] > 1e-6
                         and st.get("_air_moved_at") != now):

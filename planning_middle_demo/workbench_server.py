@@ -83,6 +83,9 @@ ARTIFACTS = {'manifest.json', 'scenario.json', 'report.json', 'trace.jsonl',
              'agent_tasks.md', 'agent_tasks.csv', 'agent_tasks.json',
              'planning_history.json', 'execution_plan.json'}
 ARTIFACTS.add('run_record.json')
+ARTIFACTS.add('gazebo_motion_replay.zip')
+ARTIFACTS.update({'gazebo_poses.jsonl', 'gazebo_pose_sessions.jsonl', 'gazebo_pose_status.json'})
+ARTIFACTS.update({'gazebo_command_timing.jsonl', 'gazebo_pose_timing.jsonl', 'gazebo_timing_summary.json'})
 ARTIFACTS.update({'motion_commands.json', 'motion_commands.csv','planning-preview.html','progress.json'})
 ARTIFACTS.update({
     'chain_viewer.html', 'chain_summary.json', 'chain_verification.json',
@@ -93,7 +96,7 @@ SOURCES = {'entry': ROOT.parent / 'README.md',
            'readme': ROOT / 'README_v2.md', 'planner': ROOT / 'planner_v2.py',
            'coordinator': ROOT / 'coordinator_v2.py', 'fleet': ROOT / 'mock_fleet.py',
            'contracts': ROOT / 'contracts_v2.py'}
-WORKBENCH_VERSION = '2026-12-06-integrated-platform-workbench-v103'
+WORKBENCH_VERSION = '2026-12-07-small-task-radii-v108'
 
 
 class LocalServer(ThreadingHTTPServer):
@@ -1172,6 +1175,13 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
         self.current = None
         from interop.platform_feedback import PlatformFeedbackStore
         self.feedback=PlatformFeedbackStore(OUTPUTS / "_feedback")
+        from interop.gazebo_publish import GazeboPublisher
+        self.gazebo = GazeboPublisher(OUTPUTS / '_gazebo_publish' / 'config.json')
+
+    def _gazebo_finished(self, process):
+        with self.lock:
+            status = self.status()
+            return self.process is process and status and status['state'] == 'complete'
 
     def start(self, data, desktop_input=None):
         if not isinstance(data, dict):
@@ -1223,6 +1233,7 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
             self.live = bool(config.get('live'))
             self.stop_requested = False
             self.process_error = None
+            self.gazebo.watch(self.process, out, lambda process=self.process: self._gazebo_finished(process))
             return self.status()
 
     @staticmethod
@@ -1288,7 +1299,9 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
                     app_root=str(ROOT.resolve()), outputs_root=str(OUTPUTS.resolve()),
                     version=WORKBENCH_VERSION,
                     features=dict(planner=True,
+                                  native_navigation=__import__('interop.native_navigation',fromlist=['available']).available(),
                                   recon_start_placement=True,
+                                  airborne_pose_clearance=True,
                                   canonical_platform_parameters=True,editable_before_run=True,
                                   formation_transit=True,
                                   ground_road_mode=True,
@@ -1351,6 +1364,8 @@ def make_handler(app):
                     return self.send(body, mime)
                 if path == '/api/catalog':
                     return self.send(app.catalog())
+                if path == '/api/gazebo':
+                    return self.send(app.gazebo.snapshot())
                 if path == '/api/scene3d/map':
                     from workbench_assets3d import city_view
                     return self.send(city_view())
@@ -1439,6 +1454,9 @@ def make_handler(app):
                         from chain_trace import build_chain_viewer
                         return self.send(build_chain_viewer(file.parent,write=False),content_type='text/html; charset=utf-8')
                     # Historical plans get a derived export without rewriting their evidence.
+                    if parts[3] == 'gazebo_motion_replay.zip':
+                        from interop.gazebo_replay_bundle import build_bundle
+                        return self.send(build_bundle(file.parent), content_type='application/zip')
                     if not file.is_file() and parts[3] in ('agent_tasks.md', 'agent_tasks.csv', 'agent_tasks.json'):
                         from interop.agent_tasks import agent_artifact
                         data = load_run(parts[2]).get('agent_tasks')
@@ -1448,7 +1466,7 @@ def make_handler(app):
                 elif path in ('/', '/index.html', '/app.js', '/containment.js',
                               '/hold.js', '/task_details.js', '/styles.css', '/display_format.js',
                               '/workbench_ui.js', '/workbench_ui.css', '/map_import.js',
-                              '/desktop_bridge.js', '/scene_navigation.js', '/replay_pose.js', '/config_editor.js', '/live_map_adapter.js', '/browser_integration.js', '/platform_identity.js', '/platform_execution.js', '/favicon.svg'):
+                              '/desktop_bridge.js', '/scene_navigation.js', '/replay_pose.js', '/config_editor.js', '/live_map_adapter.js', '/browser_integration.js', '/platform_identity.js', '/platform_execution.js', '/gazebo_publish.js', '/favicon.svg'):
                     file = STATIC / ('index.html' if path == '/' else path[1:])
                 else:
                     raise FileNotFoundError()
@@ -1492,13 +1510,31 @@ def make_handler(app):
                                  '/api/desktop/editor-targets',
                                  '/api/desktop/editor-preview',
                                  '/api/desktop/runs', '/api/desktop/refresh-preset',
-                                 '/api/desktop/delete', '/api/desktop/restore'):
+                                 '/api/desktop/delete', '/api/desktop/restore', '/api/gazebo'):
                 return self.send({'error': '接口不存在'}, code=404)
             try:
                 limit = (256 << 20) if self.path.startswith(('/api/desktop/', '/api/editor/', '/api/live/', '/api/zkk/', '/api/platform/')) or self.path in ('/api/runs','/api/compare') else 4096
                 if length < 1 or length > limit:
                     raise ValueError('请求大小无效')
                 data = json.loads(body)
+                if self.path == '/api/gazebo':
+                    if self.client_address[0] not in ('127.0.0.1', '::1'):
+                        return self.send({'error':'请在项目运行电脑本机操作Gazebo发布'},code=403)
+                    if not isinstance(data, dict):
+                        raise ValueError('发布请求必须是对象')
+                    action = data.get('action')
+                    if action == 'config' and set(data) == {'action', 'config'}:
+                        return self.send(app.gazebo.save(data['config']))
+                    if action == 'publish' and set(data) <= {'action', 'run_id', 'allow_pose_mismatch'}:
+                        return self.send(app.gazebo.start(run_path(data.get('run_id', '')),
+                            allow_pose_mismatch=data.get('allow_pose_mismatch',False)))
+                    if action == 'stop' and set(data) == {'action'}:
+                        return self.send(app.gazebo.stop())
+                    if action == 'capture_start' and set(data) == {'action', 'run_id'}:
+                        return self.send(app.gazebo.start_capture(run_path(data['run_id'])))
+                    if action == 'capture_stop' and set(data) == {'action'}:
+                        return self.send(app.gazebo.stop_capture())
+                    raise ValueError('发布操作或字段无效')
                 if interface_post(app,self.path,data,self.send):return
                 if self.path.startswith('/api/live/'):
                     return self.send(app.live_command(self.path.split('/')[3], data))
@@ -1573,10 +1609,11 @@ def main():
     server = None
     tried = []
     ports = [args.port] if args.port == 0 else [args.port + i for i in range(32)]
+    app = Workbench()
     for port in ports:
         tried.append(port)
         try:
-            server = LocalServer(('127.0.0.1', port), make_handler(Workbench()))
+            server = LocalServer(('127.0.0.1', port), make_handler(app))
             break
         except OSError:
             if not args.open:
@@ -1625,6 +1662,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        app.gazebo.close()
         if gateway_service is not None:
             gateway_service.stop()
         server.server_close()

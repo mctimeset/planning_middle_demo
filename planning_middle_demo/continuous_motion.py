@@ -131,10 +131,14 @@ def _quintic(p0, p1, v0, v1, a0, a1, h):
 
 def _at(coefficients, t):
     p, v, a = [], [], []
+    # Reuse powers across both axes and all three derivatives. Keep the
+    # original products and sum()'s compensated accumulation: changing to
+    # Horner form can perturb clearance decisions through round-off.
+    t2, t3, t4, t5 = t**2, t**3, t**4, t**5
     for c in coefficients:
-        p.append(sum(c[j]*t**j for j in range(6)))
-        v.append(sum(j*c[j]*t**(j-1) for j in range(1, 6)))
-        a.append(sum(j*(j-1)*c[j]*t**(j-2) for j in range(2, 6)))
+        p.append(sum((c[0]*1.0,c[1]*t,c[2]*t2,c[3]*t3,c[4]*t4,c[5]*t5)))
+        v.append(sum((c[1]*1.0,2*c[2]*t,3*c[3]*t2,4*c[4]*t3,5*c[5]*t4)))
+        a.append(sum((2*c[2]*1.0,6*c[3]*t,12*c[4]*t2,20*c[5]*t3)))
     norm = math.hypot(*v)
     curvature = (v[0]*a[1]-v[1]*a[0])/max(norm**3, 1e-15)
     return tuple(p), math.atan2(v[1], v[0]), curvature

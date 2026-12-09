@@ -33,6 +33,64 @@ def inputs(*, generated=False):
 
 
 class ReconStartPlacementTests(unittest.TestCase):
+    def resized_inputs(self, count, *, generated=True):
+        msg, units = inputs(generated=generated)
+        extra = deepcopy(units['formation']['units'][-1])
+        extra.update(unit_id='Q-extra', robot_id=54, position=[-35, 40])
+        units['formation']['units'].append(extra)
+        task = msg['tasks'][0]
+        task.update(min_units=count, max_units=count)
+        task['params']['platform_mix']['counts']['QUAV'] = count-1
+        return msg, units
+
+    def test_automatic_stations_follow_increased_and_reduced_crew_counts(self):
+        for count in (5, 3):
+            with self.subTest(count=count):
+                msg, units = self.resized_inputs(count)
+                before = deepcopy(msg)
+                fixed = prepare_recon_starts(msg, units, 'source')
+                params = fixed['tasks'][0]['params']
+                self.assertEqual(len(params['search_points']), count)
+                self.assertEqual(params['search_points'], params['_auto_search_points'])
+                self.assertEqual(fixed['tasks'][0]['target'], msg['tasks'][0]['target'])
+                self.assertEqual(params['platform_mix'], msg['tasks'][0]['params']['platform_mix'])
+                self.assertEqual(msg, before)
+                plan = Planner(parse_message(fixed, units)).plan()
+                self.assertFalse(plan.unassigned)
+                self.assertEqual(len(plan.assignments), count)
+
+    def test_preview_resizes_automatic_stations_before_decomposing(self):
+        msg, units = self.resized_inputs(5)
+        result = preview_task(dict(message=msg, formation=units, task_id='T1', now=0))
+        self.assertFalse(result['error'])
+        self.assertEqual(len(result['slots']), 5)
+        self.assertEqual(len(result['geometry_params']['search_points']), 5)
+
+    def test_count_mismatch_does_not_rewrite_manual_or_stale_stations(self):
+        for mode in ('unmarked', 'explicit_manual', 'stale_auto'):
+            with self.subTest(mode=mode):
+                msg, units = self.resized_inputs(5, generated=mode != 'unmarked')
+                params = msg['tasks'][0]['params']
+                if mode == 'explicit_manual':
+                    params['_manual_search_points'] = True
+                if mode == 'stale_auto':
+                    params['_auto_search_points'][0] = [0, 0]
+                before = deepcopy(msg)
+                with self.assertRaisesRegex(ValueError, '侦察起点数须与最少平台数一致'):
+                    prepare_recon_starts(msg, units, 'source')
+                self.assertEqual(msg, before)
+
+    def test_explicit_repair_can_resize_manual_stations(self):
+        msg, units = self.resized_inputs(5, generated=False)
+        msg['tasks'][0]['params']['_manual_search_points'] = True
+        before = deepcopy(msg)
+        result = preview_task(dict(message=msg, formation=units, task_id='T1', now=0,
+                                   repair_recon_starts=True))
+        self.assertFalse(result['error'])
+        self.assertEqual(len(result['slots']), 5)
+        self.assertEqual(len(result['geometry_params']['search_points']), 5)
+        self.assertEqual(msg, before)
+
     def test_generated_start_is_repaired_and_all_four_seats_are_assignable(self):
         msg, units = inputs(generated=True)
         original = deepcopy(msg)

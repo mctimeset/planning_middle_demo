@@ -15,7 +15,7 @@ from pathlib import Path
 
 from fleet import kind_of, pid_of
 
-KIND_NAME = {"UGV": "轮式车", "TANK": "履带车", "PLANE": "固定翼", "QUAV": "四旋翼"}
+KIND_NAME = {"UGV": "履带无人车", "TANK": "主战坦克", "PLANE": "固定翼", "QUAV": "四旋翼"}
 KIND_SHAPE = {"UGV": "square", "TANK": "diamond", "PLANE": "triangle", "QUAV": "circle"}
 TYPE_COLOR = {"patrol": "#2563eb", "blockade": "#dc2626", "recon": "#7c3aed",
               "assault": "#ea580c", "hold": "#15803d"}

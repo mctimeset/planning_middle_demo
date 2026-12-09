@@ -50,7 +50,10 @@ def validate_positions(scenario, *, tasks=True, platforms=True):
             check(unit.position,'平台 %s 的位置' % unit.unit_id,unit.is_air,
                 altitude_clearance(unit,unit.altitude_m) if unit.is_air else 0,
                 envelope(unit)['footprint_radius_m'])
-            if unit.platform_class=='QUAV':
+            # A live/replay snapshot is an airborne pose, not a new ground
+            # pad. Height-aware body clearance is checked above; only a
+            # grounded quadrotor needs the additional takeoff/landing check.
+            if unit.platform_class=='QUAV' and unit.altitude_m <= 1e-6:
                 check(unit.position,'四旋翼 %s 的垂直起降点' % unit.unit_id,False,0,
                     envelope(unit)['footprint_radius_m'])
         else:
@@ -186,6 +189,7 @@ def deploy_fleet(formation, doc):
     grid_radius = max(bounds[2]-bounds[0], bounds[3]-bounds[1])
     grid = list(_local_grid_candidates(bounds, anchor, grid_radius, step=20))
     legal_cache = {}
+    legal_nodes = {}
     selected = {'ground': [], 'air': []}
     selected_all = []
     for unit in formation['formation']['units']:
@@ -213,14 +217,15 @@ def deploy_fleet(formation, doc):
                     if 'QUAV' in (kind, old_kind) else 4.5)
                 for old, old_radius, old_kind in selected_all)
 
-        cache_key = (is_air, radius, float(unit.get('altitude_m') or 0.0))
-        candidates = [p for p in nodes
-                      if _point_is_clear(p, zones, radius)
-                      and (unit['platform_class'] != 'QUAV'
-                           or _point_is_clear(p, ground_zones, radius))
-                      and bounds[0]+radius <= p[0] <= bounds[2]-radius
-                      and bounds[1]+radius <= p[1] <= bounds[3]-radius
-                      and separated(p)]
+        cache_key = (kind, is_air, radius, float(unit.get('altitude_m') or 0.0))
+        if cache_key not in legal_nodes:
+            legal_nodes[cache_key] = [p for p in nodes
+                if _point_is_clear(p, zones, radius)
+                and (unit['platform_class'] != 'QUAV'
+                     or _point_is_clear(p, ground_zones, radius))
+                and bounds[0]+radius <= p[0] <= bounds[2]-radius
+                and bounds[1]+radius <= p[1] <= bounds[3]-radius]
+        candidates = [p for p in legal_nodes[cache_key] if separated(p)]
         if not candidates:
             if cache_key not in legal_cache:
                 legal_cache[cache_key] = [

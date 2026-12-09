@@ -52,7 +52,7 @@ main{margin:0 auto;max-width:1800px;padding:16px 24px 0}.run-strip{margin-bottom
 .platform-stage-track .current button{color:#147457;font-weight:700}
 .platform-stage-track .current i{background:#21826a;color:white;box-shadow:0 0 0 2px #d9ece1}
 .platform-stage-track .current b{font-weight:700}
-.platform-process-events{padding-left:3px;max-height:265px}
+.platform-process-events{padding-left:3px;max-height:320px}
 .platform-process-event{border:0;border-left:2px solid #c8dfd1;border-radius:0;background:#f6faf7;position:relative;margin-left:4px;padding:9px 10px}
 .platform-process-event:before{content:'';width:6px;height:6px;background:#72aa92;border-radius:50%;position:absolute;left:-4px;top:14px}
 .platform-process-extra{font-size:11px;color:#71877b;border-top:1px solid #e4ece6;margin-top:12px;padding-top:10px}
@@ -71,9 +71,32 @@ main{margin:0 auto;max-width:1800px;padding:16px 24px 0}.run-strip{margin-bottom
 /* Existing report downloads wrap within the available card width. */
 #page-runs .report-grid>*{min-width:0}
 #gazebo-card{align-self:start}
-#gazebo-card .report-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
-#gazebo-card .report-actions .button{display:flex;align-items:center;justify-content:center;min-width:0;width:100%;max-width:100%;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;text-align:center;line-height:1.5}
+#gazebo-card .report-actions,#gazebo-publish-dialog .report-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+#gazebo-card .report-actions .button,#gazebo-publish-dialog .report-actions .button{display:flex;align-items:center;justify-content:center;min-width:0;width:100%;max-width:100%;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;text-align:center;line-height:1.5}
+#gazebo-publish-dialog .check{display:flex;align-items:flex-start;gap:8px;margin:12px 26px;line-height:1.5}
+#gazebo-publish-dialog .check input{flex:none;margin-top:.3em}
+#gazebo-capture-storage{padding:0 26px 16px;overflow-wrap:anywhere}
 #config-dialog .dialog-footer{flex-wrap:wrap;gap:12px}
 .platform-tile h3,.platform-tile dd{overflow-wrap:anywhere}
 .editor-physical-parameters td:nth-child(2){min-width:100px}
 .editor-physical-parameters input,.editor-physical-parameters select{width:100%;min-width:0;max-width:100%;box-sizing:border-box;font:inherit}
+
+.platform-search-label{display:grid;gap:7px;margin:12px 0 8px;color:#71877b;font-size:12px}
+.platform-search-label input{box-sizing:border-box;width:100%;min-width:0;padding:9px 11px;border:1px solid #d8e5de;border-radius:7px;background:#fff;color:#245963;font:inherit}
+.platform-search-label input:focus-visible{outline:2px solid #72b39a;outline-offset:2px}
+.platform-choice-list{display:grid;gap:5px;max-height:180px;overflow-y:auto;overscroll-behavior:contain;padding:3px 4px 3px 1px;scrollbar-gutter:stable}
+.platform-choice{display:grid;gap:3px;width:100%;padding:7px 10px;text-align:left;border:1px solid #dfe8e2;border-radius:8px;background:#fff;color:#315f57;font:inherit;line-height:1.4;cursor:pointer}
+.platform-choice-top{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.platform-choice-top b{font-size:13px;white-space:nowrap}
+.platform-choice-state{font-size:11px;color:#437e69;text-align:right}
+.platform-choice small{font-size:11px;color:#7b8e82;overflow-wrap:anywhere}
+.platform-choice[aria-pressed="true"]{border-color:#3c967a;background:#eef7f1;box-shadow:inset 3px 0 #329073}
+.platform-choice:focus-visible{outline:2px solid #329073;outline-offset:1px}
+.platform-choice.idle .platform-choice-state{color:#87958b}
+.platform-choice.attention .platform-choice-state,.platform-choice.lost .platform-choice-state{color:#b47a39}
+.platform-list-empty{margin:8px 0;color:#7b8e82;font-size:12px;line-height:1.6}
+.platform-duty{font-size:12px;line-height:1.7;margin:12px 0;padding:10px 12px;border-left:3px solid #9bbfab;background:#f6f9f6;border-radius:0 7px 7px 0;color:#426e5f;overflow-wrap:anywhere}
+.platform-duty>span{margin-left:8px;color:#7d9185;font-size:11px}
+.platform-duty p{margin:4px 0}
+.platform-duty small{font-size:10px;color:#86978b}
+.platform-task-order .order-head{flex-direction:row;justify-content:space-between;align-items:center}

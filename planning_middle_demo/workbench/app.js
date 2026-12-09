@@ -574,20 +574,21 @@ function renderGazeboCard(files){
   if(card.hidden)return;
   const parts=[];
   if(full)parts.push(`<a class="button primary" href="${artifact('motion_commands.json')}" download>↓ 完整运动指令 JSON</a>`);
+  if(full)parts.push(`<button class="button primary" type="button" data-gazebo-open data-gazebo-run="${esc(state.run.id)}">发布到 Gazebo</button>`);
   if(has('motion_commands.csv'))parts.push(`<a class="button" href="${artifact('motion_commands.csv')}" download>↓ 完整运动指令 CSV</a>`);
   if(has('ros2_plan_node.py'))parts.push(`<a class="button" href="${artifact('ros2_plan_node.py')}" download>↓ ros2_plan_node.py · ROS 2 独立节点</a>`);
   if(has('commands.csv'))parts.push(`<a class="button" href="${artifact('commands.csv')}" download>↓ 路径规划速度表</a>`);
   if(has('plan.json'))parts.push(`<a class="button" href="${artifact('plan.json')}" download>↓ plan.json · 静态计划</a>`);
   if(has('ros2_commands.txt'))parts.push(`<a class="button" href="${artifact('ros2_commands.txt')}" target="_blank" rel="noopener">静态计划发布示例</a>`);
   const info=full
-    ? '包含本轮已执行的任务运动、驻留盘旋和返航。ROS 2 节点默认读取完整运动 JSON。'
+    ? '包含本轮已执行的任务运动、驻留盘旋和返航。可直接发布到配置的Gazebo容器，也可启用后续运行完成后自动发布；物理机无需ROS 2。'
     : '本轮提供静态计划速度指令。重新运行可生成完整运动文件。';
   const status=motion?(motion.status==='complete'?'本地仿真已归队':'本轮仅导出已执行片段')+
     ' · 默认播放时间倍率 '+motion.recommended_time_scale+'×。':'';
-  card.innerHTML=`<div class="card-heading"><div><div class="eyebrow">GAZEBO / ROS2 INTERFACE</div><h2>运动指令导出</h2><p>${info}</p></div></div><div class="report-actions">${parts.join('')}</div><p class="muted">${esc(status)} 当前按时间发布，Gazebo 位姿反馈尚未接入。</p>`;
+  card.innerHTML=`<div class="card-heading"><div><div class="eyebrow">GAZEBO / ROS2 INTERFACE</div><h2>运动指令导出与发布</h2><p>${info}</p></div></div><div class="report-actions">${parts.join('')}</div><p class="muted">${esc(status)} Gazebo发布按原始仿真秒执行，并检查起始位姿；原ROS 2节点使用导出推荐倍率。</p>`;
 }
 function artifact(name){return '/artifacts/'+encodeURIComponent(state.run.id)+'/'+name;}
-const fileDescriptions={'chain_viewer.html':'集编组、任务分解、指令与反馈全链路查看','chain_verification.json':'全链路关联完整性校验','chain_raw.json':'本轮真实采集的指令、反馈和配置事件','initial_config.json':'运行前任务与平台配置','final_config.json':'运行后任务与平台配置','run_meta.json':'全链路运行元数据','manifest.json':'运行配置、来源与环境','scenario.json':'本轮实际场景快照','report.json':'最终指标与状态','trace.jsonl':'逐条原始反馈与审计','summary.txt':'文本结果摘要','report.html':'原始可视化报告','trajectory.html':'原始轨迹播放器','request.json':'工作台请求参数','worker.log':'本轮运行日志','plan.json':'4.2 计划层与执行层完整结构','assignments.csv':'槽位分配字段子集','commands.csv':'速度指令字段子集','report.md':'4.2 计划报告（路径/指令/未分配）','ros2_commands.txt':'可直接粘贴的 ros2 topic pub 命令','motion_commands.json':'完整运动速度序列与参考位姿','motion_commands.csv':'完整运动速度指令表','ros2_plan_node.py':'ROS 2 节点，优先播放完整运动，兼容静态计划'};
+const fileDescriptions={'chain_viewer.html':'集编组、任务分解、指令与反馈全链路查看','chain_verification.json':'全链路关联完整性校验','chain_raw.json':'本轮真实采集的指令、反馈和配置事件','initial_config.json':'运行前任务与平台配置','final_config.json':'运行后任务与平台配置','run_meta.json':'全链路运行元数据','manifest.json':'运行配置、来源与环境','scenario.json':'本轮实际场景快照','report.json':'最终指标与状态','trace.jsonl':'逐条原始反馈与审计','summary.txt':'文本结果摘要','report.html':'原始可视化报告','trajectory.html':'原始轨迹播放器','request.json':'工作台请求参数','worker.log':'本轮运行日志','plan.json':'4.2 计划层与执行层完整结构','assignments.csv':'槽位分配字段子集','commands.csv':'速度指令字段子集','report.md':'4.2 计划报告（路径/指令/未分配）','ros2_commands.txt':'可直接粘贴的 ros2 topic pub 命令','gazebo_command_timing.jsonl':'命令下达所需时间及时间戳','gazebo_pose_timing.jsonl':'位姿获取时延及时间戳','gazebo_timing_summary.json':'两项时延统计','gazebo_poses.jsonl':'Gazebo实际位姿采集记录','gazebo_pose_sessions.jsonl':'位姿采集批次及来源','gazebo_pose_status.json':'最新位姿采集状态','motion_commands.json':'完整运动速度序列与参考位姿','motion_commands.csv':'完整运动速度指令表','ros2_plan_node.py':'ROS 2 节点，优先播放完整运动，兼容静态计划'};
 function renderFiles(){
   let entry=document.getElementById('files-entry');
   if(!entry){entry=document.createElement('div');entry.id='files-entry';entry.className='files-entry';$('#source-files').before(entry);}

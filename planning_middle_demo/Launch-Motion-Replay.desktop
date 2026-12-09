@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Replay Gazebo Motion in container00
+Name[zh_CN]=回放 container00 运动指令
+Icon=media-playback-start
+Exec=python3 -c "import os,sys; os.execlp('python3','python3',os.path.join(os.path.dirname(sys.argv[1]),'motion_replay_gui.py'))" %k
+Terminal=false

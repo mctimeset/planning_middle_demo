@@ -14,7 +14,8 @@ from pathlib import Path
 
 from interop.model import TASK_TYPE_LABELS
 from interop.demo_defaults import (FLEET_QUOTA, TASK_FLEETS, task_mix, AREA_DEFAULT_SPANS_M,
-                                 fleet_task_defaults, fit_new_task_area_defaults)
+                                 fleet_task_defaults, fit_new_task_area_defaults,
+                                 task_sensor_defaults)
 
 
 # Each entry provides a valid starter geometry for the existing task template.
@@ -256,6 +257,7 @@ for _kind,_defaults in TASK_DEFAULTS.items():
     _defaults['min_units'] = sum(TASK_FLEETS[_kind].values())
     _defaults['max_units'] = _defaults['min_units']
     _defaults['params']['platform_mix'] = task_mix(_kind)
+    task_sensor_defaults(_defaults['params'])
     if _kind=='T-SEC':_defaults['params']['roles']=dict(boundary=2,gate=2,intercept=1,reserve=0,air=1)
     if _kind=='T-HLD':_defaults['params']['roles']=dict(post=4,reserve=1,support=0,relay=0,air=1)
     if _kind=='T-HLD':
@@ -275,7 +277,7 @@ for _kind,_entries in TASK_PARAM_CATALOG.items():
 _COMMON_REQUIREMENTS = [
     dict(key='sensor_radius_by_class_m', kind='object',
          template={'UGV': 35, 'TANK': 35, 'PLANE': 35, 'QUAV': 35},
-         label='分平台任务感知半径（米）'),
+         label='本任务有效感知半径覆盖值（米）'),
     dict(key='payload_required_kg', kind='number'),
     dict(key='sensor_required', kind='object',
          template={'type': 'eo', 'min_range_m': 1000.0,
@@ -306,7 +308,7 @@ PARAM_LABELS = {
     'cell': '网格尺寸（米）',
     'coverage_target': '覆盖率目标（0–1）',
     'sensor_radius_m': '探测半径（米）',
-    'sensor_radius_by_class_m': '分平台任务感知半径（米）',
+    'sensor_radius_by_class_m': '本任务有效感知半径覆盖值（米）',
     'platform_mix': '平台类别配额',
     'classes': '平台类别',
     'mode': '配比方式',
