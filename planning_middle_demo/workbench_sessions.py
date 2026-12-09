@@ -101,6 +101,8 @@ class SessionWorkbench:
             self.process_error = None
             self.stop_requested = False
             threading.Thread(target=self._wait_for_replan,args=(process,),daemon=True).start()
+            if getattr(self, 'gazebo', None) is not None:
+                self.gazebo.watch(process, original, lambda: self._gazebo_finished(process))
             return self.status()
 
     def _wait_for_replan(self, process):

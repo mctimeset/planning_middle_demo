@@ -996,7 +996,7 @@
     });
     group.append(head, fields);
     group.append(Object.assign(document.createElement('p'), {className: 'editor-hint',
-      textContent: '默认各设备继承自身平台上限。同类设备上限不同时，编辑图仅示意最小值；运行按每台设备实际值画圈。手动覆盖按类别设置，不能超过该类别任一纳入设备的上限；未覆盖类别继续继承。突击任务仅用于显示。'}));
+      textContent: '新任务默认半径：UGV 50、TANK 80、固定翼 200、四旋翼 100 米，可按类别调整，不能超过该类别任一纳入设备的上限。选择继承时各设备使用自身上限；编辑图仅示意同类最小值，运行按每台设备实际值画圈。未覆盖类别继续继承。突击任务仅用于显示。'}));
     const ceilings = () => {
       const result = {};
       for (const row of unitRows) {
@@ -1565,7 +1565,7 @@
       const isRadius = key === 'sensor_radius_by_class_m';
       const primary = isRadius || ['coverage_target', 'hold_criteria', 'control_level', 'target_start_mode'].includes(key) ||
         (key === 'effect' && isAssault());
-      const node = isRadius ? sensorRadius(value, task.params.sensor_radius_mode || (fresh ? 'inherit' : 'override'))
+      const node = isRadius ? sensorRadius(value, task.params.sensor_radius_mode || 'override')
         : paramRow(key, value, spec || {}, remove);
       node.spec = spec;
       rendered.set(key, node);

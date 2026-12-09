@@ -189,13 +189,69 @@ class SensorInheritanceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse_message(message(tasks=[point_task(params={'sensor_radius_mode': mode})]), formation())
 
-    def test_new_presets_inherit_without_mutating_templates(self):
-        from interop.demo_defaults import fleet_task_defaults
+    def test_new_presets_use_small_radii_without_mutating_templates(self):
+        from interop.demo_defaults import fleet_task_defaults, TASK_SENSOR_RADII_M
         raw = point_task(params={'sensor_radius_m': 40})
         before = deepcopy(raw)
         result = fleet_task_defaults(raw)
-        self.assertEqual(result['params']['sensor_radius_mode'], 'inherit')
+        self.assertEqual(result['params']['sensor_radius_mode'], 'override')
+        self.assertEqual(result['params']['sensor_radius_by_class_m'], TASK_SENSOR_RADII_M)
         self.assertEqual(raw, before)
+
+    def test_new_presets_and_editor_examples_use_small_effective_radii(self):
+        from workbench_server import interop_inputs_for
+        from workbench_task_editor import editor_task_types, TASK_DEFAULTS
+        from interop.demo_defaults import TASK_SENSOR_RADII_M
+        from sensor_ranges import task_radius
+        for preset in ('interop_patrol', 'interop_recon', 'interop_containment',
+                       'interop_hold', 'interop_asl'):
+            with self.subTest(preset=preset):
+                msg, units = interop_inputs_for(preset)
+                params = msg['tasks'][0]['params']
+                self.assertEqual(params['sensor_radius_mode'], 'override')
+                self.assertEqual(params['sensor_radius_by_class_m'], TASK_SENSOR_RADII_M)
+                scene = parse_message(msg, units)
+                for unit in scene.platforms:
+                    kind = unit.platform_class
+                    maximum = unit.sensor_spec['range_m']
+                    self.assertEqual(task_radius(params, kind, maximum), TASK_SENSOR_RADII_M[kind])
+                    self.assertGreater(maximum, TASK_SENSOR_RADII_M[kind])
+        for kind, spec in editor_task_types().items():
+            with self.subTest(editor=kind):
+                self.assertEqual(spec['demo']['params']['sensor_radius_mode'], 'override')
+                self.assertEqual(spec['demo']['params']['sensor_radius_by_class_m'], TASK_SENSOR_RADII_M)
+                self.assertEqual(TASK_DEFAULTS[kind]['params']['sensor_radius_by_class_m'], TASK_SENSOR_RADII_M)
+        multi, units = interop_inputs_for('interop_bench_multitask')
+        self.assertEqual(len(multi['tasks']), 5)
+        for task in multi['tasks']:
+            self.assertEqual(task['params']['sensor_radius_mode'], 'override')
+            self.assertEqual(task['params']['sensor_radius_by_class_m'], TASK_SENSOR_RADII_M)
+        parse_message(multi, units)
+
+    def test_new_defaults_preserve_explicit_modes_and_custom_radii(self):
+        from interop.demo_defaults import fleet_task_defaults, platform_contract_inputs
+        for params in ({'sensor_radius_mode': 'inherit'},
+                       {'sensor_radius_mode': 'override', 'sensor_radius_by_class_m': {'UGV': 12.5}},
+                       {'sensor_radius_by_class_m': {'UGV': 12.5}}):
+            raw = point_task(params=deepcopy(params))
+            before = deepcopy(raw)
+            result = fleet_task_defaults(raw)
+            msg = message(tasks=[raw])
+            frozen = deepcopy(msg)
+            contracted, _ = platform_contract_inputs(msg, formation())
+            for converted in (result, contracted['tasks'][0]):
+                for key, value in params.items():
+                    self.assertEqual(converted['params'][key], value)
+            self.assertEqual(raw, before)
+            self.assertEqual(msg, frozen)
+
+    def test_new_default_radii_are_independent_between_tasks(self):
+        from interop.demo_defaults import fleet_task_defaults, TASK_SENSOR_RADII_M
+        first = fleet_task_defaults(point_task())
+        second = fleet_task_defaults(point_task())
+        first['params']['sensor_radius_by_class_m']['UGV'] = 1
+        self.assertEqual(second['params']['sensor_radius_by_class_m']['UGV'], 50)
+        self.assertEqual(TASK_SENSOR_RADII_M['UGV'], 50)
 
 
     def test_real_dispatch_delivers_sensor_limit_into_runtime_and_replay(self):

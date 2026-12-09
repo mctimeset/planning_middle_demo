@@ -120,7 +120,8 @@ console.log('PASS: four class radii remain independent between task forms');
 context.unitRows.push(...[50,30].map(range_m=>({getConfig:()=>({
   platform_class:'UGV',sensor:{range_m}
 })})));
-const inherited=radiusRows.find(item=>item.getConfig().params.sensor_radius_mode==='inherit');
+const inherited=row(context.form.taskCard({...structuredClone(fixture),task_id:'INHERITED',
+  params:{sensor_radius_mode:'inherit'}}));
 assert(inherited);
 assert.equal(inherited.sensorRadii().UGV,30);
 assert.equal(inherited.getConfig().params.sensor_radius_by_class_m,undefined);
@@ -131,3 +132,16 @@ ugvRadius.value='19.25';
 assert.equal(radiusRows[0].getConfig().params.sensor_radius_by_class_m.UGV,19.25);
 assert.equal(inherited.getConfig().params.sensor_radius_mode,'inherit');
 console.log('PASS: inherited radii follow device limits and explicit overrides respect the minimum limit');
+
+// New task templates use the smaller effective radii and persist them on reload.
+context.unitRows.length=0;
+const defaultRadii={UGV:50,TANK:80,PLANE:200,QUAV:100};
+context.config.task_types['T-PTL'].demo={...structuredClone(fixture),params:{
+  sensor_radius_mode:'override',sensor_radius_by_class_m:defaultRadii}};
+const small=row(context.form.createTaskDraft('SMALL','T-PTL'));
+assert.equal(small.getConfig().params.sensor_radius_mode,'override');
+assert.deepEqual(JSON.parse(JSON.stringify(small.sensorRadii())),defaultRadii);
+assert(small.querySelectorAll('input').filter(input=>input.dataset.sensorClass).every(input=>!input.disabled));
+const reopened=row(context.form.taskCard(JSON.parse(JSON.stringify(small.getConfig()))));
+assert.deepEqual(JSON.parse(JSON.stringify(reopened.sensorRadii())),defaultRadii);
+console.log('PASS: new task defaults use 50/80/200/100 metres and survive save/reload');

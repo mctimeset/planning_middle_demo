@@ -14,7 +14,7 @@ from dataclasses import replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .errors import PlanningError
-from .geometry import bbox, polygon_centroid
+from .geometry import bbox, point_in_polygon, polygon_centroid
 from .message import CLASS_RANGES, target_point, target_points
 from .model import Platform, Scenario, Subtask, Task
 
@@ -542,7 +542,9 @@ def patrol_loop(task: Task):
         prepared = task.params.get('_auto_patrol_checkpoints')
         if isinstance(prepared, list) and len(prepared) == len(checkpoints):
             checkpoints = [as_point(point) for point in prepared]
-            if not all(geom.inside(area, point) for point in checkpoints):
+            # Match start placement: a boundary-following patrol may retain
+            # vertices and edge points when only its blocked stations move.
+            if not all(point_in_polygon(point, area) for point in checkpoints):
                 raise PlanningError('%s 的自动起巡点须位于巡逻区内' % task.task_id)
     if len(checkpoints) < (2 if route is not None else 3) or len(set(checkpoints)) != len(checkpoints):
         raise PlanningError("%s 的巡逻航点或区域顶点不足，且各点须互不重复" % task.task_id)

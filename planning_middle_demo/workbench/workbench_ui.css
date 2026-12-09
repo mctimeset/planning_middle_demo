@@ -71,8 +71,11 @@ main{margin:0 auto;max-width:1800px;padding:16px 24px 0}.run-strip{margin-bottom
 /* Existing report downloads wrap within the available card width. */
 #page-runs .report-grid>*{min-width:0}
 #gazebo-card{align-self:start}
-#gazebo-card .report-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
-#gazebo-card .report-actions .button{display:flex;align-items:center;justify-content:center;min-width:0;width:100%;max-width:100%;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;text-align:center;line-height:1.5}
+#gazebo-card .report-actions,#gazebo-publish-dialog .report-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+#gazebo-card .report-actions .button,#gazebo-publish-dialog .report-actions .button{display:flex;align-items:center;justify-content:center;min-width:0;width:100%;max-width:100%;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;text-align:center;line-height:1.5}
+#gazebo-publish-dialog .check{display:flex;align-items:flex-start;gap:8px;margin:12px 26px;line-height:1.5}
+#gazebo-publish-dialog .check input{flex:none;margin-top:.3em}
+#gazebo-capture-storage{padding:0 26px 16px;overflow-wrap:anywhere}
 #config-dialog .dialog-footer{flex-wrap:wrap;gap:12px}
 .platform-tile h3,.platform-tile dd{overflow-wrap:anywhere}
 .editor-physical-parameters td:nth-child(2){min-width:100px}

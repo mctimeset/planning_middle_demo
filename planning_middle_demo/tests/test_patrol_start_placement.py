@@ -7,7 +7,8 @@ import unittest
 from interop.message import parse_message
 from interop.runtime import InteropPlanner, to_v2_dict
 from interop.scheduler import Planner
-from interop.templates import decompose, patrol_loop
+from interop.errors import PlanningError
+from interop.templates import decompose, patrol_layout_key, patrol_loop
 from run_demo_v2 import simulate
 from tests.test_subtask_reassignment import _formation, _message, _ugv
 from workbench_live import LiveRun, check_changed_tasks
@@ -95,6 +96,51 @@ class PatrolStartPlacementTests(unittest.TestCase):
         fixed['tasks'][0]['target']['patrol_area'] = [[200, 200], [300, 200], [300, 300], [200, 300]]
         scene = parse_message(fixed, formation)
         self.assertTrue(all(x >= 200 and y >= 200 for x, y in patrol_loop(scene.tasks[0])[1]))
+
+    def test_repaired_boundary_patrol_can_be_prepared_again_and_exported(self):
+        message, formation = inputs(4)
+        task = message['tasks'][0]
+        task['task_id'] = 'BENCH-PTL'
+        task['params'].pop('patrol_lane_inset_m')
+        formation['constraints'][0]['area']['polygon'] = [
+            [-3, -3], [3, -3], [3, 3], [-3, 3]]
+        fixed = prepare_patrol_starts(message, formation, 'source')
+        scene = parse_message(fixed, formation)
+        loop = patrol_loop(scene.tasks[0])[1]
+        self.assertNotEqual(loop[0], (0, 0))
+        self.assertEqual(loop[1:], [(100, 0), (100, 100), (0, 100)])
+        self.assertEqual(prepare_patrol_starts(fixed, formation, 'source'), fixed)
+        runtime = to_v2_dict(scene, fixed, formation)
+        self.assertEqual(loop,
+                         runtime['jobs'][0]['_behavior']['waypoints'])
+
+    def test_cached_boundary_points_accept_edges_and_vertices_in_both_windings(self):
+        message, formation = inputs(8)
+        task = message['tasks'][0]
+        task['params'].pop('patrol_lane_inset_m')
+        boundary = [[0, 0], [50, 0], [100, 0], [100, 50],
+                    [100, 100], [50, 100], [0, 100], [0, 50]]
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                scene = parse_message(message, formation)
+                parsed = scene.tasks[0]
+                if reverse:
+                    parsed.target['patrol_area'].reverse()
+                parsed.params.update(_auto_patrol_layout=patrol_layout_key(parsed),
+                    _auto_patrol_checkpoints=deepcopy(boundary))
+                self.assertEqual(patrol_loop(parsed)[1], [tuple(p) for p in boundary])
+
+    def test_cached_points_outside_patrol_area_are_rejected(self):
+        message, formation = inputs(4)
+        task = message['tasks'][0]
+        task['params'].pop('patrol_lane_inset_m')
+        for point in ([100.01, 50], [-0.01, 50], [50, 100.01], [50, -0.01]):
+            with self.subTest(point=point):
+                parsed = parse_message(message, formation).tasks[0]
+                parsed.params.update(_auto_patrol_layout=patrol_layout_key(parsed),
+                    _auto_patrol_checkpoints=[point, [100, 0], [100, 100], [0, 100]])
+                with self.assertRaisesRegex(PlanningError, '自动起巡点须位于巡逻区内'):
+                    patrol_loop(parsed)
 
     def test_solid_area_is_rejected_without_rewriting_the_input(self):
         message, formation = inputs()
