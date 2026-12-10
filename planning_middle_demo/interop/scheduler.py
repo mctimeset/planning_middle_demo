@@ -21,6 +21,7 @@ from itertools import combinations, permutations
 from typing import Any, Dict, List, Optional, Tuple
 
 from .assignment import hungarian
+from .corridor import CorridorReservations
 from .cost import CostModel
 from .errors import PlanningError
 from .execution import build_commands
@@ -114,6 +115,14 @@ class Planner(object):
         self.router = Router(scenario, self.subtasks,
                              risk_weight=self.cost_model.weights[1])
         self._objective_routers={self.cost_model.weights[1]:self.router}
+        self.corridors = CorridorReservations()
+
+    def _corridor_enabled(self) -> bool:
+        """Ground occupancy windows are a strict-profile planning feature."""
+        meta = self.scenario.meta or {}
+        if not meta.get('enforce_platform_profiles'):
+            return False
+        return bool(meta.get('corridor_reservation', True))
 
     # ------------------------------------------------------------------
     def _task_metric_estimate(self, subtask: Subtask, platform: Platform,
@@ -245,6 +254,10 @@ class Planner(object):
                 return_distance_source='validated_route' if (self.scenario.meta or {}).get('enforce_platform_profiles') else 'straight_estimate',
             )
             self.assignments.append(assignment)
+            if self._corridor_enabled() and not platform.is_air:
+                self.corridors.reserve(
+                    route.path, start_s - travel_s, travel_s,
+                    unit_id, subtask.subtask_id)
             assigned_by_subtask[subtask.subtask_id] = assignment
             subtask.status = "ASSIGNED"
             completion = self.task_completion.get(subtask.parent_task_id, 0.0)
@@ -1004,6 +1017,15 @@ class Planner(object):
                               % max(0.0, available_s))
             duration_s = min(duration_s, available_s)
         end_s = start_s + duration_s
+
+        if (self._corridor_enabled() and not platform.is_air
+                and start_override is None):
+            departure_s = start_s - travel_s
+            shifted = self.corridors.next_free_start(
+                route.path, departure_s, travel_s, platform.unit_id)
+            if shifted > departure_s + EPS:
+                start_s += shifted - departure_s
+                end_s = start_s + duration_s
 
         if strict and check_return:
             ok, reject = self._return_budget(

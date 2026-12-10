@@ -1910,7 +1910,9 @@ class BehaviorRunner:
                 from motion_contract import ConstraintViolation
                 from traffic_contract import (TrafficConflict, hold_for_traffic,
                                               restore_motion, separated,
-                                              recover_traffic)
+                                              recover_traffic,
+                                              diagnose_deadlock,
+                                              traffic_wait_expired)
                 accepted = {}
                 for pid in sorted(self.agents):
                     agent = self.agents[pid]
@@ -2043,6 +2045,7 @@ class BehaviorRunner:
                             self.transition_guard(
                                 pid, k * self.dt, self.dt,
                                 before, before, commit=True)
+                        agent._traffic_last_blocker = conflict.other_pid
                         wait_mark = int(
                             getattr(agent, '_traffic_wait', 0.0) * 10)
                         last_mark = getattr(
@@ -2053,6 +2056,25 @@ class BehaviorRunner:
                                 kind='traffic_yield', job_id=self._job,
                                 pid=pid, other_pid=conflict.other_pid,
                                 held=True, t=self.time + k * self.dt))
+                        other = self.agents.get(conflict.other_pid)
+                        if (other is not None
+                                and getattr(agent, '_traffic_wait', 0.0) >= 5.0
+                                and getattr(other, '_traffic_last_blocker', None) == pid
+                                and getattr(other, '_traffic_wait', 0.0) >= 5.0):
+                            deadlock = diagnose_deadlock(self.agents)
+                            if deadlock is not None:
+                                mark = tuple(sorted(deadlock['cycle']))
+                                if getattr(self, '_deadlock_reported', None) != mark:
+                                    self._deadlock_reported = mark
+                                    self.events.append(dict(
+                                        deadlock, job_id=self._job,
+                                        t=round(self.time + k * self.dt, 3)))
+                        if traffic_wait_expired(agent):
+                            from motion_contract import ConstraintViolation
+                            return self._fail_motion_tick(
+                                before_states, pid,
+                                ConstraintViolation('traffic_wait_timeout'),
+                                k * self.dt)
                     else:
                         accepted[pid] = (before, after, agent)
                 if self.transition_guard:
