@@ -246,6 +246,29 @@ min_units/max_units/params`，可选 `depends_on`（或 `prerequisites`，两者
 `target` 必须恰好给出一种：`area/sector/patrol_area/defense_area/route/
 point/key_point/target_list`。`window` 用 `{start_s, end_s}`，单位秒。
 
+#### 2.1.1 多区域波次
+
+任务级 `depends_on` 同时表达波次门禁：后继任务只在前置任务按门禁放行后
+才进入规划快照，不再按静态窗口提前占平台。`templates.decompose` 把任务级
+依赖合并到子任务级，不会覆盖模板自身的依赖（例如 T-ASL 侦察→突击）。
+
+可选 `params`（缺省保持旧输入语义）：
+
+| 参数 | 取值 | 说明 |
+| --- | --- | --- |
+| `wave` | 非负整数 / `"auto"` | 显式波次；`auto` 按优先级、窗口和编成容量分组 |
+| `wave_auto` | `true` | 未依赖的任务自动按兵力容量分波 |
+| `advance_gate` | `"all"` / `"ratio:0.8"` / `{"kind":"key","tasks":[...],"roles":[...]}` | 本波推进到下一波的条件；缺省全部成功 |
+| `wave_on_failure` | `"block"` / `"degrade"` / `"retry"` | 前置失败时的门禁策略；缺省阻塞 |
+
+门禁以执行反馈的终态判定，不看计划时刻。`degrade` 在前置全部终态后带失败
+放行；`retry` 等既有 `max_attempts` 路径重试，次数用尽仍不满足则阻塞。
+阻塞波次超过自身时间窗会以 `wave_gate_blocked` 结束，避免全局等待死锁。
+
+放行后释放的平台可被滚动重规划派往剩余区域；跨波次指派记录
+`wave_transfer`（来源任务、平台、编队标识、航路长度、出发/到达时刻）。
+`report.waves` 输出每波任务/区域、门禁、放行与下发时刻、跨区平台清单。
+
 ### 2.2 编成表
 
 沿用 M2 的 `formation.units[]` 字段，并补基座的画像字段（两边字段都保留，

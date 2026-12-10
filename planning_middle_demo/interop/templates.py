@@ -1337,7 +1337,13 @@ def decompose(scenario: Scenario) -> List[Subtask]:
             dep_subtask_ids.extend(s.subtask_id for s in dep_items)
         if dep_subtask_ids:
             for subtask in by_task[task.task_id]:
-                subtask.depends_on = list(dep_subtask_ids)
+                # Task-level gates add to, rather than replace, dependencies
+                # that the task template already expressed between its own
+                # subtasks (for example scout -> assault in T-ASL).  Replacing
+                # the list would let an externally gated assault slot start
+                # before its organic scouts.
+                subtask.depends_on = list(dict.fromkeys(
+                    list(subtask.depends_on) + dep_subtask_ids))
     return subtasks
 
 

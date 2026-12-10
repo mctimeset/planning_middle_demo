@@ -32,6 +32,7 @@ from .message import (CLASS_BASE_PROFILE, CLASS_CAPABILITIES, parse_message,
 from .model import Platform, Scenario, Task
 from .platform_profiles import motion_spec_for, planning_for, physical_for
 from .scheduler import Planner
+from .waves import WaveBook
 
 # 基座 job 类型 → 4.1 任务类型
 V2_JOB_TO_TASK = {
@@ -912,6 +913,7 @@ class InteropPlanner(object):
         self.last_plan = None
         self.last_snapshot = None
         self.initial_plan = None
+        self.wave_book = None
         self.refresh_subtasks()
         self.plan_history = []
         self._cached_interop_plan = None
@@ -940,6 +942,193 @@ class InteropPlanner(object):
             # 历史/不完整场景可能在构造期还分解不出来；先留空，
             # 真正规划时仍按原有错误路径报告，不让编辑/加载直接崩。
             self._subtask_specs = {}
+        try:
+            self.wave_book = WaveBook(self.scenario.tasks,
+                                      self.scenario.platforms)
+        except ValueError:
+            self.wave_book = None
+
+    def observe_waves(self, coord, now):
+        """Advance wave gates from execution terminal states.
+
+        Called by the coordinator before every step and after terminal
+        feedback.  Release events are returned as replan triggers so a freed
+        platform can be assigned in the next dispatch round.
+        """
+        book = self.wave_book
+        if book is None:
+            return []
+        triggers = []
+        for event in book.observe(coord, now):
+            payload = dict(event)
+            kind = payload.pop("kind")
+            coord.record(kind, **payload)
+            if kind == "wave_released":
+                triggers.append((
+                    "wave",
+                    "波次放行(W%d:%s)" % (
+                        event.get("wave"),
+                        ",".join(event.get("task_ids", [])))))
+            elif kind == "wave_retry_requested":
+                triggers.append((
+                    "wave_retry",
+                    "波次门禁重试(%s)" % event.get("job_id")))
+            elif kind == "wave_gate_expired":
+                triggers.append((
+                    "wave_blocked",
+                    "波次门禁阻塞(W%d)" % event.get("wave")))
+        return triggers
+
+    def wave_report(self, coord):
+        book = self.wave_book
+        if book is None:
+            return dict(waves=[], transfers=[], released=[])
+        return book.report(coord)
+
+    def on_job_dispatched(self, coord, job, pids, now):
+        """Record cross-area reuse and the transfer route/time evidence."""
+        book = self.wave_book
+        if book is None:
+            return
+        wave = book.wave_of(job.job_id)
+        if wave is None:
+            return
+        pids = [str(pid) for pid in pids]
+        book.note_pids(wave, job.job_id, pids)
+        if wave <= 0:
+            return
+        prior = book.prior_pids(wave)
+        transfer = [pid for pid in pids if pid in prior]
+        if not transfer:
+            return
+        paths = getattr(job, "_interop_paths", {}) or {}
+        routes = []
+        for pid in transfer:
+            path = paths.get(pid) or []
+            length_m = sum(
+                math.dist(path[index], path[index + 1])
+                for index in range(max(0, len(path) - 1)))
+            command_id = coord.platform_cmd.get(pid)
+            command = coord.active.get(command_id) if command_id else None
+            routes.append(dict(
+                pid=pid,
+                from_tasks=list(prior.get(pid, [])),
+                route_points=len(path),
+                route_length_m=round(float(length_m), 1),
+                departure_s=int(now),
+                arrival_s=(int(command.start_sim_s) if command is not None
+                           else None),
+                planned_end_s=(int(command.expected_end_sim_s)
+                               if command is not None else None),
+                route_start=(list(path[0]) if path else None),
+                route_end=(list(path[-1]) if path else None),
+            ))
+        formation_id = "W%d-%s" % (wave, job.job_id)
+        modes = {
+            (getattr(job, "_interop_subtasks", {}) or {}).get(pid, {}).get(
+                "transfer_mode", "independent")
+            for pid in transfer
+        }
+        mode = "formation" if "formation" in modes else "independent"
+        formation_summary = {}
+        for pid in transfer:
+            meta = (getattr(job, "_interop_subtasks", {}) or {}).get(pid) or {}
+            if meta.get("transfer_formation_shape"):
+                formation_summary = dict(
+                    shape=meta.get("transfer_formation_shape"),
+                    leader=meta.get("transfer_formation_leader"),
+                    members=meta.get("transfer_formation_members"),
+                    reference_length_m=meta.get(
+                        "transfer_formation_reference_length_m"),
+                )
+                break
+        coord.record(
+            "wave_transfer", job_id=job.job_id, from_wave=wave - 1,
+            to_wave=wave, pids=transfer, mode=mode,
+            formation_id=formation_id, formation=formation_summary,
+            routes=routes,
+            from_tasks={pid: list(prior.get(pid, [])) for pid in transfer})
+        subtasks = getattr(job, "_interop_subtasks", None) or {}
+        for pid in transfer:
+            meta = subtasks.get(pid)
+            if meta is None:
+                continue
+            meta["wave"] = wave
+            meta["transfer_from_wave"] = wave - 1
+            meta["transfer_formation_id"] = formation_id
+            meta["transfer_from_tasks"] = list(prior.get(pid, []))
+
+    def _transfer_formation(self, snapshot, task, items, transfer_pids):
+        """Try the shared formation transit planner before independent legs."""
+        if len(transfer_pids) < 2:
+            return None
+        try:
+            from types import SimpleNamespace
+            from .message import target_point
+            import formation_motion
+            import fleet
+        except Exception:       # noqa: BLE001 - planner stays optional
+            return None
+        def pid_of(unit_id):
+            platform = snapshot.platform_map.get(unit_id)
+            return fleet.pid_of(platform.robot_id) if platform is not None else None
+        by_pid = {}
+        for item in items:
+            pid = pid_of(item.unit_id)
+            if pid is not None:
+                by_pid[pid] = item
+        agents = {}
+        goals = {}
+        for pid in transfer_pids:
+            item = by_pid.get(pid)
+            platform = next(
+                (candidate for candidate in snapshot.platforms
+                 if pid_of(candidate.unit_id) == pid),
+                None)
+            if item is None or platform is None:
+                continue
+            try:
+                goal = target_point(item.target)
+            except Exception:   # noqa: BLE001
+                continue
+            agents[pid] = SimpleNamespace(
+                pid=pid, x=float(platform.position[0]),
+                y=float(platform.position[1]),
+                z=float(getattr(platform, "altitude_m", 0.0)),
+                yaw=float(getattr(platform, "heading_rad", 0.0)),
+                speed=float(platform.speed_mps),
+                can_climb=bool(platform.is_air),
+                kind=platform.platform_class,
+                platform_class=platform.platform_class,
+                motion_spec=dict(platform.motion_spec or {}),
+                physical_spec=dict(getattr(platform, "physical_spec", {}) or {}))
+            goals[pid] = (float(goal[0]), float(goal[1]))
+        if len(agents) < 2:
+            return None
+        leader = min(agents)
+        reference = None
+        leader_item = by_pid.get(leader)
+        if leader_item is not None and leader_item.path:
+            reference = [tuple(point) for point in leader_item.path]
+        formation_id = "W%s-%s" % (
+            self.wave_book.wave_of(task.task_id), task.task_id)
+        try:
+            plan = formation_motion.build_plan(
+                agents, goals, None, formation_id,
+                reference=reference, intent="transit")
+        except (ValueError, TypeError, KeyError, RuntimeError):
+            plan = None
+        if plan is None:
+            return None
+        return dict(
+            formation_id=formation_id, shape=plan.shape, leader=plan.leader,
+            members=len(plan.paths),
+            reference_length_m=round(
+                sum(math.dist(a, b) for a, b in zip(plan.reference,
+                                                    plan.reference[1:])), 1),
+            paths={pid: [list(point) for point in path]
+                   for pid, path in plan.paths.items()},
+        )
 
     def replacement_for(self, coord, job_id: str, subtask_id: str, now: int,
                         exclude_pids=()) -> Optional[Tuple[Platform, float]]:
@@ -1008,6 +1197,14 @@ class InteropPlanner(object):
         import fleet
         from .timing_resolution import TimingSlot
         specs = dict(self._subtask_specs)
+        if self.wave_book is not None:
+            # Unreleased waves are not timing candidates yet.  Including them
+            # as BLOCKED slots would manufacture dependency conflicts against
+            # tasks whose gate is intentionally closed.
+            specs = {
+                sid: spec for sid, spec in specs.items()
+                if self.wave_book.is_released(spec.parent_task_id, coord.now)
+            }
         slots = []
         running_ids = set()
         running_by_id = {}
@@ -1236,6 +1433,11 @@ class InteropPlanner(object):
         from fleet import pid_of
         from .gate import gate_platform
         from .templates import decompose
+        if self.wave_book is not None:
+            # A future wave must not pin platforms.  Keeping its candidates
+            # reserved would make them idle while the released wave runs.
+            job_ids = [jid for jid in job_ids
+                       if self.wave_book.is_released(jid)]
         if not hasattr(self, "_return_candidates"):
             self._return_candidates = {}
             for slot in decompose(self.scenario):
@@ -1291,6 +1493,7 @@ class InteropPlanner(object):
             platforms.append(platform)
 
         tasks = []
+        wave_book = self.wave_book
         for task in self.scenario.tasks:
             job = coord.jobs.get(task.task_id)
             if job is None or job.status != "pending":
@@ -1298,10 +1501,20 @@ class InteropPlanner(object):
             if (task.task_id in self.activation_rules
                     and task.task_id not in getattr(coord, "_interop_handoffs", {})):
                 continue
-            # 依赖未完成：本轮跳过，等前置作业成功后的下一次滚动再排。
-            if any(coord.jobs.get(d) is None
-                   or coord.jobs[d].status != "succeeded"
-                   for d in task.depends_on):
+            # 波次门禁尚未放行：本轮不排。门禁只看执行终态，释放事件会
+            # 主动触发重规划；这里不做静态时间窗放行。
+            if (wave_book is not None
+                    and not wave_book.is_released(task.task_id, coord.now)):
+                continue
+            degraded = bool(
+                wave_book is not None
+                and wave_book.degraded_task(task.task_id))
+            # 依赖未完成：正常门禁下继续等；显式降级放行的波次允许带着
+            # 失败前置继续规划（审计记录在 wave_released/wave_transfer）。
+            if (not degraded
+                    and any(coord.jobs.get(d) is None
+                            or coord.jobs[d].status != "succeeded"
+                            for d in task.depends_on)):
                 continue
             remain = max(0.0, float(job.work) - float(job.progress))
             if remain <= 0:
@@ -1341,6 +1554,10 @@ class InteropPlanner(object):
                 window_end_s=task.window_end_s,
                 required_capabilities=dict(task.required_capabilities),
                 min_units=task.min_units, max_units=task.max_units,
+                # The wave gate already enforced cross-task dependencies.
+                # Internal template dependencies are rebuilt by decompose;
+                # keeping stale failed task dependencies here would make the
+                # scheduler reject a deliberately degraded wave.
                 depends_on=[], params=params,
                 allow_split=task.allow_split,
                 description=task.description,
@@ -1416,6 +1633,33 @@ class InteropPlanner(object):
                     pids.append(pid)
                 if getattr(item, "role", ""):
                     roles[pid] = item.role
+            wave_index = (self.wave_book.wave_of(task.task_id)
+                          if self.wave_book is not None else None)
+            transfer_info = {}
+            if wave_index is not None and wave_index > 0:
+                prior = self.wave_book.prior_pids(wave_index)
+                transfer_pids = [pid for pid in pids if pid in prior]
+                if transfer_pids:
+                    formation_id = "W%d-%s" % (wave_index, task.task_id)
+                    formation = self._transfer_formation(
+                        snapshot, task, items, transfer_pids)
+                    for pid in transfer_pids:
+                        transfer_info[pid] = dict(
+                            transfer_from_wave=wave_index - 1,
+                            transfer_formation_id=formation_id,
+                            transfer_from_tasks=list(prior.get(pid, [])),
+                            transfer_mode=("formation" if formation
+                                           else "independent"))
+                        if formation:
+                            transfer_info[pid].update(
+                                transfer_formation_shape=formation["shape"],
+                                transfer_formation_leader=formation["leader"],
+                                transfer_formation_members=formation["members"],
+                                transfer_formation_reference_length_m=
+                                    formation["reference_length_m"])
+                            path = formation["paths"].get(pid)
+                            if path:
+                                transfer_info[pid]["planned_path"] = path
             if not items or len(pids) < int(job.crew):
                 reasons = ["%s(%s)" % (u["subtask_id"], u["reason"])
                            for u in plan.unassigned
@@ -1503,6 +1747,10 @@ class InteropPlanner(object):
                     window_end_s=float(item.window_end_s),
                     duration_s=max(0.0, float(item.end_s) - float(item.start_s)),
                 )
+                if wave_index is not None:
+                    subtasks[pid]["wave"] = wave_index
+                if pid in transfer_info:
+                    subtasks[pid].update(transfer_info[pid])
             if subtasks:
                 job._interop_subtasks = subtasks
                 job._interop_local_replace = task.task_type in ("T-RCN", "T-PTL")
