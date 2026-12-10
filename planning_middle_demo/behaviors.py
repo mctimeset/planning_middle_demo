@@ -4966,9 +4966,15 @@ class AssaultBehavior(Behavior):
         # 攻击扇区配对：默认按进入方向把无显式席位的平台分到目标环
         # 进入侧；显式 False 保留旧的按编号取环点语义。
         approach_sector_matching=True,
-        # 目标区禁入圆：>0 时攻击路线不得穿入（席位本身在环上，不算
-        # 穿入）；0=关闭。缺省按 objective_radius 推导在下方完成。
-        target_keepout_radius_m=0.0)
+        # 目标区禁入几何与 objective_radius 解耦：
+        #   point  → target_radius_m（缺省保守取 objective_radius）；
+        #   area   → target_keepout_polygon + target_keepout_margin_m。
+        # 旧字段 target_keepout_radius_m 仅作为点目标显式覆盖保留。
+        target_geometry='point',
+        target_radius_m=0.0,
+        target_keepout_radius_m=0.0,
+        target_keepout_polygon=None,
+        target_keepout_margin_m=0.0)
 
     # 结果项标签（规范 §5：必需项逐项结算，信息项不计成败）
     RESULT_LABELS = {
@@ -4989,6 +4995,10 @@ class AssaultBehavior(Behavior):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         p = self.params
+        # 禁入区缺省半径取"任务书写的目标幅员"，不用后续按席位间距
+        # 扩大的火力/控制环；扩大环是席位契约，不代表目标物理尺寸。
+        self._authored_objective_radius = float(
+            p.get('objective_radius') or 0.0)
         # 规划层保存的风险规避路线（4.2 assignments 的 path）。行为层只把它
         # 当“到同一目标的路线证据”，不改变行为决策；目标未变时复用，防止
         # 本地硬障碍重规划把已规避威胁的路线又拉回威胁区角点。
@@ -5299,17 +5309,57 @@ class AssaultBehavior(Behavior):
                       violations=[dict(x) for x in self.role_violations])
         self._configure_approach_sectors()
 
-    def _target_keepout_radius(self):
-        """目标区禁入圆半径：显式配置优先，缺省按目标环收紧一档。
+    def _target_keepout_geometry(self):
+        """目标区禁入几何：点目标半径或面目标多边形（含余量）。
 
-        席位在 objective_radius 环上，禁入圆必须小于席位半径，否则
-        "到位"本身就被判成穿入。缺省取 0.8×objective_radius：攻击
-        路线不得横穿目标核心区，环上进入/切向接近仍然合法。
+        缺省按"点目标 + 保守幅员"处理：点半径取 objective_radius，
+        不再乘 0.8 系数。面目标必须显式给出多边形；只声明 area 而未给
+        多边形时退回点目标并在指标中标注来源，避免静默改变语义。
         """
-        configured = float(self.params.get('target_keepout_radius_m') or 0.0)
-        if configured > 0.0:
-            return configured
-        return max(0.0, 0.8 * float(self.params.get('objective_radius') or 0.0))
+        p = self.params
+        kind = str(p.get('target_geometry') or 'point').lower()
+        margin = max(0.0, float(p.get('target_keepout_margin_m') or 0.0))
+        polygon = p.get('target_keepout_polygon')
+        if (kind in ('area', 'polygon', 'poly')
+                and isinstance(polygon, (list, tuple)) and len(polygon) >= 3):
+            return dict(
+                type='polygon',
+                polygon=[(float(point[0]), float(point[1]))
+                         for point in polygon],
+                margin_m=margin,
+                radius_m=0.0,
+                source='target_keepout_polygon')
+        configured = float(p.get('target_radius_m') or 0.0)
+        source = 'target_radius_m'
+        if configured <= 0.0:
+            configured = float(p.get('target_keepout_radius_m') or 0.0)
+            source = 'target_keepout_radius_m_legacy'
+        if configured <= 0.0:
+            configured = float(getattr(
+                self, '_authored_objective_radius',
+                p.get('objective_radius') or 0.0) or 0.0)
+            source = 'point_target_conservative_objective_radius'
+        if kind in ('area', 'polygon', 'poly'):
+            source = 'area_without_polygon_point_fallback'
+        return dict(type='point', polygon=[], margin_m=margin,
+                    radius_m=max(0.0, configured), source=source)
+
+    def _target_keepout_radius(self):
+        geometry = self._target_keepout_geometry()
+        return float(geometry['radius_m']) if geometry['type'] == 'point' else 0.0
+
+    @staticmethod
+    def _keepout_geometry_metrics(geometry):
+        row = dict(type=geometry.get('type'),
+                   radius_m=round(float(geometry.get('radius_m') or 0.0), 2),
+                   margin_m=round(float(geometry.get('margin_m') or 0.0), 2),
+                   source=geometry.get('source'))
+        polygon = geometry.get('polygon') or []
+        if polygon:
+            row['polygon'] = [[round(float(point[0]), 2),
+                               round(float(point[1]), 2)]
+                              for point in polygon]
+        return row
 
     def _configure_approach_sectors(self):
         """无显式攻击席的地面平台按进入侧配对目标环席位。
@@ -5322,7 +5372,8 @@ class AssaultBehavior(Behavior):
         """
         self._approach_pairs = {}
         self._approach_audit = {}
-        keepout = self._target_keepout_radius()
+        geometry = self._target_keepout_geometry()
+        keepout = float(geometry['radius_m'])
         center = getattr(self, '_objective_center', None) or self.site
         # 先审计显式席位：坐标保持契约原样，只记录进入侧/穿入事实。
         for pid, point in self.objective_by_pid.items():
@@ -5333,7 +5384,7 @@ class AssaultBehavior(Behavior):
                                       point[0] - center[0])
             deviation = abs(clamp_angle(seat_bearing - bearing))
             crosses = self._approach_crosses_keepout(
-                staging, point, center, keepout)
+                staging, point, center, geometry)
             self._approach_audit[pid] = dict(
                 source='planner_contract',
                 staging=[round(float(v), 2) for v in staging],
@@ -5342,7 +5393,9 @@ class AssaultBehavior(Behavior):
                 seat_bearing_deg=round(math.degrees(seat_bearing), 1),
                 side_deviation_deg=round(math.degrees(deviation), 1),
                 crosses_keepout=bool(crosses),
-                keepout_radius_m=round(keepout, 2))
+                keepout_radius_m=round(keepout, 2),
+                keepout_type=geometry['type'],
+                keepout_source=geometry['source'])
             if crosses or deviation > math.pi / 2.0:
                 self.emit('assault_approach_warning', pid=pid,
                           reason=('approach_crosses_target_keepout'
@@ -5353,6 +5406,7 @@ class AssaultBehavior(Behavior):
             self.metrics['assault_approach'] = dict(
                 mode='index_ring_legacy',
                 keepout_radius_m=round(keepout, 2),
+                keepout_geometry=self._keepout_geometry_metrics(geometry),
                 members=dict(self._approach_audit))
             return
         # 配对输入是"没有显式攻击席契约"的平台；init 期从集结席回填的
@@ -5365,6 +5419,7 @@ class AssaultBehavior(Behavior):
             self.metrics['assault_approach'] = dict(
                 mode='entry_side',
                 keepout_radius_m=round(keepout, 2),
+                keepout_geometry=self._keepout_geometry_metrics(geometry),
                 members=dict(self._approach_audit))
             return
         # 用集结环原始席位算方位：不在此时触发路面投影缓存，
@@ -5397,7 +5452,7 @@ class AssaultBehavior(Behavior):
                 deviation = abs(clamp_angle(seat_bearings[seat_index]
                                             - bearing))
                 crosses = self._approach_crosses_keepout(
-                    staging_seats[pid], point, center, keepout)
+                    staging_seats[pid], point, center, geometry)
                 cost += deviation + (math.pi if crosses else 0.0)
                 pairing[pid] = (seat_index, deviation, crosses)
             key = (round(cost, 6), rotation)
@@ -5419,6 +5474,8 @@ class AssaultBehavior(Behavior):
                 side_deviation_deg=round(math.degrees(deviation), 1),
                 crosses_keepout=bool(crosses),
                 keepout_radius_m=round(keepout, 2),
+                keepout_type=geometry['type'],
+                keepout_source=geometry['source'],
                 reason='按进入方位保序配对目标环进入侧席位')
             self.emit('assault_approach_assigned', pid=pid,
                       seat=[round(float(v), 2) for v in point],
@@ -5429,17 +5486,39 @@ class AssaultBehavior(Behavior):
         self.metrics['assault_approach'] = dict(
             mode='entry_side',
             keepout_radius_m=round(keepout, 2),
+            keepout_geometry=self._keepout_geometry_metrics(geometry),
             members={pid: dict(row)
                      for pid, row in self._approach_audit.items()})
 
     @staticmethod
-    def _approach_crosses_keepout(start, end, center, radius):
-        """集结→攻击席的直线段是否穿入目标禁入圆（端点在圆上不算）。"""
-        if radius <= 1e-9:
-            return False
+    def _approach_crosses_keepout(start, end, center, geometry):
+        """集结→攻击席的直线段是否穿入目标禁入几何。"""
         from city_nav import point_segment
-        clearance = point_segment(tuple(center), tuple(start), tuple(end))
-        return clearance < radius - 1e-6
+        if geometry['type'] == 'point':
+            radius = float(geometry['radius_m'])
+            if radius <= 1e-9:
+                return False
+            clearance = point_segment(tuple(center), tuple(start), tuple(end))
+            # 席位就在目标环上：边界容差内的切向接近不算穿入。
+            return clearance < radius - 0.05
+        import containment_geom as geom
+        polygon = geometry['polygon']
+        margin = float(geometry['margin_m'] or 0.0)
+        length = distance(tuple(start), tuple(end))
+        steps = max(2, int(math.ceil(length / max(1.0, min(4.0,
+                                                         margin or 2.0)))))
+        edges = list(zip(polygon, polygon[1:] + polygon[:1]))
+        for step in range(steps + 1):
+            fraction = step / float(steps)
+            point = (start[0] + (end[0] - start[0]) * fraction,
+                     start[1] + (end[1] - start[1]) * fraction)
+            if geom.inside(polygon, point):
+                return True
+            if margin > 0.0 and any(
+                    point_segment(tuple(edge[0]), tuple(edge[1]), point)
+                    < margin - 1e-6 for edge in edges):
+                return True
+        return False
 
     def report_loss(self, pid, t):
         """记录执行期我方损失；损失成员不再计入在位/开火/控制人数。"""
@@ -6666,14 +6745,22 @@ class AssaultBehavior(Behavior):
         if goal is None or distance(path[-1], goal) > max(
                 4.0, float(self.params['arrive_tol']) * 6):
             return None
-        keepout = self._target_keepout_radius()
+        geometry = self._target_keepout_geometry()
+        if geometry['type'] != 'point':
+            if self._approach_crosses_keepout(
+                    path[0], path[-1], self.site, geometry):
+                self.emit('assault_keepout_detour_unsupported', pid=pid,
+                          reason='面目标多边形禁入区暂不自动改写路线，'
+                                 '保留计划路线并告警')
+            return None
+        keepout = float(geometry['radius_m'])
         if keepout <= 1e-9:
             return None
         center = getattr(self, '_objective_center', None) or self.site
         from city_nav import point_segment
         blocked = [index for index in range(len(path) - 1)
                    if point_segment(tuple(center), tuple(path[index]),
-                                    tuple(path[index + 1])) < keepout - 1e-6]
+                                    tuple(path[index + 1])) < keepout - 0.05]
         if not blocked:
             return None
         first, last = blocked[0], blocked[-1] + 1
