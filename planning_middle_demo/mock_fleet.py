@@ -200,6 +200,8 @@ class MockFleet:
         command = wire["command"]
         pid = command["worker_id"]
         st = self.platforms.get(pid, {})
+        from interop.fused_parameters import sync_range_status
+        sync_range_status(st)
         ev = dict(protocol=PROTOCOL_V2, run_id=wire["run_id"],
                   event_id="fleet:%d" % self.counter,
                   command_id=command["command_id"],
@@ -362,7 +364,10 @@ class MockFleet:
                         spec=delivery.get('motion') or {}
                         st['_mission_budget']=MissionBudget(
                             min(float(delivery.get('endurance_s') or spec.get('mission_time_budget_s',1e30)),float(spec.get('remaining_time_s',1e30))),
-                            float(spec.get('remaining_path_m',spec.get('mission_path_budget_m',1e30))),last_end=float(now))
+                            float(spec.get('remaining_path_m',spec.get('mission_path_budget_m',1e30))),last_end=float(now),
+                            hover_rate_mps=float(spec.get('hover_range_factor',0))*float(spec.get('max_speed_mps',0)),
+                            airborne=float(delivery.get('altitude_m') or st.get('z') or 0)>0)
+                        st['_range_initial_battery']=st['battery']
                     st["return_profile"]["orbit_radius"] = (
                         delivery.get("motion", {}).get(
                             "min_turn_radius_m"))
@@ -773,9 +778,21 @@ class MockFleet:
         # 行为层的齐射消耗以平台实际弹药为准；无弹药数据的旧指令保持
         # 行为默认（ammo_per_platform），不强行清零。
         if hasattr(behavior, "set_platform_ammo"):
+            from interop.fused_parameters import inventory
+            requested=behavior.params.get('ammo_type')
+            for pid in pids:
+                st=self.platforms[pid]
+                if '_ammo_inventory' not in st:
+                    functions=((st.get('return_profile') or {}).get('motion') or {}).get('task_function',{})
+                    st['_ammo_inventory']=inventory(functions)
+                defaults={'UGV':'upper_missile','TANK':'missile','PLANE':'tracking_left'}
+                selected=requested or defaults.get(getattr(runner.agents.get(pid),'kind',''))
+                if st['_ammo_inventory'] and selected:
+                    if selected not in st['_ammo_inventory']:raise ValueError('平台缺少指定弹药类型：'+selected)
+                    st['_ammo_type']=selected;st['ammo']=st['_ammo_inventory'][selected]
             ammo_map = {pid: int(self.platforms.get(pid, {}).get("ammo") or 0)
                         for pid in pids}
-            if any(v > 0 for v in ammo_map.values()):
+            if any(self.platforms.get(pid,{}).get('_ammo_inventory') for pid in pids) or any(v > 0 for v in ammo_map.values()):
                 behavior.set_platform_ammo(ammo_map)
         # 里程出账基线：行为层接管全部位移后，能耗按实际行程累计
         job["bh_odo"] = {pid: 0.0 for pid in pids}
@@ -1108,7 +1125,8 @@ class MockFleet:
             for pid, val in behavior.ammo.items():
                 st = self.platforms.get(pid)
                 if st is not None:
-                    st["ammo"] = int(val)
+                    st['ammo'] = int(val)
+                    if st.get('_ammo_type') in st.get('_ammo_inventory',{}):st['_ammo_inventory'][st['_ammo_type']]=int(val)
         # 移动电按实际行程记：行为层接管了机动/集结/突击/撤离的全部位移，
         # 原来在"到达即出账"的口径会漏掉这一段。口径与替身一致：
         # 行程 / 速度 = 步数，步数 × move_cost = 电量。
@@ -1123,6 +1141,11 @@ class MockFleet:
             agent = runner.agents.get(pid)
             st = self.platforms.get(pid)
             if agent is None or st is None or st["dead"]:
+                continue
+            if (command.get('delivery',{}).get('motion') or {}).get('range_based'):
+                from interop.fused_parameters import sync_range_status
+                sync_range_status(st)
+                odo[pid]=agent.odometer
                 continue
             walked = agent.odometer - odo.get(pid, 0.0)
             if walked <= 0:

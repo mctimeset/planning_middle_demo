@@ -8,12 +8,17 @@ for(const name of ['platform_identity.js','platform_execution.js']){
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../workbench',name),'utf8'),sandbox);
 }
 const {label}=sandbox.window.WorkbenchPlatforms;
-assert.equal(label({unit_id:'U1',robot_id:1,platform_class:'UGV'}),'UGV-01');
-assert.equal(label({unit_id:'TANK-21',robot_id:21,platform_class:'TANK'}),'TANK-21');
-assert.equal(label({pid:'rover_51',no:51,kind:'QUAV'}),'QUAV-51');
+assert.equal(label({unit_id:'U1',robot_id:1,platform_class:'UGV'}),'UGV-101');
+assert.equal(label({unit_id:'TANK-21',robot_id:21,platform_class:'TANK'}),'TANK-121');
+assert.equal(label({pid:'rover_51',no:51,kind:'QUAV'}),'QUAV-151');
 assert.equal(label({unit_id:'external-unit'}),'external-unit');
-assert.equal(label({no:41,kind:'QUAV'}),'QUAV-41');
-assert.equal(label({robot_no:50,kind:'QUAV'}),'QUAV-50');
+assert.equal(label({no:41,kind:'QUAV'}),'QUAV-141');
+assert.equal(label({robot_no:50,kind:'QUAV'}),'QUAV-150');
+assert.equal(label({robot_no:7,kind:'PLANE'}),'PLANE-107');
+sandbox.window.WorkbenchPlatforms.register([{unit_id:'stable-key',robot_id:7,platform_class:'PLANE',team_id:2}],2);
+assert.equal(label('stable-key'),'PLANE-207');
+assert.equal(label('rover_07'),'PLANE-207');
+sandbox.window.WorkbenchPlatforms.register([],1);
 
 const worker={pid:'rover_01',no:1,kind:'UGV'};
 const run={report:{jobs:[{job_id:'FIRST',window:[0,100]},{job_id:'FUTURE',window:[30,100]}]},
@@ -47,7 +52,7 @@ assert.equal(current.stages[3].at,null);
 assert.equal(current.activeStage,2);
 assert(current.history.every(r=>r.sim_s<=20));
 const html=api.html(run,worker,20,{command:'C1',job:'FIRST',phase:'work',progress:3});
-assert(html.includes('UGV-01'));assert(html.includes('FIRST-S1'));
+assert(html.includes('UGV-101'));assert(html.includes('FIRST-S1'));
 assert(!html.includes('FUTURE'));assert(!html.includes('OTHER_PLATFORM'));
 assert(html.includes('已派出'));assert(html.includes('动作时间线'));
 assert(!api.html(run,idleWorker,20,{}).includes('FIRST-S1'));

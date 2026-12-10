@@ -16,6 +16,21 @@ import threading
 
 INSTANCE = "container_00"
 ZERO = (0.0,) * 6
+PUBLISH_RATE_HZ = 2.0
+
+
+def sampled_schedule(schedule):
+    """Sample the original controls at 2 Hz without rewriting the trajectory."""
+    duration=schedule[-1][0]
+    current={robot:ZERO for _,values in schedule for robot in values}
+    index=0
+    for tick in range(math.ceil(duration*PUBLISH_RATE_HZ)):
+        offset=tick/PUBLISH_RATE_HZ
+        while index<len(schedule) and schedule[index][0]<=offset:
+            current.update(schedule[index][1]);index+=1
+        yield offset,dict(current)
+    # Wait to the original end; the finally block sends the explicit stop.
+    yield duration,{}
 
 
 def load_motion(path):
@@ -232,9 +247,9 @@ def gazebo_replay(expected, schedule, send, allow_pose_mismatch, instance=INSTAN
 
     origin = last_clock = clock
     last_progress = time.monotonic()
-    print("Replaying by Gazebo simulation clock. Ctrl+C sends zero velocity.", flush=True)
+    print("Replaying at 2 Hz by Gazebo simulation clock. Ctrl+C sends zero velocity.", flush=True)
     try:
-        for offset, velocities in schedule:
+        for offset, velocities in sampled_schedule(schedule):
             while True:
                 current = clock
                 if current < last_clock:

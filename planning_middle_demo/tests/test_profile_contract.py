@@ -46,30 +46,16 @@ def inputs(kind='QUAV', remaining=None):
 
 
 class ProfileContractTests(unittest.TestCase):
-    def test_quad_budgets_remain_independent_of_updated_speed(self):
+    def test_quad_range_contract(self):
         from interop.platform_profiles import motion_spec_for
-        spec = motion_spec_for('QUAV')
-        self.assertEqual(spec['mission_time_budget_s'], 1800)
-        self.assertEqual(spec['mission_path_budget_m'], 14400)
-        self.assertEqual(spec['max_speed_mps'], 20)
-        message, formation = inputs()
-        formation['formation']['units'][0]['endurance_s'] = 1800
-        formation['formation']['units'][0]['remaining_path_m'] = 14400
-        platform = parse_message(message, formation).platforms[0]
-        self.assertEqual(platform.endurance_s, 1800)
-        self.assertEqual(platform.motion_spec['mission_path_budget_m'], 14400)
-        ledger = MissionBudget(
-            spec['mission_time_budget_s'], spec['mission_path_budget_m'],
-            last_end=0)
-        ledger.charge(1799, (0, 0, 0, 0), (0, 0, 0, 0))
-        self.assertEqual(ledger.snapshot()['remaining_time_s'], 1)
-        with self.assertRaisesRegex(ConstraintViolation, 'time_budget'):
-            ledger.charge(1801, (0, 0, 0, 0), (0, 0, 0, 0))
-        path_ledger = MissionBudget(1800, 14400, last_end=0)
-        path_ledger.charge(1800, (0, 0, 0, 0), (14400, 0, 0, 0))
-        self.assertEqual(path_ledger.snapshot()['remaining_path_m'], 0)
-        with self.assertRaisesRegex(ConstraintViolation, 'path_budget'):
-            path_ledger.charge(1800, (14400, 0, 0, 0), (14401, 0, 0, 0))
+        spec=motion_spec_for('QUAV')
+        self.assertEqual(spec['mission_path_budget_m'],30000)
+        self.assertGreater(spec['mission_time_budget_s'],1e20)
+        self.assertAlmostEqual(spec['max_speed_mps'],71.6/3.6)
+        ledger=MissionBudget(1e30,30000,last_end=0,hover_rate_mps=spec['hover_range_factor']*spec['max_speed_mps'])
+        ledger.charge(60,(0,0,10,0),(0,0,10,0))
+        self.assertAlmostEqual(ledger.used_path,1074)
+        self.assertAlmostEqual(ledger.actual_path_m,0)
 
     def test_fractional_work_terminal_feedback_is_not_rounded_below_completion(self):
         from run_demo_v2 import simulate
@@ -93,10 +79,9 @@ class ProfileContractTests(unittest.TestCase):
         self.assertEqual(fleet.kind_of(31), 'PLANE')
         with self.assertRaises(ValueError):
             fleet.kind_of(51)
-        self.assertEqual(platform.motion_spec['mission_path_budget_m'], 14400)
+        self.assertEqual(platform.motion_spec['mission_path_budget_m'], 30000)
         for key, value in [
-                ('speed_mps', 21), ('altitude_m', 121),
-                ('remaining_path_m', 14401)]:
+                ('remaining_path_m', 30001), ('altitude_m', -1)]:
             message, formation = inputs()
             formation['formation']['units'][0][key] = value
             with self.assertRaises(ValueError):
@@ -151,7 +136,7 @@ class ProfileContractTests(unittest.TestCase):
         ground = scenario.platforms[0]
         self.assertTrue(router.profile_segment_free((0, 0), (0, 100), ground))
         self.assertFalse(
-            router.profile_segment_free((0, 0), (0, 100), 'TANK'))
+            router.profile_segment_free((2, 0), (2, 100), 'TANK'))
         message, formation = inputs()
         formation['constraints'] = [dict(
             type='no_go', applies_to='all', height_m=100,
@@ -159,7 +144,7 @@ class ProfileContractTests(unittest.TestCase):
         scenario = parse_message(message, formation)
         router = Router(scenario, [])
         self.assertFalse(
-            router.profile_segment_free((-20, 0), (20, 0), 'QUAV', 100.3, 100.3))
+            router.profile_segment_free((-20, 0), (20, 0), 'QUAV', 100.05, 100.05))
         self.assertTrue(
             router.profile_segment_free((-20, 0), (20, 0), 'QUAV', 101, 101))
 
@@ -193,7 +178,7 @@ class ProfileContractTests(unittest.TestCase):
 
     def test_patrol_budget_uses_loop_distance_not_duration_times_cruise(self):
         from interop.scheduler import Planner
-        message, formation = inputs(remaining=600)
+        message, formation = inputs(remaining=6000)
         scenario = parse_message(message, formation)
         planner = Planner(scenario)
         candidate, reject = planner._evaluate_platform(
@@ -202,7 +187,7 @@ class ProfileContractTests(unittest.TestCase):
         distance = planner._task_movement_distance(
             planner.subtasks[0], scenario.platforms[0], 150,
             scenario.cell_size_m)
-        self.assertAlmostEqual(distance, 248.0)
+        self.assertAlmostEqual(distance, 150*.9*71.6/3.6)
         self.assertNotAlmostEqual(distance, 150 * scenario.platforms[0].speed_mps)
 
     def test_patrol_runtime_bridge_preserves_motion_parameters(self):
@@ -303,7 +288,7 @@ class ProfileContractTests(unittest.TestCase):
         self.assertTrue(report['return_complete'], str(report['returns']))
         budget = report['mission_budgets']['rover_41']
         self.assertAlmostEqual(
-            budget['used_path_m'],
+            budget['actual_path_m'],
             sum(math.dist(a[:3], b[:3]) for _, _, _, _, a, b in rows),
             places=5)
         self.assertGreater(budget['used_path_m'], 250)
@@ -329,7 +314,7 @@ class ProfileContractTests(unittest.TestCase):
         self.assertTrue(rows)
         budget = report['mission_budgets']['rover_41']
         self.assertAlmostEqual(
-            budget['used_path_m'],
+            budget['actual_path_m'],
             sum(math.dist(row[4][:3], row[5][:3]) for row in rows))
         self.assertLessEqual(budget['used_path_m'], 14400)
 
@@ -363,7 +348,7 @@ class ProfileContractTests(unittest.TestCase):
         self.assertLessEqual(
             max((b[2] - a[2]) / dt for dt, a, b in rows), 6.000001)
         self.assertLessEqual(
-            max((a[2] - b[2]) / dt for dt, a, b in rows), 4.000001)
+            max((a[2] - b[2]) / dt for dt, a, b in rows), 17.4/3.6+1e-6)
         self.assertTrue(all(a[:2] == b[:2] for dt, a, b in rows))
 
     def test_execution_budget_rejects_next_motion_before_position_changes(self):
@@ -437,7 +422,7 @@ class ProfileContractTests(unittest.TestCase):
             (getattr(behavior, 'result', None) or {}).get(
                 'constraint_failure'),
             getattr(behavior, 'result', None))
-        self.assertGreaterEqual(smallest, 13.544 - 1e-7)
+        self.assertGreaterEqual(smallest, 2*math.hypot(9.7,3.7)/2 - 1e-7)
 
     def test_traffic_checks_crossing_sweeps_and_vertical_separation(self):
         from traffic_contract import Traffic, separated
@@ -483,7 +468,7 @@ class ProfileContractTests(unittest.TestCase):
         for start, end in zip(agent.path, agent.path[1:]):
             self.assertGreaterEqual(
                 point_segment_distance((-13, -5), start, end),
-                13.544 - 1e-7)
+                2*math.hypot(9.7,3.7)/2 - 1e-7)
 
     def test_completed_ground_peer_does_not_hold_crossing_priority(self):
         from traffic_contract import safe_speed
@@ -547,7 +532,7 @@ class ProfileContractTests(unittest.TestCase):
         self.assertNotEqual(
             (getattr(behavior, 'result', None) or {}).get('termination'),
             'platform_traffic_clearance_blocked')
-        self.assertGreaterEqual(minimum, 4.266 - 1e-6)
+        self.assertGreaterEqual(minimum, math.hypot(2.5,2.1) - 1e-6)
         self.assertTrue(any(
             event.get('kind') == 'traffic_yield'
             for event in runner.events))

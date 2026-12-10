@@ -56,7 +56,7 @@ def ros2_pub_line(command) -> str:
     ROS 2 的 Twist 字段是小写 ``z``（用户给的示例里大写 Z 只是笔误，ROS 2
     会拒绝）；话题按当前配置的完整 ROS 2 控制话题输出。
     """
-    return ('ros2 topic pub -r 20 %s geometry_msgs/msg/Twist '
+    return ('ros2 topic pub -r 2 %s geometry_msgs/msg/Twist '
             '"{linear: {x: %.3f, y: %.3f, z: %.3f}, '
             'angular: {x: %.3f, y: %.3f, z: %.3f}}"'
             % (command.topic, command.linear_x, command.linear_y,
@@ -206,7 +206,7 @@ def build_report(plan: Plan, scenario: Scenario) -> str:
         lines.append("- 单条指令最长 120 s，TRANSIT/HOLD/STOP 分阶段；"
                      "末段 STOP 为显式全零，运行时不依赖超时停车。")
         lines.append("- `ros2_commands.txt` 给出可按 at_s 执行的 `ros2 topic pub "
-                     "-r 20` 命令；`ros2_plan_node.py` 可按 20 Hz 自动发布同一计划。")
+                     "-r 2` 命令；`ros2_plan_node.py` 可按 2 Hz 自动发布同一计划。")
     lines.append("")
 
     lines.append("## 4 未分配与冲突")
@@ -315,7 +315,7 @@ def write_outputs(plan: Plan, scenario: Scenario, out_dir: str,
     ros2_path = os.path.join(out_dir, "ros2_commands.txt")
     with open(ros2_path, "w", encoding="utf-8") as fh:
         fh.write("# 4.2 执行层 → ROS 2 发布命令（话题见下方各条命令）\n")
-        fh.write("# 每条命令按 at_s 排程、持续 duration_s；-r 20 约 20 Hz。\n")
+        fh.write("# 每条命令按 at_s 排程、持续 duration_s；-r 2 约 2 Hz。\n")
         fh.write("# 自动发布可使用同目录 ros2_plan_node.py；本文件保留人工核对命令。\n")
         for command in plan.commands:
             fh.write("# %s  at=%.3f s  duration=%.3f s  phase=%s\n"

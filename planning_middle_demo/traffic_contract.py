@@ -173,7 +173,7 @@ def centre(pose,kind):
     return pose[2] if name in ('PLANE', 'QUAV') else float(envelope(kind)['height_m'])/2
 
 
-def separated(a0,a1,kind_a,b0,b1,kind_b):
+def _turning_clearance(a0,a1,kind_a,b0,b1,kind_b):
     ea,eb=envelope(kind_a),envelope(kind_b)
     vertical=(ea['height_m']+eb['height_m'])/2+ea['vertical_margin_m']+eb['vertical_margin_m']
     name_a=getattr(kind_a,'platform_class',None) or getattr(kind_a,'kind',None) or kind_a
@@ -195,6 +195,14 @@ def separated(a0,a1,kind_a,b0,b1,kind_b):
     norm=vx*vx+vy*vy
     t=max(lo,min(hi,-(x*vx+y*vy)/norm)) if norm>1e-12 else lo
     return math.hypot(x+vx*t,y+vy*t)>=ea['footprint_radius_m']+eb['footprint_radius_m']-1e-7
+
+
+def separated(a0,a1,kind_a,b0,b1,kind_b):
+    from body_geometry import separated as boxes_separated
+    ea,eb=envelope(kind_a),envelope(kind_b)
+    def air(kind):return (getattr(kind,'platform_class',None) or getattr(kind,'kind',None) or str(kind)) in ('PLANE','QUAV')
+    if not air(kind_a) and not air(kind_b):return _turning_clearance(a0,a1,kind_a,b0,b1,kind_b)
+    return boxes_separated(a0,a1,ea,b0,b1,eb,air(kind_a),air(kind_b))
 
 
 def _outside_speed_horizon(agent,other,wanted,v,deceleration,radius,dt):
@@ -511,14 +519,10 @@ def _segment_point_distance(point, start, end):
 
 
 def _peer_segment_free(agent, start, end, peers, buffer_m=0.4):
+    yaw=math.atan2(end[1]-start[1],end[0]-start[0]) if math.dist(start,end)>1e-8 else agent.yaw
     for other in peers:
-        required = peer_corridor_clearance(
-            agent, other, start, end, buffer_m, allow_departure=True)
-        if required is None:
-            continue
-        if _segment_point_distance(
-                (other.x, other.y), start, end) < required - 1e-8:
-            return False
+        pose=(other.x,other.y,other.z,other.yaw)
+        if not separated((*start,agent.z,yaw),(*end,agent.z,yaw),agent,pose,pose,other):return False
     return True
 
 

@@ -6,6 +6,7 @@ from functools import lru_cache
 
 CLASS_NAMES={'UGV':'无人履带战车','TANK':'重型主战坦克','PLANE':'中小型固定翼无人机','QUAV':'小型四旋翼无人机'}
 MOTION_PATHS={
+ 'max_range_m':('range','max_range_m'),'hover_range_factor':('range','hover_range_factor'),'mass_kg':('physical','mass_kg'),
  'max_speed_mps':('planning','max_speed_mps'),'planning_speed_mps':('planning','planning_speed_mps'),
  'min_speed_mps':('turning_rule','min_continuous_speed_mps'),
  'max_accel_mps2':('planning','max_acceleration_mps2'),'max_deceleration_mps2':('planning','max_deceleration_mps2'),
@@ -39,6 +40,8 @@ def binding(kind,key):
     if key.startswith('planning_summary.'):return key[len('planning_summary.'):]
     if key.startswith('kinematic_parameters.'):
         return ALIASES.get(key.split('.')[1],key)
+    if key.startswith('basic_parameters.') and key.split('.')[1] in ('vehicle_mass','combat_mass','max_takeoff_mass','equipped_mass'):return 'physical.mass_kg'
+    if key.startswith('basic_parameters.') and key.split('.')[1] in ('max_driving_range','operational_range','max_range','max_flight_distance'):return 'range.max_range_m'
     sizes={'length':'length_m','overall_length':'length_m','width':'width_m','wingspan':'width_m','height':'height_m'}
     if key.startswith('basic_parameters.') and key.split('.')[1] in sizes:
         return 'envelope.'+sizes[key.split('.')[1]]
@@ -58,7 +61,7 @@ def _put(profile,key,value):
 def _resolve(kind,encoded):
     from .platform_profiles import profile_for
     profile=profile_for(kind);changes={binding(kind,k):v for k,v in json.loads(encoded).items()}
-    valid={f'{s}.{k}' for s in ('basic_parameters','kinematic_parameters','supplementary_parameters','planning','turning_rule','envelope','terrain','flight','launch_recovery') for k in profile.get(s,{})}
+    valid={f'{s}.{k}' for s in ('basic_parameters','kinematic_parameters','supplementary_parameters','planning','turning_rule','envelope','terrain','flight','launch_recovery','physical','range','task_function') for k in profile.get(s,{})}
     for key,value in changes.items():
         key=binding(kind,key)
         if key not in valid or key=='envelope.footprint_radius_m':raise ValueError('未知或派生的平台参数：'+key)
@@ -68,7 +71,7 @@ def _resolve(kind,encoded):
         elif type(old) is bool:
             if type(value) is not bool:raise ValueError('参数须为布尔值：'+key)
         elif isinstance(old,(int,float)) or (old is None and type(value) in (int,float)):
-            if type(value) not in (int,float) or not math.isfinite(value) or value<0:raise ValueError('参数须为非负有限数：'+key)
+            if type(value) not in (int,float) or not math.isfinite(value) or (value<0 and not key.endswith('upper_min_pitch_deg')):raise ValueError('参数须为非负有限数：'+key)
         elif not isinstance(value,str) or len(value)>300:raise ValueError('参数文本格式无效：'+key)
         _put(profile,key,value)
     # Reference rows and collision/motion rows share a single edited value.
@@ -81,6 +84,8 @@ def _resolve(kind,encoded):
         profile['turning_rule']['turn_diameter_ref_m']=2*profile['planning']['min_turn_radius_ref_m']
         if 'turn_diameter' in profile['kinematic_parameters']:
             profile['kinematic_parameters']['turn_diameter']['value']=profile['turning_rule']['turn_diameter_ref_m']
+    from .fused_parameters import configure
+    configure(profile)
     e=profile['envelope'];p=profile['planning'];r=profile['turning_rule']
     if any(e[k]<=0 for k in ('length_m','width_m','height_m')):raise ValueError('平台长宽高须大于0')
     e['footprint_radius_m']=math.hypot(e['length_m'],e['width_m'])/2+e['horizontal_margin_m']
@@ -89,6 +94,12 @@ def _resolve(kind,encoded):
     if r['speed_exponent']<=0 or p['min_turn_radius_ref_m']<=0:raise ValueError('转弯半径与速度指数须大于0')
     if not 0<=r['min_continuous_speed_mps']<=p['planning_speed_mps']<=p['max_speed_mps']:raise ValueError('速度应满足最低持续速度≤任务选定速度≤最高速度')
     if (p.get('min_altitude_agl_m') or 0)>(p.get('max_altitude_agl_m') or 0):raise ValueError('最低高度不能超过最高高度')
+    if profile['range']['max_range_m']<=0 or profile['physical']['mass_kg']<=0:raise ValueError('质量与最大里程须大于0')
+    if not 0<=profile['range']['hover_range_factor']<=1:raise ValueError('悬停系数须在0到1之间')
+    if profile['task_function'].get('upper_min_pitch_deg',0)>profile['task_function'].get('upper_max_pitch_deg',90):raise ValueError('俯仰角范围无效')
+    for key,value in profile['task_function'].items():
+        if key.endswith('_count') and (type(value) is not int or value<0):raise ValueError('弹药数量须为非负整数')
+        if '_fov_' in key and not 0<value<=360:raise ValueError('摄像机视角须在0到360度之间')
     return profile
 
 def resolved_profile(kind,overrides=None):
@@ -102,7 +113,7 @@ def _runtime_resolved(kind,encoded):
     spec=json.loads(encoded);profile=profile_for(kind)
     for field,(section,key) in MOTION_PATHS.items():
         if field in spec:profile[section][key]=spec[field]
-    for section in ('envelope','terrain','flight','launch_recovery'):
+    for section in ('envelope','terrain','flight','launch_recovery','task_function'):
         if section in spec:profile[section].update(spec[section])
     return profile
 
@@ -115,7 +126,7 @@ def runtime_profile(platform):
     if not spec:return _resolve(kind,'{}')
     cached=getattr(platform,'_runtime_profile',None)
     if cached and cached[0] is spec:return cached[1]
-    relevant={k:v for k,v in spec.items() if k in MOTION_PATHS or k in ('envelope','terrain','flight','launch_recovery')}
+    relevant={k:v for k,v in spec.items() if k in MOTION_PATHS or k in ('envelope','terrain','flight','launch_recovery','task_function')}
     profile=_runtime_resolved(kind,json.dumps(relevant,sort_keys=True))
     if spec:platform._runtime_profile=(spec,profile)
     return profile
@@ -126,6 +137,7 @@ def apply_configuration(formation,overrides):
     result=deepcopy(formation);profiles={kind:resolved_profile(kind,overrides) for kind in overrides}
     if result.get('meta') is not None and not isinstance(result['meta'],dict):raise ValueError('编成元数据须为对象')
     result.setdefault('meta',{})['platform_parameter_overrides']=deepcopy(overrides)
+    result['meta']['platform_parameter_revision']='fusion-20261210'
     for unit in result['formation']['units']:
         kind=unit['platform_class']
         if kind not in profiles:continue

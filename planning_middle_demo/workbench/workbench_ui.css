@@ -100,3 +100,28 @@ main{margin:0 auto;max-width:1800px;padding:16px 24px 0}.run-strip{margin-bottom
 .platform-duty p{margin:4px 0}
 .platform-duty small{font-size:10px;color:#86978b}
 .platform-task-order .order-head{flex-direction:row;justify-content:space-between;align-items:center}
+
+/* UE5 publication uses the shared workbench dialog and button styles. */
+#ue5-publish-dialog{width:640px;max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);overflow:auto}
+#ue5-publish-dialog .dialog-heading{align-items:center;gap:16px}
+#ue5-publish-dialog .dialog-heading h2{margin:0}
+#ue5-publish-dialog .dialog-heading .icon-button{flex:none;margin:0}
+#ue5-publish-dialog .form-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+#ue5-publish-dialog .field{min-width:0;font-size:12px}
+#ue5-publish-dialog .field input{box-sizing:border-box;width:100%;min-width:0;padding:10px 12px;border:1px solid #dce8d8;border-radius:6px;color:var(--ink);background:#fcfefa;font:inherit;font-size:14px;line-height:1.5}
+#ue5-publish-dialog .field input[readonly]{background:#f3f6f3;color:#718579}
+#ue5-publish-dialog .field input:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+#ue5-publish-dialog .ue5-publish-options{display:grid;gap:14px;padding:22px 26px}
+#ue5-publish-dialog .check{display:flex;align-items:flex-start;gap:9px;font-size:13px;line-height:1.6;cursor:pointer}
+#ue5-publish-dialog .check input{flex:none;margin:4px 0 0;accent-color:var(--green)}
+#ue5-publish-dialog .check span{min-width:0;overflow-wrap:anywhere}
+#ue5-publish-dialog .report-actions{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:10px;padding:18px 26px}
+#ue5-publish-dialog .report-actions .button{width:100%;min-width:0;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;font-size:13px}
+#ue5-publish-dialog .ue5-publish-status{margin:0;padding:0 26px 22px;color:#718579;font-size:12px;line-height:1.7;overflow-wrap:anywhere}
+@media(max-width:480px){
+  #ue5-publish-dialog .dialog-heading{padding:18px}
+  #ue5-publish-dialog .form-grid{grid-template-columns:1fr;gap:0;margin:0 18px}
+  #ue5-publish-dialog .ue5-publish-options{padding:20px 18px}
+  #ue5-publish-dialog .report-actions{grid-template-columns:1fr;padding:16px 18px}
+  #ue5-publish-dialog .ue5-publish-status{padding:0 18px 18px}
+}

@@ -717,7 +717,8 @@ class Planner(object):
         if wait_s <= EPS:
             return 0.0, 0.0
         if platform.motion_spec.get('can_stop_on_route'):
-            return 0.0, 0.0
+            from .fused_parameters import hover_rate
+            return (wait_s*hover_rate(platform.motion_spec) if getattr(platform,'altitude_m',0)>0 else 0.), 0.0
         return wait_s*platform.speed_mps, wait_s
 
     def _task_movement_distance(self, subtask: Subtask,
@@ -742,8 +743,10 @@ class Planner(object):
                     math.dist(a, b)*scale_m
                     for a, b in zip(
                         checkpoints, checkpoints[1:] + checkpoints[:1]))
-                return perimeter_m*cycles
-        return max(0.0, duration_s)*platform.speed_mps
+                from .fused_parameters import hover_rate
+                return max(perimeter_m*cycles, duration_s*hover_rate(platform.motion_spec))
+        from .fused_parameters import hover_rate
+        return max(0.0, duration_s)*max(platform.speed_mps,hover_rate(platform.motion_spec))
 
     def _mark_processed(self, subtask: Subtask) -> None:
         """一个槽位处理完（分配或未分配）就登记；整组处理完再释放预留。

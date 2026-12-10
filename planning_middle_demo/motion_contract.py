@@ -19,12 +19,18 @@ class MissionBudget:
     used_path: float = 0.0
     last_end: float = None
     exhausted: str = None
+    hover_rate_mps: float = 0.0
+    actual_path_m: float = 0.0
+    hover_path_m: float = 0.0
+    airborne: bool = False
 
     def charge(self, end_s, before, after, commit=True):
         elapsed = max(0.0, end_s - (self.last_end if self.last_end is not None else end_s))
         distance = math.dist(before[:3], after[:3])
+        hovering = (self.hover_rate_mps*elapsed if distance<=1e-6 and min(before[2],after[2])>1e-6 else 0.0)
+        charged = distance + hovering
         reason = ('mission_time_budget_exceeded' if self.used_time + elapsed > self.time_limit + 1e-7
-                  else 'mission_path_budget_exceeded' if self.used_path + distance > self.path_limit + 1e-7
+                  else 'mission_path_budget_exceeded' if self.used_path + charged > self.path_limit + 1e-7
                   else None)
         if reason:
             if commit:
@@ -33,24 +39,27 @@ class MissionBudget:
         if not commit:
             return
         self.used_time += elapsed
-        self.used_path += distance
+        self.used_path += charged
+        self.actual_path_m += distance
+        self.hover_path_m += hovering
+        self.airborne = after[2]>1e-6
         self.last_end = end_s
 
     def pause_until(self, end_s):
-        """Advance the clock across an explicit cooperative wait.
-
-        The scheduler treats synchronized waiting by stoppable platforms as
-        zero-cost. Runtime accounting must use the same rule or a platform can
-        be declared exhausted while it is merely holding a station for a
-        slower teammate.
-        """
+        """Advance cooperative waiting; airborne hovering consumes equivalent range."""
+        if self.last_end is not None and self.airborne and self.hover_rate_mps:
+            amount=max(0.,float(end_s)-self.last_end)*self.hover_rate_mps
+            if self.used_path+amount>self.path_limit+1e-7:
+                self.exhausted='mission_path_budget_exceeded'
+                raise ConstraintViolation(self.exhausted)
+            self.used_path+=amount;self.hover_path_m+=amount
         if self.last_end is None:
             self.last_end = float(end_s)
         else:
             self.last_end = max(float(self.last_end), float(end_s))
 
     def snapshot(self):
-        return dict(used_time_s=self.used_time, used_path_m=self.used_path,
+        return dict(used_time_s=self.used_time, used_path_m=self.used_path, actual_path_m=self.actual_path_m, hover_path_m=self.hover_path_m,
                     remaining_time_s=max(0.0, self.time_limit-self.used_time),
                     remaining_path_m=max(0.0, self.path_limit-self.used_path),
                     exhausted=self.exhausted)

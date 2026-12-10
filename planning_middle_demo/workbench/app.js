@@ -429,7 +429,7 @@ function platformCardValues(w,p){
     battery:num(p.battery),recent:card.recent,action:card.action};
 }
 function platformCardHtml(w,p,activity){
-  const values=platformCardValues(w,p),name=w.name&&w.name!==w.pid&&w.name!==no(w.pid)?' · '+w.name:'';
+  const values=platformCardValues(w,p),name=w.name&&!/^(?:UGV|TANK|PLANE|QUAV|robot|rover)[-_]\d+$/i.test(w.name)&&w.name!==w.pid&&w.name!==no(w.pid)?' · '+w.name:'';
   const fields={position:'位置',altitude:'高度',battery:'模型电量',recent:'最近作业',action:'动作阶段'};
   return `<article class="platform-tile platform-execution-tile" data-platform-card="${esc(w.pid)}"><h3><i style="background:${taskColor(activeWorkerJob(w))}"></i><button class="text-button" data-worker="${esc(w.pid)}" data-locate>${esc(no(w.pid)+name)}</button><span data-platform-field="status">${esc(values.status)}</span></h3><p>${esc(kindNames[w.kind]||w.kind_name)} · ${esc(w.kind)}</p><p class="platform-current-task"><span class="platform-availability ${activity.dispatched?'is-dispatched':''}">${activity.dispatched?'已派出':'未派出'}</span> · <span class="platform-execution-label">${esc(activity.jobId?activity.jobId+' · '+activity.label:activity.label)}</span></p><dl>${Object.entries(fields).map(([key,label])=>`<div><dt>${label}</dt><dd data-platform-field="${key}">${esc(values[key])}</dd></div>`).join('')}</dl><details class="platform-process"><summary>执行过程</summary><div class="platform-process-body"></div></details></article>`;
 }
@@ -605,7 +605,7 @@ async function loadRun(id,autoplay=false){
     const data=await api('/api/runs/'+encodeURIComponent(id));if(token!==state.loadToken)return;
     if(wasLive){displayRun(data,{keepView:true});return true;}
     for(const id of ['play','restart','step-back','step-next','jump-end','speed','scrubber'])$('#'+id).disabled=false;state.livePositions=null;state.liveFrame=null;
-    state.run=data;state.selectedTaskId=data.report.jobs[0]?.job_id||null;window.WorkbenchUI?.reset();
+    state.run=data;window.WorkbenchPlatforms.registerRun(data);state.selectedTaskId=data.report.jobs[0]?.job_id||null;window.WorkbenchUI?.reset();
     let mapNote=$('#scene-map-note');if(!mapNote){mapNote=document.createElement('div');mapNote.id='scene-map-note';mapNote.className='scene-map-note';document.querySelector('.map-legend').after(mapNote);}
     mapNote.textContent=data.scene_map?.note||data.geometry_note||'';
 document.body.classList.toggle('recording-data',!!data.report.recording);state.t=0;state.focus=null;state.zoom=1;state.frames=makeFrames(data);state.eventRows=data.trace.map((e,index)=>{if(e.kind==='behavior_event'&&e.event&&e.event.job_id&&!e.job_id)e={...e,job_id:e.event.job_id};return {...e,index};}).filter(e=>events[e.kind]&&!(e.kind==='behavior_event'&&['behavior_structure','behavior_detail','approach_route','relay_target_sample','recon_target_sample','return_sample','air_wait_sample'].includes(e.event?.kind)));lastEventKey='';

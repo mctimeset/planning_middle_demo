@@ -144,6 +144,8 @@
   function html(run, worker, time, pose) {
     const data = snapshot(run, worker, time, pose);
     const phase=data.label;
+    const budget=(data.rows||[]).slice().reverse().find(r=>r.sim_s<=time&&r.event?.mission_budget)?.event.mission_budget;
+    const rangeHtml=budget?'<dl class="platform-process-metrics">'+[['实际里程',budget.actual_path_m],['悬停等效里程',budget.hover_path_m],['剩余里程',budget.remaining_path_m]].map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+number(value)+' m</dd></div>').join('')+'</dl>':'';
     const displayedTasks = data.tasks.length ? data.tasks : data.plannedTasks;
     const roles = displayedTasks.map(t => esc(t.subtask_id) + ' · ' + esc(window.WorkbenchPlatforms.role(t.role)));
     const windowText = displayedTasks[0]?.window || (data.job?.window ?
@@ -183,7 +185,7 @@
        ['受领后经过', data.elapsed_s == null ? '—' : number(data.elapsed_s) + ' s'],
        ['最近反馈', data.feedback_s == null ? '—' : number(data.feedback_s) + ' s']]
       .map(([label, value]) => '<div><dt>' + label + '</dt><dd>' + esc(value) + '</dd></div>').join('') +
-      '</dl><h4 class="platform-process-heading">动作时间线</h4><div class="platform-process-events">' +
+      '</dl>'+rangeHtml+'<h4 class="platform-process-heading">动作时间线</h4><div class="platform-process-events">' +
       (events || '<p class="muted">当前时刻尚无本平台执行事件。</p>') +
       '</div><details class="platform-process-extra"><summary>位置与反馈工作量</summary><p>当前位置 '+
       (pose?number(pose.x)+', '+number(pose.y)+' · z '+number(pose.z):'未记录')+'</p><p>已反馈工作量 '+number(data.progress)+

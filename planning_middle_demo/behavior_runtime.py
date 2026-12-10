@@ -1933,9 +1933,7 @@ class BehaviorRunner:
                         router = (self._air_router() if agent.can_climb
                                   else getattr(self.nav, 'route_router', None))
                         if (router is not None
-                                and not router.profile_segment_free(
-                                    before[:2], after[:2], agent,
-                                    before[2], after[2])):
+                                and not router.profile_pose_free(before,after,agent)):
                             raise ConstraintViolation(
                                 'platform_envelope_blocked')
                         if self.transition_guard:

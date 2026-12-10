@@ -33,13 +33,14 @@ def motion():
 class NativeEnvironment:
     def __init__(self, position=0, moving=True):
         self.wall=0.; self.sim=0.; self.position=position; self.moving=moving
-        self.clock_callback=None; self.sent=[]
+        self.clock_callback=None; self.sent=[]; self.sent_at=[]
         env=self
         class Twist:
             def __init__(self): self.linear=NS(x=0,y=0,z=0); self.angular=NS(x=0,y=0,z=0)
         class Publisher:
             def has_connections(self): return True
             def publish(self,message):
+                env.sent_at.append(env.sim)
                 env.sent.append((message.linear.x,message.linear.y,message.linear.z,
                                  message.angular.x,message.angular.y,message.angular.z))
                 return True
@@ -105,8 +106,8 @@ class GazeboReplayTests(unittest.TestCase):
                 path.write_text(json.dumps(bad),encoding='utf-8')
                 with self.assertRaises(ValueError): replay.load_motion(path)
 
-    def native(self,env,send=True,allow=False):
-        schedule=[(0,{'robot_001':(1,0,0,0,0,0)}),(.1,{'robot_001':replay.ZERO})]
+    def native(self,env,send=True,allow=False,schedule=None):
+        if schedule is None:schedule=[(0,{'robot_001':(1,0,0,0,0,0)}),(.1,{'robot_001':replay.ZERO})]
         with patch.dict(sys.modules,env.modules), patch.object(replay,'time',env), \
              patch.dict('os.environ',GAZEBO_INSTANCE_ID='container_00',GZ_PARTITION='test'),redirect_stdout(io.StringIO()):
             replay.gazebo_replay({'robot_001':(0,0,0,0)},schedule,send,allow)
@@ -124,6 +125,14 @@ class GazeboReplayTests(unittest.TestCase):
         env=NativeEnvironment(moving=False)
         with self.assertRaisesRegex(RuntimeError,'stopped advancing'): self.native(env)
         self.assertEqual(env.sent[-1],replay.ZERO)
+
+    def test_dense_source_is_published_at_two_hz(self):
+        schedule=[(i/10,{'robot_001':(i+1,0,0,0,0,0)}) for i in range(12)]
+        schedule.append((1.2,{'robot_001':replay.ZERO}))
+        env=NativeEnvironment();self.native(env,schedule=schedule)
+        self.assertEqual([v[0] for v in env.sent],[1,6,11,0])
+        for actual,expected in zip(env.sent_at,[0,.5,1,1.2]):self.assertAlmostEqual(actual,expected,delta=.004)
+        self.assertEqual(schedule[1][0],.1)
 
     def test_gui_cancel_cleans_only_own_temporary_files(self):
         fake=ModuleType('fcntl')
