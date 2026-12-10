@@ -182,7 +182,7 @@ class ContainmentBehaviorTests(unittest.TestCase):
                 "p1": "boundary:1/1",
                 "p2": "gate:G1",
                 "p3": "intercept:standby",
-            }),
+            }, patrol_enabled=True),
         )
         self.assertTrue(b.nav.free(b.posts["p2"]))
         for t in (0.0, 11.25, 22.5, 33.75):
@@ -315,7 +315,7 @@ class ContainmentBehaviorTests(unittest.TestCase):
         """在岗不等于钉在原地：沿负责的段巡视，但始终在自己的段内。"""
         behavior = ContainmentBehavior(
             dict(job_id="T1", pos=[50, 50]), _Nav(), ["p1", "p2", "p3"],
-            _params(duration_s=120.0))
+            _params(duration_s=120.0, patrol_enabled=True))
         poses = {pid: (behavior.posts[pid][0], behavior.posts[pid][1], 0.0)
                  for pid in behavior.pids}
         boundary = next(pid for pid in behavior.pids
@@ -339,7 +339,7 @@ class ContainmentBehaviorTests(unittest.TestCase):
                  'p3': 'intercept:standby', 'p4': 'reserve:standby'}
         behavior = ContainmentBehavior(
             dict(job_id='T1', pos=[50, 50]), _Nav(), list(roles),
-            _params(roles=roles, duration_s=120.0))
+            _params(roles=roles, duration_s=120.0, patrol_enabled=True))
         behavior.speeds = {pid: 8.0 for pid in roles}
         poses = {pid: (*point, 0.0) for pid, point in behavior.posts.items()}
         mobile = ('p3', 'p4')

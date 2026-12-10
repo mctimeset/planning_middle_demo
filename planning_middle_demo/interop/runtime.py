@@ -234,7 +234,10 @@ def _sec_behavior_params(task: Task) -> Optional[Dict[str, Any]]:
                 "reserve_post", "intruders", "target_start_mode", "max_leak_rate", "rotation_s",
                 "occupancy_tolerance_s", "boundary_sample_m",
                 "air_altitude_m", "air_orbit_radius_m", "air_orbit_period_s",
-                "air_speed_mps", "air_capabilities", "air_unit", "max_steps"):
+                "air_speed_mps", "air_capabilities", "air_unit", "max_steps",
+                "patrol_enabled", "patrol_speed_mps", "patrol_period_s",
+                "gate_patrol_period_s", "standby_loop_radius_m",
+                "outer_patrol_radius_m", "outer_patrol_margin_m"):
         if key in params:
             out[key] = params[key]
     out["roles"] = params.get("roles") or {}
