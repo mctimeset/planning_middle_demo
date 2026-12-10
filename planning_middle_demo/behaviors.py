@@ -7640,6 +7640,11 @@ class KeepBehavior(Behavior):
         control_lost_after_s=30.0,
         min_hold_ratio=0.9,
         max_control_interruption_s=30.0,
+        # 阵位满编：每个下发的 post:* 席位都必须有平台且真正到达。只有
+        # 计划层显式降编（roles.post / max_units）产生的 optional_posts 才
+        # 允许留空，并在结算里注明“按规则留空”。
+        require_all_posts=True,
+        post_reassign_after_s=30.0,
     )
 
     def __init__(self, job, nav, pids, params=None, site=None):
@@ -7705,6 +7710,13 @@ class KeepBehavior(Behavior):
                             for item in self.positions}
         self.min_on_post = min(max(1, int(p.get('min_on_post') or 2)),
                                len(self.positions))
+        self.optional_posts = [str(item) for item in
+                               (p.get('optional_posts') or [])
+                               if str(item) in self.post_ids]
+        self.post_vacancy_reason = p.get('post_vacancy_reason')
+        self.required_posts = [post_id for post_id in self.post_ids
+                               if post_id not in self.optional_posts]
+        self.require_all_posts = bool(p.get('require_all_posts', True))
 
         stations = dict(p.get('stations') or {})
         self.reserve_point = self._snap(
@@ -7747,6 +7759,12 @@ class KeepBehavior(Behavior):
         self.post_slots = {}
         self.role = {}
         self._assign_roles()
+        self._original_role = dict(self.role)
+        self.post_ever_manned = {post_id: False for post_id in self.post_ids}
+        self.post_last_distance = {}
+        self.post_unfilled_reported = set()
+        self.post_reassign_done = set()
+        self.post_reassignments = []
         self.on_post = {}
         # 游走相位按平台错开，避免所有阵位同手同脚一起走。
         self.patrol_phase = {pid: (index * 1.9) % (2 * math.pi)
@@ -7844,6 +7862,9 @@ class KeepBehavior(Behavior):
             patrol_speed_mps=(self.patrol_speed if self.patrol_enabled else None),
             patrol_period_s=(self.patrol_period if self.patrol_enabled else None),
             post_tolerance_m=self.post_tolerance,
+            required_posts=list(self.required_posts),
+            optional_posts=list(self.optional_posts),
+            post_vacancy_reason=self.post_vacancy_reason,
             scope=HL_SCOPE_NOTE,
         )
         self.set_phase('机动')
@@ -8254,6 +8275,7 @@ class KeepBehavior(Behavior):
         self._refresh_on_post(poses)
         self._track_posts(t)
         self._track_control(poses, t, dt)
+        self._audit_post_fill(poses, t)
         self._track_observation(poses, t, dt)
         if not self.done:
             self._step_enemy(poses, t)
@@ -8325,6 +8347,111 @@ class KeepBehavior(Behavior):
                 distance(tuple(poses[pid])[:2], point) <= area
                 for point in station_points
             )
+            if post_id:
+                self.post_last_distance[post_id] = round(
+                    distance(tuple(poses[pid])[:2],
+                             tuple(self.post_point[post_id])), 2)
+                if self.on_post[pid]:
+                    self.post_ever_manned[post_id] = True
+
+    def _post_unfilled_rows(self):
+        """Required post seats that were never actually occupied.
+
+        ``min_on_post`` is only a control threshold.  It must not hide a
+        declared seat that never received a platform, otherwise a four-seat
+        hold can "succeed" with three platforms while the fourth position is
+        permanently empty.
+        """
+        rows = []
+        for post_id in self.post_ids:
+            if post_id in self.optional_posts:
+                continue
+            if self.post_ever_manned.get(post_id):
+                continue
+            pid = self.post_owner.get(post_id)
+            if not pid:
+                reason = '未分配平台（兵力/角色不足）'
+            elif pid in self.lost_pids:
+                reason = '平台失联'
+            else:
+                reason = '平台已指派但未到位'
+            distance_m = self.post_last_distance.get(post_id)
+            if distance_m is not None and pid:
+                reason += '，最近距离 %.1f m' % distance_m
+            rows.append(dict(post_id=post_id, assigned_pid=pid,
+                             reason=reason, last_distance_m=distance_m))
+        return rows
+
+    def _post_reassign_candidate(self, post_id):
+        """Choose a mobile/prepared platform that can take over a vacant seat."""
+        point = self.post_point[post_id]
+        candidates = []
+        for pid in self.pids:
+            if pid in self.lost_pids or self.post_of_pid.get(pid):
+                continue
+            if self._role_kind(pid) not in ('reserve', 'support', 'relay'):
+                continue
+            pose = (getattr(self, '_latest_poses', {}) or {}).get(pid)
+            if pose is None:
+                continue
+            candidates.append((distance(tuple(pose)[:2], tuple(point)), pid))
+        if not candidates:
+            return None
+        return min(candidates)[1]
+
+    def _reassign_post(self, post_id, incoming, t, reason):
+        outgoing = self.post_owner.get(post_id)
+        if outgoing == incoming:
+            return
+        if outgoing:
+            self.post_of_pid.pop(outgoing, None)
+            self.post_slots.pop(outgoing, None)
+            restored = self._original_role.get(outgoing)
+            if self._role_kind(outgoing) == 'post' or restored is None:
+                restored = 'reserve:standby'
+            self.role[outgoing] = restored
+        self.post_owner[post_id] = incoming
+        self.post_of_pid[incoming] = post_id
+        self.role[incoming] = 'post:%s' % post_id
+        self.post_slots.pop(incoming, None)
+        self.post_reassign_done.add(post_id)
+        row = dict(post_id=post_id, outgoing=outgoing, incoming=incoming,
+                   reason=reason, at=round(t, 2))
+        self.post_reassignments.append(row)
+        self.emit('post_reassigned', **row)
+        self._log(t, 'post_reassigned', post_id=post_id,
+                  outgoing=outgoing, incoming=incoming, reason=reason)
+
+    def _audit_post_fill(self, poses, t):
+        """Report or repair a declared seat that is still empty after control.
+
+        A reserve/support/relay platform is rolled into the vacant seat first.
+        If none exists, the seat is recorded as unfilled; the final verdict
+        then fails/degrade instead of letting ``min_on_post`` mask it.
+        """
+        if self.control_established_at is None:
+            return
+        if t - float(self.control_established_at) < float(
+                self.params.get('post_reassign_after_s') or 30.0):
+            return
+        for row in self._post_unfilled_rows():
+            post_id = row['post_id']
+            if post_id in self.post_reassign_done:
+                continue
+            incoming = self._post_reassign_candidate(post_id)
+            if incoming:
+                self._reassign_post(post_id, incoming, t, row['reason'])
+                continue
+            if post_id in self.post_unfilled_reported:
+                continue
+            self.post_unfilled_reported.add(post_id)
+            unfilled = dict(row)
+            unfilled['reason'] = (row['reason']
+                                  + '；无可用机动/预备平台可改派')
+            self.emit('post_unfilled', **unfilled)
+            self._log(t, 'post_unfilled', post_id=post_id,
+                      assigned_pid=row.get('assigned_pid'),
+                      reason=unfilled['reason'])
 
     def _post_target(self, pid, t):
         """在岗游走目标：在阵位前方沿"朝向的垂线"左右踱步。
@@ -9244,6 +9371,19 @@ class KeepBehavior(Behavior):
             row['leave_s'] = round(t, 2)
             row['duration_s'] = round(t - row['enter_s'], 2)
         self._open_intervals = {}
+        unfilled = self._post_unfilled_rows()
+        for row in unfilled:
+            post_id = row['post_id']
+            if post_id in self.post_unfilled_reported:
+                continue
+            self.post_unfilled_reported.add(post_id)
+            self.emit('post_unfilled', **row)
+            self._log(t, 'post_unfilled', post_id=post_id,
+                      assigned_pid=row.get('assigned_pid'),
+                      reason=row.get('reason'))
+        required_total = max(1, len(self.required_posts))
+        self.unfilled_posts = [row['post_id'] for row in unfilled]
+        self.unassigned_subtasks = len(unfilled)
         hold_span = max(self.hold_elapsed, 1e-6)
         metrics = dict(
             key_point=[round(v, 2) for v in self.key_point],
@@ -9271,6 +9411,15 @@ class KeepBehavior(Behavior):
             air_watch_ratio=round(min(1.0, self.air_watch_s
                                       / max(hold_span, 1e-6)), 4),
             min_on_post=self.min_on_post,
+            required_posts=list(self.required_posts),
+            optional_posts=list(self.optional_posts),
+            post_vacancy_reason=self.post_vacancy_reason,
+            unfilled_posts=list(self.unfilled_posts),
+            unassigned_subtasks=self.unassigned_subtasks,
+            post_coverage_ratio=round(
+                (len(self.required_posts) - len(unfilled))
+                / float(required_total), 4),
+            post_reassignments=[dict(item) for item in self.post_reassignments],
             hold_criteria=self.criteria,
             hold_criteria_label=HL_CRITERIA_LABELS[self.criteria],
             patrol_enabled=self.patrol_enabled,
@@ -9347,6 +9496,26 @@ class KeepBehavior(Behavior):
                           float(p['max_control_interruption_s']),
                           metrics['control_interruption_s']
                           <= float(p['max_control_interruption_s'])))
+        missing_posts = [post_id for post_id in self.required_posts
+                         if not self.post_ever_manned.get(post_id)]
+        missing_rows = {row['post_id']: row
+                        for row in self._post_unfilled_rows()}
+        if missing_posts:
+            note = '；'.join(
+                '%s（%s）' % (post_id, missing_rows.get(post_id, {})
+                             .get('reason', '未到位'))
+                for post_id in missing_posts)
+        elif self.optional_posts:
+            note = '按规则留空：%s（%s）' % (
+                '/'.join(self.optional_posts),
+                self.post_vacancy_reason or '显式降编')
+        else:
+            note = None
+        items.append(item(
+            'post_coverage', '阵位满编（每个必需 post 有平台且到达）',
+            len(self.required_posts) - len(missing_posts),
+            len(self.required_posts), not missing_posts,
+            required=bool(self.require_all_posts), note=note))
         gap_need = float(p['observation_gap_max_s'])
         items.append(item('observation_gap_max_s', '最长观察中断(s)',
                           metrics['observation_gap_max_s'], gap_need,
@@ -9460,6 +9629,11 @@ class KeepBehavior(Behavior):
             coverage=round(self._last_coverage, 3),
             coverage_gaps=list(getattr(self, '_last_gaps', [])),
             air=list(getattr(self, 'air_pids', [])),
+            required_posts=list(self.required_posts),
+            optional_posts=list(self.optional_posts),
+            post_ever_manned=dict(self.post_ever_manned),
+            unfilled_posts=[row['post_id']
+                            for row in self._post_unfilled_rows()],
             handover=(dict(self.handover) if self.handover else None),
             reinforce=(dict(self.reinforce) if self.reinforce else None),
             suppressed=sorted(self.suppressed),

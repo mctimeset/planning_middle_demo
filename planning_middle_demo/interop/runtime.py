@@ -267,7 +267,8 @@ def _hld_behavior_params(
     """
     if task.task_type != "T-HLD":
         return None
-    from .templates import hld_key_point, hld_positions, hld_stations
+    from .templates import (hld_key_point, hld_positions, hld_stations,
+                            _crop_hld_roles, _hld_role_counts)
     key_point = hld_key_point(task)
     positions = hld_positions(task)
     if key_point is None or not positions:
@@ -283,6 +284,18 @@ def _hld_behavior_params(
                                    params.get("duration_s", 600.0))),
         site=[float(key_point[0]), float(key_point[1])],
     )
+    # 计划层显式降编（roles.post / max_units）会少发 post 子任务；这是
+    # 唯一允许阵位留空的情况。执行层必须拿到同一份口径，才能区分
+    # “按规则留空”与“该到未到”。
+    counts = _hld_role_counts(task, len(positions))
+    if task.max_units is not None:
+        _crop_hld_roles(counts, max(1, int(task.max_units)))
+    optional_posts = [str(item['id']) for item in positions[counts['post']:]]
+    if optional_posts:
+        out['optional_posts'] = optional_posts
+        out['post_vacancy_reason'] = (
+            '按显式 roles.post=%d / max_units=%s 降编，阵位留空'
+            % (counts['post'], task.max_units))
     for key in ("hold_criteria", "min_on_post", "observation_gap_max_s",
                 "observation_ring_m", "observation_samples", "sensor_radius_m",
                 "relief", "reinforce", "withdraw", "enemy_events",
