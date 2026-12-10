@@ -54,6 +54,11 @@ def corridor_width(router, agents, point, tangent, max_width, samples=6):
 def adapt_plan(plan,agents,router,merge=None,intent=None):
     """Bounded coarse tests; no Router.route call and no per-tick inspection."""
     from formation_motion import _at, sample, clear, length, thin_path, isolate_straights
+    if intent is not None:
+        intent = str(intent).strip().lower()
+        if intent not in ('search', 'transit'):
+            raise ValueError("formation_intent 必须是 search/transit，收到 %r"
+                             % intent)
     if len(agents)<2 or plan.join_searches:return plan
     order=list(plan.paths);count=len(order);reference=sample(plan.reference,8.0)
     arcs=[0.0]

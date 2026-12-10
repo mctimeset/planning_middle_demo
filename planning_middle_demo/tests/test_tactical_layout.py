@@ -91,6 +91,23 @@ class TacticalFormationTests(unittest.TestCase):
         self.assertEqual(plan.preferred_shape, 'fingertip')
         self.assertIsNone(plan.layout_audit['intent'])
 
+    def test_unknown_formation_intent_is_rejected(self):
+        crew = agents()
+        nav = scene()
+        with self.assertRaises(ValueError):
+            build_plan(crew, {p: (1000, 0) for p in crew},
+                       nav.route_router, 'bad-intent', intent='assault')
+
+    def test_formation_intent_is_normalized(self):
+        crew = agents('PLANE')
+        nav = scene()
+        plan = build_plan(crew, {p: (1000, 0) for p in crew},
+                          nav.route_router, 'normalized-intent',
+                          intent=' SEARCH ')
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.layout_audit['intent'], 'search')
+        self.assertEqual(plan.preferred_shape, 'line')
+
     def test_patrol_sectors_are_audited_not_equal_split(self):
         nav = NavMap((-2000, -2000, 2000, 2000), [])
         loop = [[-200, -200], [200, -200], [200, 200], [-200, 200]]

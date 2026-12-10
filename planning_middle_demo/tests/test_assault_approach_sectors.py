@@ -149,6 +149,25 @@ class AssaultApproachSectorTests(unittest.TestCase):
         second = _behavior(staging)
         self.assertEqual(first._approach_pairs, second._approach_pairs)
 
+    def test_manual_objective_override_is_excluded_from_pairing(self):
+        staging = {'t1': [0.0, 120.0], 't2': [104.0, -60.0],
+                   't3': [-104.0, -60.0]}
+        objectives = {'t1': [0.0, 20.0]}
+        behavior = _behavior(staging, objectives)
+        self.assertEqual(
+            behavior._assault_target('t1', behavior.objective, 'objective'),
+            [0.0, 20.0], '人工覆盖席位坐标必须原样保留')
+        self.assertNotIn('t1', behavior._approach_pairs,
+                         '人工覆盖席位不参与自动保序配对')
+        self.assertIn('t2', behavior._approach_pairs)
+        self.assertIn('t3', behavior._approach_pairs)
+        members = behavior.metrics['assault_approach']['members']
+        self.assertEqual(members['t1']['source'], 'planner_contract')
+        warning_pids = [event.get('pid') for event in behavior.history
+                        if event['kind'] == 'assault_approach_warning']
+        self.assertNotIn('t1', warning_pids,
+                         '进入侧人工席位不应被误报警告')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -13,6 +13,19 @@ from vehicle_kinematics import limits_for, clamp_angle
 from motion_contract import envelope
 
 ASSEMBLY_LIMIT_S = 120.0
+FORMATION_INTENTS = ('search', 'transit')
+
+
+def _validated_intent(intent):
+    """闭集校验任务意图；None 保持旧几何偏好。"""
+    if intent is None:
+        return None
+    value = str(intent).strip().lower()
+    if value not in FORMATION_INTENTS:
+        raise ValueError(
+            "formation_intent 必须是 %s，收到 %r"
+            % ('/'.join(FORMATION_INTENTS), intent))
+    return value
 
 
 def length(path):
@@ -347,6 +360,7 @@ def build_plan(agents, goals, router, formation_id, reference=None, release_m=0.
     A failed lateral fit uses the same trunk as a column; it never re-searches
     the complete route for each member.
     """
+    intent = _validated_intent(intent)
     if len(agents)<2 or len({domain(a) for a in agents.values()})!=1:
         return None
     if any(p not in goals for p in agents):return None
