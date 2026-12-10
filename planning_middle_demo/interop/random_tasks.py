@@ -903,16 +903,20 @@ def randomize_message(
                         or (initial_box is not None and
                             _box_gap(_box(area),initial_box) < minimum_initial_gap)):
                     continue
+            box = placement_box(trial)
+            # A large region can cover the parked fleet even if its center
+            # is far away. This exclusion is mandatory, including fallback.
+            if initial_box is not None and _box_gap(box, initial_box) < minimum_initial_gap:
+                continue
+            if any(not _inside_bounds(point, bounds)
+                   for point in task_boundary_points(trial)):
+                continue
             _orient_sec_boundary_posts(
                 trial, prepared_obstacles, bounds, clearance
             )
             _orient_recon_start_points(
                 trial, prepared_obstacles, bounds, clearance, nodes, ground_reachable)
             box = placement_box(trial)
-            # A large region can cover the parked fleet even if its center
-            # is far away. This exclusion is mandatory, including fallback.
-            if initial_box is not None and _box_gap(box, initial_box) < minimum_initial_gap:
-                continue
             gap = min((_box_gap(box, old) for old in boxes), default=1000)
             if _valid_placement_prepared(
                 [trial], prepared_obstacles, bounds, clearance

@@ -1654,7 +1654,10 @@ class PatrolBehavior(Behavior):
                     targets[pid] = poses[pid][:2]
                     if (self.platform_caps.get(pid) or {}).get('kind')=='QUAV':
                         targets[pid]=self.cooperative_hold_targets.setdefault(pid,tuple(poses[pid][:2]))
-                        loiter_radius[pid]=20.0
+                        # A quadrotor can hover.  A quad_station circuit here
+                        # made it fly a 13 m loop for the whole wait, which is
+                        # the meaningless circling this task removes.
+                        loiter_radius.pop(pid, None)
                 self.cooperative_waiting_pids.add(pid)
                 continue
             # Once this member has completed its share, hold instead of
@@ -1677,7 +1680,7 @@ class PatrolBehavior(Behavior):
                         targets[pid] = poses[pid][:2]
                         if (self.platform_caps.get(pid) or {}).get('kind')=='QUAV':
                             targets[pid]=self.cooperative_hold_targets.setdefault(pid,tuple(poses[pid][:2]))
-                            loiter_radius[pid]=20.0
+                            loiter_radius.pop(pid, None)
                         self.cooperative_waiting_pids.add(pid)
                 continue
             self.cooperative_hold_targets.pop(pid, None)
