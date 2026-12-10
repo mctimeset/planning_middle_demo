@@ -2785,6 +2785,11 @@ class ContainmentBehavior(Behavior):
         air_orbit_radius_m=0.0,
         outer_patrol_radius_m=0.0,
         outer_patrol_margin_m=20.0,
+        # 外围层威胁策略：默认不进入对空威胁区，优先整体移心（必要时
+        # 绕弧），不做整圈收缩；显式 True 才授权按原航线进入。
+        outer_allow_threat_entry=False,
+        outer_patrol_max_shift_m=0.0,
+        outer_orbit_threat_clearance_m=2.0,
         air_orbit_period_s=90.0,
         air_speed_mps=14.0,
         max_steps=600,
@@ -2873,11 +2878,53 @@ class ContainmentBehavior(Behavior):
                           orbit_radius_m=round(self.air_orbit_radius_m, 2),
                           sensor_radius_m=round(sensor, 2),
                           reason='外围识别层：盘旋半径大于封控区包络')
-        self.air_orbit_radius_effective_m = self.air_orbit_radius(
-            tuple(self.center), self.air_orbit_radius_m)
-        self.outer_samples = self._outer_samples()
-        if (self.air_pids and abs(self.air_orbit_radius_effective_m
-                                  - self.air_orbit_radius_m) > 1e-6):
+        self.air_orbit_center = [float(v) for v in self.center]
+        self.outer_orbit_center_shift_m = 0.0
+        self.outer_orbit_threat_overlap = False
+        self.outer_orbit_threat_policy = (
+            'legacy_center_orbit' if self.air_layer_mode == 'legacy_center_orbit'
+            else 'avoid')
+        if (self.air_pids and self.air_layer_mode == 'outer_ring'
+                and bool(p.get('outer_allow_threat_entry'))):
+            self.outer_orbit_threat_policy = 'entry_authorized'
+            self.air_orbit_radius_effective_m = self.air_orbit_radius_m
+            self.emit('outer_patrol_entry_authorized',
+                      orbit_radius_m=round(self.air_orbit_radius_m, 2),
+                      reason='显式授权外围层按原航线进入对空威胁区')
+        elif (self.air_pids and self.air_layer_mode == 'outer_ring'):
+            shifted = self._outer_orbit_center_for_threats(
+                tuple(self.center), self.air_orbit_radius_m)
+            if shifted is not None:
+                center, shift = shifted
+                self.air_orbit_center = [round(float(center[0]), 3),
+                                         round(float(center[1]), 3)]
+                self.outer_orbit_center_shift_m = round(float(shift), 2)
+                self.air_orbit_radius_effective_m = self.air_orbit_radius_m
+                for post in self.post_list:
+                    if post.get('air'):
+                        post['point'] = list(self.air_orbit_center)
+                        post['mid'] = list(self.air_orbit_center)
+                        post['orbit_center_m'] = list(self.air_orbit_center)
+                for pid in self.air_pids:
+                    self.posts[pid] = list(self.air_orbit_center)
+                self.emit('outer_patrol_center_shifted',
+                          shift_m=self.outer_orbit_center_shift_m,
+                          center_m=list(self.air_orbit_center),
+                          orbit_radius_m=round(self.air_orbit_radius_m, 2),
+                          reason='对空威胁区与外围圈相交，整体移心而非收缩')
+            else:
+                self.outer_orbit_threat_overlap = True
+                self.air_orbit_radius_effective_m = self.air_orbit_radius_m
+                self.emit('outer_patrol_threat_overlap_unresolved',
+                          orbit_radius_m=round(self.air_orbit_radius_m, 2),
+                          reason='移心范围内无法避开对空威胁区，保留外圈'
+                                 '半径并交由运动层安全投影')
+        else:
+            self.air_orbit_radius_effective_m = self.air_orbit_radius(
+                tuple(self.center), self.air_orbit_radius_m)
+        if (self.air_pids and self.air_layer_mode == 'legacy_center_orbit'
+                and abs(self.air_orbit_radius_effective_m
+                        - self.air_orbit_radius_m) > 1e-6):
             for post in self.post_list:
                 if post.get('air'):
                     post['orbit_radius_configured_m'] = self.air_orbit_radius_m
@@ -2893,6 +2940,7 @@ class ContainmentBehavior(Behavior):
             self._log(0.0, 'air_orbit_adjusted',
                       configured_radius_m=self.air_orbit_radius_m,
                       effective_radius_m=self.air_orbit_radius_effective_m)
+        self.outer_samples = self._outer_samples()
         self.counts = dict(unauthorized=0, authorized=0, warned=0,
                            warning_effective=0, intercept_attempts=0,
                            intercepted=0, breach=0, passed=0, false_intercept=0)
@@ -2912,6 +2960,12 @@ class ContainmentBehavior(Behavior):
             air_altitude_m=(float(p['air_altitude_m']) if self.air_pids else None),
             air_orbit_radius_m=self.air_orbit_radius_m,
             air_orbit_radius_effective_m=self.air_orbit_radius_effective_m,
+            air_orbit_center_m=list(self.air_orbit_center),
+            outer_orbit_center_shift_m=self.outer_orbit_center_shift_m,
+            outer_orbit_threat_policy=self.outer_orbit_threat_policy,
+            outer_orbit_threat_overlap=self.outer_orbit_threat_overlap,
+            outer_allow_threat_entry=bool(
+                p.get('outer_allow_threat_entry')),
             containment_layers=dict(
                 core=dict(mode=('patrol' if p.get('patrol_enabled')
                                 else 'hold_station'),
@@ -3223,6 +3277,7 @@ class ContainmentBehavior(Behavior):
             float(getattr(self, 'area_envelope_radius_m', 0.0) or 0.0) * 1.2)
         if radius <= 1e-6:
             return []
+        center = getattr(self, 'air_orbit_center', None) or self.center
         count = max(16, int(math.ceil(
             2.0 * math.pi * radius / max(1.0, float(
                 self.params['boundary_sample_m'])))))
@@ -3232,9 +3287,66 @@ class ContainmentBehavior(Behavior):
             angle = 2.0 * math.pi * index / count
             samples.append(dict(
                 s=round(radius * angle, 2),
-                point=(self.center[0] + radius * math.cos(angle),
-                       self.center[1] + radius * math.sin(angle))))
+                point=(center[0] + radius * math.cos(angle),
+                       center[1] + radius * math.sin(angle))))
         return samples
+
+    def _outer_ring_clear(self, center, radius, coarse=False):
+        """整圈是否都在对空威胁区外（含安全余量）。"""
+        threat_map = getattr(self.nav, 'air_threat_map', None)
+        if threat_map is None:
+            return True
+        cache = getattr(self, '_outer_orbit_clear_cache', None)
+        if cache is None:
+            cache = self._outer_orbit_clear_cache = {}
+        key = (round(float(center[0]), 3), round(float(center[1]), 3),
+               round(float(radius), 3), bool(coarse))
+        if key in cache:
+            return cache[key]
+        clearance = max(
+            2.0, float(getattr(threat_map, 'radius', 0.0) or 0.0)
+        ) + float(self.params.get('outer_orbit_threat_clearance_m', 2.0)
+                  or 0.0)
+        step = max(3.0, radius * (0.10 if coarse else 0.03))
+        count = max(24, int(math.ceil(2.0 * math.pi * radius / step)))
+        count = min(count, 512)
+        for index in range(count):
+            angle = 2.0 * math.pi * index / count
+            point = (float(center[0]) + radius * math.cos(angle),
+                     float(center[1]) + radius * math.sin(angle))
+            if not threat_map.free(point, radius=clearance):
+                cache[key] = False
+                return False
+        cache[key] = True
+        return True
+
+    def _outer_orbit_center_for_threats(self, center, radius):
+        """为外围整圈寻找无威胁的移心位置；不做半径收缩。
+
+        先以粗采样搜索最近可行位移，再用细采样复核；找不到时返回
+        None，由调用方保留半径并显式标注未解决的重叠。
+        """
+        if self._outer_ring_clear(center, radius):
+            return (center, 0.0)
+        if getattr(self.nav, 'air_threat_map', None) is None:
+            return (center, 0.0)
+        max_shift = float(
+            self.params.get('outer_patrol_max_shift_m') or 0.0)
+        if max_shift <= 0.0:
+            max_shift = 4.0 * float(radius)
+        step = max(10.0, 0.1 * float(radius))
+        directions = 24
+        distance = step
+        while distance <= max_shift + 1e-9:
+            for index in range(directions):
+                angle = 2.0 * math.pi * index / float(directions)
+                candidate = (float(center[0]) + distance * math.cos(angle),
+                             float(center[1]) + distance * math.sin(angle))
+                if (self._outer_ring_clear(candidate, radius, coarse=True)
+                        and self._outer_ring_clear(candidate, radius)):
+                    return (candidate, distance)
+            distance += step
+        return None
 
     def _gate_of(self, pid):
         role = str(self.roles.get(pid, ''))
@@ -3274,7 +3386,8 @@ class ContainmentBehavior(Behavior):
             radius = float(getattr(
                 self, 'air_orbit_radius_effective_m',
                 p['air_orbit_radius_m']) or p['air_orbit_radius_m']) * 1.5
-            return distance(point, tuple(self.center)) <= radius
+            center = getattr(self, 'air_orbit_center', None) or self.center
+            return distance(point, tuple(center)) <= radius
         return distance(point, self.posts.get(pid, point)) <= float(p['occupy_tol'])
 
     def _patrol_target(self, pid, t):
@@ -3753,6 +3866,14 @@ class ContainmentBehavior(Behavior):
             air_orbit_radius_m=getattr(self, 'air_orbit_radius_m', None),
             air_orbit_radius_effective_m=getattr(
                 self, 'air_orbit_radius_effective_m', None),
+            air_orbit_center_m=list(getattr(
+                self, 'air_orbit_center', self.center)),
+            outer_orbit_center_shift_m=getattr(
+                self, 'outer_orbit_center_shift_m', 0.0),
+            outer_orbit_threat_policy=getattr(
+                self, 'outer_orbit_threat_policy', None),
+            outer_orbit_threat_overlap=getattr(
+                self, 'outer_orbit_threat_overlap', False),
             unauthorized_approaches=self.counts['unauthorized'],
             authorized_approaches=self.counts['authorized'],
             unauthorized_entries=self.counts['breach'],
