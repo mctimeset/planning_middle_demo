@@ -40,7 +40,7 @@ class AreaSpanRuleTests(unittest.TestCase):
         self.assertGreater(AREA_DEFAULT_SPANS_M['T-SEC'], 320.0)
         # Patrol stays at its historical lane: it is cyclic, and enlarging it
         # only makes the slow ground members chase a longer loop.
-        self.assertEqual(AREA_DEFAULT_SPANS_M['T-PTL'], 360.0)
+        self.assertEqual(AREA_DEFAULT_SPANS_M['T-PTL'], 500.0)
 
     def test_crossing_budget_uses_the_fastest_ground_class(self):
         for kind, ground in (('T-RCN', 'UGV'), ('T-SEC', 'TANK'),
@@ -106,7 +106,8 @@ class AreaSpanRuleTests(unittest.TestCase):
             message, [-1600, -1600, 1600, 1600])
         task = fitted['tasks'][0]
         self.assertAlmostEqual(
-            width(task['target']['patrol_area']), 360.0, places=6)
+            width(task['target']['patrol_area']),
+            AREA_DEFAULT_SPANS_M['T-PTL'], places=6)
         self.assertAlmostEqual(
             task['params']['air_patrol_speed_mps'],
             float(motion_spec_for('UGV')['max_speed_mps']), places=6)
@@ -150,7 +151,7 @@ class PatrolCirclingAcceptanceTests(unittest.TestCase):
 
         report, _audit = simulate(
             v2, motion='real', behavior=True, nav=nav, planner=planner,
-            max_ticks=450, before_tick=attach, formation=True)
+            max_ticks=900, before_tick=attach, formation=True)
         self.assertTrue(report['all_succeeded'])
         kinds = {item['pid']: item.get('kind')
                  for item in report.get('platforms', ())}
@@ -159,7 +160,8 @@ class PatrolCirclingAcceptanceTests(unittest.TestCase):
         row = tracks[quav[0]]
         revolutions = abs(row['net_yaw']) / (2.0 * math.pi)
         self.assertLess(revolutions, 4.0, (quav, row))
-        self.assertLess(row['path'], 2200.0, (quav, row))
+        self.assertLess(row['path'], 2200.0 * AREA_DEFAULT_SPANS_M['T-PTL'] / 360.0,
+                        (quav, row))
 
 
 if __name__ == '__main__':

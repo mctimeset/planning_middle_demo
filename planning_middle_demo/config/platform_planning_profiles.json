@@ -263,6 +263,15 @@
         "footprint_radius_m": 2.51
       },
       "model": "Skydio X10D",
+      "separation": {
+        "source": "sim_default",
+        "horizontal_m": 12.0,
+        "vertical_m": 10.0,
+        "rotor_margin_m": 2.0,
+        "allow_vertical_layers": false,
+        "wait_timeout_s": 60.0,
+        "basis": "Local simulation only: two footprint radii plus 2 m rotor allowance per body; 12 m centre spacing floor. No real-flight certification."
+      },
       "manufacturer": "Skydio",
       "model_configuration_note": "沿用项目已配置的加减速、预算、安全余量和未公开参数的运动代理值。",
       "parameter_provenance": {

@@ -31,7 +31,7 @@ AREA_SPAN_RULES = {
     'T-SEC': dict(traverse_s=30.0, formation_factor=1.0,
                   sensor_factor=2.0, turn_factor=1.0,
                   min_span_m=320.0, map_cap=0.45),
-    'T-PTL': dict(traverse_s=30.0, formation_factor=1.0,
+    'T-PTL': dict(traverse_s=90.0, formation_factor=1.0,
                   sensor_factor=2.0, turn_factor=1.0,
                   min_span_m=360.0, map_cap=0.80),
 }
@@ -263,8 +263,13 @@ def _configured_span(task, bounds):
     rule = AREA_SPAN_RULES.get(task.get('task_type'))
     if rule is None:
         return 0.0
-    return min(default_span_m(task['task_type'], task),
-               float(rule['map_cap']) * short_side)
+    from .task_space import minimum_span_m
+    required = minimum_span_m(task)
+    if required > short_side:
+        raise ValueError('task_area_infeasible: required %.2f m, map %.2f m'
+                         % (required, short_side))
+    return max(required, min(default_span_m(task['task_type'], task),
+                             float(rule['map_cap']) * short_side))
 
 
 def _scale_pair(value, centre, factor):
@@ -423,10 +428,14 @@ def fit_demo_area_defaults(message, bounds, task_types=None):
                     **deepcopy(legacy),
                 }
         if not record:
+            from .task_space import validate_task_space
+            validate_task_space(task, bounds)
             continue
         applied = record.get('applied', record['source'])
         if polygon != applied:
             # The user edited the zone (or loaded a frozen historical run).
+            from .task_space import validate_task_space
+            validate_task_space(task, bounds)
             continue
         span = _configured_span(task, bounds)
         old_span = max(
@@ -434,7 +443,9 @@ def fit_demo_area_defaults(message, bounds, task_types=None):
             - min(point[i] for point in polygon)
             for i in (0, 1)
         )
-        if old_span <= 0 or abs(span-old_span) <= 1e-6:
+        inside = all(bounds[0] <= point[0] <= bounds[2]
+                     and bounds[1] <= point[1] <= bounds[3] for point in polygon)
+        if old_span <= 0 or (abs(span-old_span) <= 1e-6 and inside):
             record.update(applied=deepcopy(polygon),
                           span_m=round(old_span, 6))
             continue
@@ -444,6 +455,17 @@ def fit_demo_area_defaults(message, bounds, task_types=None):
         tracking_start = deepcopy(
             (task.get('params', {}).get('tracking_target') or {}).get('start'))
         _scale_task_geometry(task, centre, factor)
+        expanded = task['target'][key]
+        source_center = [sum(point[axis] for point in record['source']) / len(record['source'])
+                         for axis in (0, 1)]
+        shift = [max(float(bounds[axis]) - min(p[axis] for p in expanded),
+                     min(source_center[axis] - centre[axis],
+                         float(bounds[axis + 2]) - max(p[axis] for p in expanded)))
+                 for axis in (0, 1)]
+        if any(shift):
+            from .random_tasks import _translate_task
+            _translate_task(task, *shift, move_assembly=True)
+            centre = [centre[axis] + shift[axis] for axis in (0, 1)]
         if task.get('task_type') == 'T-PTL':
             _fit_expanded_patrol_motion(task, record, centre, factor)
         if task.get('task_type') == 'T-RCN':
