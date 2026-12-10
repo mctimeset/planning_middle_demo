@@ -9,6 +9,8 @@ sys.path.insert(0, str(ROOT))
 
 from behaviors import AssaultBehavior
 from city_nav import NavMap, distance
+from interop.model import Scenario, Task
+from interop.runtime import _asl_job
 
 
 CENTER = [0.0, 0.0]
@@ -104,6 +106,27 @@ class AssaultKeepoutGeometryTests(unittest.TestCase):
         self.assertGreaterEqual(clearance, 10.0 - 1e-6)
         detour = behavior.metrics['assault_keepout_detours']['t1']
         self.assertGreaterEqual(detour['detour_radius_m'], 10.0)
+
+    def test_runtime_view_passes_keepout_geometry_to_behavior(self):
+        polygon = [[-5.0, -5.0], [5.0, -5.0], [5.0, 5.0], [-5.0, 5.0]]
+        task = Task(
+            task_id='ASL-PASS', task_type='T-ASL', priority=1,
+            target={'point': [0.0, 0.0]},
+            required_capabilities={'ASL': 1},
+            min_units=2, max_units=2,
+            window_start_s=0.0, window_end_s=100.0,
+            params=dict(
+                target_geometry='area',
+                target_keepout_polygon=polygon,
+                target_keepout_margin_m=3.0,
+                target_radius_m=7.0))
+        scenario = Scenario('PASS', [], [task],
+                            meta={'ground_road_mode': 'free'})
+        behavior = _asl_job(task, scenario)['_behavior']
+        self.assertEqual(behavior['target_geometry'], 'area')
+        self.assertEqual(behavior['target_keepout_polygon'], polygon)
+        self.assertEqual(behavior['target_keepout_margin_m'], 3.0)
+        self.assertEqual(behavior['target_radius_m'], 7.0)
 
 
 if __name__ == '__main__':

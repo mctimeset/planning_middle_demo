@@ -237,7 +237,10 @@ def _sec_behavior_params(task: Task) -> Optional[Dict[str, Any]]:
                 "air_speed_mps", "air_capabilities", "air_unit", "max_steps",
                 "patrol_enabled", "patrol_speed_mps", "patrol_period_s",
                 "gate_patrol_period_s", "standby_loop_radius_m",
-                "outer_patrol_radius_m", "outer_patrol_margin_m"):
+                "outer_patrol_radius_m", "outer_patrol_margin_m",
+                "fire_radius_m", "outer_allow_threat_entry",
+                "outer_patrol_max_shift_m",
+                "outer_orbit_threat_clearance_m"):
         if key in params:
             out[key] = params[key]
     out["roles"] = params.get("roles") or {}
@@ -428,7 +431,9 @@ def _asl_job(task: Task, scenario: Scenario) -> Dict[str, Any]:
         withdraw_deadline=float(params.get("withdraw_deadline", 0.0)),
         timeout_s=float(params.get("timeout_s", 900.0)),
     )
-    for key in ("approach_sector_matching", "target_keepout_radius_m"):
+    for key in ("approach_sector_matching", "target_keepout_radius_m",
+                "target_geometry", "target_radius_m",
+                "target_keepout_polygon", "target_keepout_margin_m"):
         if key in params:
             behavior[key] = params[key]
     if (scenario.meta or {}).get("ground_road_mode", "free") == "strict":
@@ -564,6 +569,11 @@ def to_v2_dict(scenario: Scenario, raw_message: Optional[Dict[str, Any]] = None,
                 "air_orbit_entry_margin_m",
                 "air_pass_tolerance_m",
                 "air_trail_spacing_m",
+                "trailing_headway_s",
+                "trailing_braking_margin",
+                "air_max_altitude_layers",
+                "air_layer_separation_m",
+                "air_ring_expand_max_m",
                 "air_max_yaw_rate",
                 "air_max_yaw_accel",
                 "corner_lookahead_m",
