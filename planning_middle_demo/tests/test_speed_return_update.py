@@ -16,7 +16,9 @@ class SpeedReturnUpdateTests(unittest.TestCase):
         from interop.runtime import to_v2_dict
         expected={k:planning_for(k)['planning_speed_mps'] for k in ('UGV','TANK','QUAV','PLANE')}
         maximum={k:planning_for(k)['max_speed_mps'] for k in expected}
-        accelerations={'UGV':(1.2,2.0),'TANK':(1.2,2.0),'QUAV':(3.0,4.0),'PLANE':(1.0,1.0)}
+        accelerations={k:(motion_spec_for(k)['max_accel_mps2'],
+                          motion_spec_for(k)['max_deceleration_mps2'])
+                       for k in expected}
         for preset in ['interop_recon','interop_patrol','interop_containment','interop_hold','interop_asl']:
             m,f=server.interop_inputs_for(preset)
             scenario=parse_message(m,f)

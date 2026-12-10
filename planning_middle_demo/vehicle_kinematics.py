@@ -89,6 +89,31 @@ class _Missing(Enum):
 
 
 _MISSING=_Missing.VALUE
+
+
+def _environment_of(platform):
+    if isinstance(platform, str):
+        return ''
+    value = getattr(platform, 'environment', None)
+    if value is None:
+        spec = getattr(platform, 'motion_spec', None) or {}
+        value = spec.get('environment')
+    return str(value or '').lower()
+
+
+def _environment_factors(profile, environment):
+    if not environment or environment == 'offroad':
+        return None
+    entries = profile.get('environment_profiles') or {}
+    entry = entries.get(environment)
+    if entry is None:
+        return None
+    return (float(entry.get('acceleration_factor', 1.0)),
+            float(entry.get('deceleration_factor', 1.0)),
+            float(entry.get('yaw_rate_factor', 1.0)),
+            float(entry.get('lateral_acceleration_factor', 1.0)))
+
+
 _LIMIT_FIELDS=('planning_speed_mps','min_turn_radius_ref_m','max_speed_mps',
     'max_acceleration_mps2','max_deceleration_mps2','max_reverse_speed_mps',
     'max_yaw_rate_rad_s','max_yaw_acceleration_rad_s2','max_lateral_acceleration_mps2',
@@ -98,16 +123,19 @@ _TURN_FIELDS=('radius_floor_m','speed_exponent','min_continuous_speed_mps')
 
 
 class _LimitSpec:
-    __slots__=('planning','turning','profile')
-    def __init__(self,planning,turning,profile):
+    __slots__=('planning','turning','profile','environment')
+    def __init__(self,planning,turning,profile,environment=None):
         self.profile=profile
         self.planning=tuple(planning.get(key,_MISSING) for key in _LIMIT_FIELDS)
         self.turning=tuple(turning.get(key,_MISSING) for key in _TURN_FIELDS)
+        self.environment=environment
 
 
 @lru_cache(maxsize=1024)
-def _calculate_spec_limits(kind,speed,spec):
-    return replace(_calculate_limits(kind,speed,spec.planning,spec.turning),profile=spec.profile)
+def _calculate_spec_limits(kind,speed,spec,environment=None):
+    return replace(
+        _calculate_limits(kind,speed,spec.planning,spec.turning,environment),
+        profile=spec.profile)
 
 
 _BOUND_LIMITS=OrderedDict()
@@ -151,6 +179,7 @@ def limits_for(platform, speed_mps=None):
     """Return motion limits from the canonical platform planning summary."""
     kind = _kind_of(platform)
     speed = _speed_of(platform, speed_mps)
+    environment = _environment_of(platform)
     try:
         from interop.profile_configuration import runtime_profile
         profile = (runtime_profile(platform) if getattr(platform,'motion_spec',None)
@@ -161,20 +190,21 @@ def limits_for(platform, speed_mps=None):
         profile = _motion_profile('UGV')
     planning = profile['planning']
     rule = profile['turning_rule']
+    factors = _environment_factors(profile, environment)
     if isinstance(planning,_TrackedParams) and isinstance(rule,_TrackedParams):
         revision=(planning._revision,rule._token,rule._revision)
         cached=getattr(planning,'_limit_spec',None)
         if cached is None or cached[0]!=revision:
             cached=(revision,_LimitSpec(planning,rule,profile))
             planning._limit_spec=cached
-        return _calculate_spec_limits(kind,speed,cached[1])
+        return _calculate_spec_limits(kind,speed,cached[1],factors)
     return _bind_profile(_calculate_limits(kind,speed,
         tuple(planning.get(key,_MISSING) for key in _LIMIT_FIELDS),
-        tuple(rule.get(key,_MISSING) for key in _TURN_FIELDS)),profile)
+        tuple(rule.get(key,_MISSING) for key in _TURN_FIELDS),factors),profile)
 
 
 @lru_cache(maxsize=1024)
-def _calculate_limits(kind,speed,planning_values,turning_values):
+def _calculate_limits(kind,speed,planning_values,turning_values,environment=None):
     planning={key:value for key,value in zip(_LIMIT_FIELDS,planning_values) if value is not _MISSING}
     rule={key:value for key,value in zip(_TURN_FIELDS,turning_values) if value is not _MISSING}
     behavior = dict(yaw_accel=float(planning['max_yaw_acceleration_rad_s2']),
@@ -196,15 +226,25 @@ def _calculate_limits(kind,speed,planning_values,turning_values):
     )
     maximum=float(planning.get('max_speed_mps',planning_speed))
     max_speed = min(speed, maximum) if speed > 1e-6 else maximum
+    max_accel=float(planning['max_acceleration_mps2'])
+    max_decel=float(planning['max_deceleration_mps2'])
+    yaw_cap=float(planning['max_yaw_rate_rad_s'])
+    lateral_cap=float(planning['max_lateral_acceleration_mps2'])
+    if environment is not None:
+        accel_factor,decel_factor,yaw_factor,lateral_factor=environment
+        max_accel*=accel_factor
+        max_decel*=decel_factor
+        yaw_cap*=yaw_factor
+        lateral_cap*=lateral_factor
     return _cached_limits(
         kind=kind or 'UNKNOWN',
         max_speed=max_speed,
         max_reverse_speed=float(planning['max_reverse_speed_mps']),
-        max_accel=float(planning['max_acceleration_mps2']),
-        max_decel=float(planning['max_deceleration_mps2']),
-        max_yaw_rate=max(0.05, min(yaw_rate,float(planning['max_yaw_rate_rad_s']))),
+        max_accel=max_accel,
+        max_decel=max_decel,
+        max_yaw_rate=max(0.05, min(yaw_rate,yaw_cap)),
         max_yaw_accel=behavior['yaw_accel'],
-        max_lateral_accel=float(planning['max_lateral_acceleration_mps2']),
+        max_lateral_accel=lateral_cap,
         min_turn_radius=radius,
         can_pivot=bool(planning['can_pivot']),
         pivot_yaw_rate=behavior['pivot_yaw_rate'],

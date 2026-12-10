@@ -478,8 +478,12 @@ class PatrolBehavior(Behavior):
         span = max(1.0, min(width, height))
         speed = max(1.0, float(
             self.params.get('air_patrol_speed_mps', 3.0)))
+        from vehicle_kinematics import limits_for as _limits_for
+        fixed_kinds = [self.platform_caps[pid]['kind'] for pid in air]
+        profile_yaw = min(
+            _limits_for(kind, speed).max_yaw_rate for kind in fixed_kinds)
         yaw_rate = max(0.15, float(
-            self.params.get('air_max_yaw_rate', 0.35)))
+            self.params.get('air_max_yaw_rate', profile_yaw)))
         turn_radius = max(4.0, speed / yaw_rate)
         strict = bool(getattr(self.nav, 'enforce_platform_profiles', False)
                       or self.params.get('enforce_platform_profiles'))
@@ -3652,8 +3656,16 @@ class AreaReconBehavior(ReconBehavior):
                 return requested
         xs, ys = zip(*self.area)
         span = min(max(xs) - min(xs), max(ys) - min(ys))
+        from vehicle_kinematics import limits_for
+        fixed_kinds = [
+            str((self.platform_caps.get(pid) or {}).get('kind') or '')
+            for pid in getattr(self, 'air_pids', ()) or ()]
+        fixed_kinds = [kind for kind in fixed_kinds
+                       if kind and kind != 'QUAV'] or ['PLANE']
+        profile_yaw = min(limits_for(kind).max_yaw_rate
+                          for kind in fixed_kinds)
         yaw_rate = max(
-            0.15, float(self.params.get('air_max_yaw_rate', 0.35)))
+            0.15, float(self.params.get('air_max_yaw_rate', profile_yaw)))
         # Keep the nominal turn diameter below roughly one third of the short
         # side.  The previous 12 m/s cap could still leave a 35 m turn radius
         # for a 120 m recon block, so the aircraft visibly curved outside the
@@ -7261,7 +7273,6 @@ class KeepBehavior(Behavior):
         aircraft was flying a stable surveillance orbit.
         """
         radius = float(self.params.get('air_orbit_radius_m') or 45.0)
-        yaw = max(0.15, float(self.params.get('air_max_yaw_rate', 0.35)))
         from vehicle_kinematics import limits_for
         for pid in getattr(self, 'air_pids', []) or []:
             kind = str((self.platform_caps.get(pid) or {}).get('kind')
@@ -7271,6 +7282,8 @@ class KeepBehavior(Behavior):
                 limits = limits_for(kind, speed)
             except Exception:          # noqa: BLE001  未登记机型按配置半径
                 continue
+            yaw = max(0.15, float(self.params.get(
+                'air_max_yaw_rate', limits.max_yaw_rate)))
             radius = max(radius, float(limits.min_turn_radius),
                          speed / (0.95 * yaw))
         return radius

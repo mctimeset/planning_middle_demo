@@ -4,9 +4,18 @@ from dataclasses import dataclass
 from motion_contract import envelope
 from vehicle_kinematics import limits_for
 
-WAIT_SPEED_MPS = 3.0
 QUAV_HEIGHT_AMPLITUDE_M = 1.5
 WAIT_SHRINK_FACTORS = (1.0, .8, .6)
+
+
+def wait_speed_for(agent):
+    """Waiting circuits use the platform's own low-speed capability."""
+    limits = limits_for(agent, agent.speed)
+    if agent.kind == 'PLANE':
+        return agent.speed
+    if agent.kind == 'QUAV':
+        return min(agent.speed, max(1.0, 0.5 * limits.max_speed))
+    return min(agent.speed, max(1.0, 0.6 * limits.max_speed))
 
 
 def _length(path):
@@ -115,7 +124,7 @@ class WaitingLoop:
 def build_wait_loop(agent,free,bounds=None,scale=None):
     """At most six size/side checks; all samples include the platform envelope."""
     fixed=agent.kind=='PLANE'
-    speed=agent.speed if fixed else min(agent.speed,WAIT_SPEED_MPS)
+    speed=wait_speed_for(agent)
     # Initial motion must also fit the turn while the controller decelerates.
     current=max(speed,getattr(agent,'ground_v',0.0),getattr(agent,'air_v',0.0))
     limits=limits_for(agent,current)

@@ -1,7 +1,7 @@
 {
   "schema_version": "2.1.0",
   "reference_file": "platform_parameter_reference.json",
-  "reference_sha256": "a574c1568dc716e87bcb08edc11d2ca77c1883cf1d4088c37e0a5e228d9a5eea",
+  "reference_sha256": "46faabbf40fdcd82b6f7a92cfb2a75e6a787b774ef544f1368d913490b7c2888",
   "planning_summary_file": "platform_planning_summary.json",
   "notes": [
     "基准实物参数、任务选定参数和碰撞代理参数分项登记。",
@@ -16,7 +16,7 @@
       "planning": {
         "planning_speed_mps": 5.56,
         "max_acceleration_mps2": 1.2,
-        "max_deceleration_mps2": 2,
+        "max_deceleration_mps2": 2.5,
         "mission_time_budget_s": 28800,
         "mission_path_budget_m": 80000,
         "min_turn_radius_ref_m": 5.73,
@@ -51,6 +51,24 @@
       "model": "THeMIS",
       "manufacturer": "Milrem Robotics",
       "model_configuration_note": "沿用项目已配置的加减速、预算、安全余量和未公开参数的运动代理值。",
+      "parameter_provenance": {
+        "default": "sim_default",
+        "overrides": {
+          "planning.max_deceleration_mps2": {
+            "source": "sim_default",
+            "basis": "1.8t 级柴电混动履带 UGV 电制动/机械制动联合按 0.25g 保守建模；极速制动距离 6.2m，短于坦克。"
+          }
+        }
+      },
+      "environment_profiles": {
+        "urban": {
+          "acceleration_factor": 0.75,
+          "deceleration_factor": 0.85,
+          "yaw_rate_factor": 0.7,
+          "lateral_acceleration_factor": 0.7,
+          "basis": "城区路面障碍与视距受限，加减速与转向按 sim_default 系数降档；待实测标定。"
+        }
+      },
       "terrain": {
         "max_grade_deg": 30.96,
         "max_side_slope_deg": 16.7,
@@ -64,11 +82,11 @@
       "platform_type": "tracked_manned",
       "planning": {
         "planning_speed_mps": 15,
-        "max_acceleration_mps2": 1.2,
-        "max_deceleration_mps2": 2,
+        "max_acceleration_mps2": 1,
+        "max_deceleration_mps2": 1.5,
         "mission_time_budget_s": 23040,
         "mission_path_budget_m": 230400,
-        "min_turn_radius_ref_m": 38.2,
+        "min_turn_radius_ref_m": 48,
         "can_stop_on_route": true,
         "min_altitude_agl_m": 0,
         "max_altitude_agl_m": 0,
@@ -76,7 +94,7 @@
         "max_descent_mps": 0,
         "max_speed_mps": 18.78,
         "max_reverse_speed_mps": 6.94,
-        "max_yaw_rate_rad_s": 0.39,
+        "max_yaw_rate_rad_s": 0.31,
         "max_yaw_acceleration_rad_s2": 1.2,
         "max_lateral_acceleration_mps2": 5.89,
         "pivot_yaw_rate_rad_s": 0.6,
@@ -86,7 +104,7 @@
         "radius_floor_m": 10,
         "speed_exponent": 1,
         "min_continuous_speed_mps": 0,
-        "turn_diameter_ref_m": 76.4,
+        "turn_diameter_ref_m": 96,
         "pivot_center_radius_m": 0
       },
       "envelope": {
@@ -100,6 +118,36 @@
       "model": "M1A2 SEPv3",
       "manufacturer": "General Dynamics Land Systems",
       "model_configuration_note": "沿用项目已配置的加减速、预算、安全余量和未公开参数的运动代理值。",
+      "parameter_provenance": {
+        "default": "sim_default",
+        "overrides": {
+          "planning.max_acceleration_mps2": {
+            "source": "sim_default",
+            "basis": "66.8t / 1500hp：v=15m/s 时轮上功率限 a≈1.12 m/s²，取 1.0 保守值；须差于 1.8t UGV。"
+          },
+          "planning.max_deceleration_mps2": {
+            "source": "sim_default",
+            "basis": "重型履带机械制动按 0.15g 建模；极速制动距离 117.5m，为地面平台最长。"
+          },
+          "planning.min_turn_radius_ref_m": {
+            "source": "sim_default",
+            "basis": "由横向加速度上限自洽推导：R(v_max)=R_ref·v_max/v_plan≥v_max²/a_lat=59.9m → R_ref≥47.8m，取 48m；原 38.2m 在极速下隐含 7.37 m/s² 超过 5.89 上限。"
+          },
+          "planning.max_yaw_rate_rad_s": {
+            "source": "sim_default",
+            "basis": "指数1下 yaw(v)=v_plan/R_ref=0.3125 rad/s；cap 取 v_max/R(v_max)≈0.3129 不再触发 clamp；原 0.393 与半径/横向加速度矛盾。"
+          }
+        }
+      },
+      "environment_profiles": {
+        "urban": {
+          "acceleration_factor": 0.6,
+          "deceleration_factor": 0.8,
+          "yaw_rate_factor": 0.6,
+          "lateral_acceleration_factor": 0.6,
+          "basis": "城区街道宽度与视距限制重型履带机动，降档幅度大于轻型 UGV；sim_default，待实测标定。"
+        }
+      },
       "terrain": {
         "max_grade_deg": 30.96,
         "max_side_slope_deg": 20,
@@ -148,6 +196,14 @@
       "model": "Integrator",
       "manufacturer": "Insitu（Boeing）",
       "model_configuration_note": "巡航与半径取基准资料；模型连续飞行下限采用巡航速度；模型最高速度保守取资料公布下界46.3米/秒；未公布的高度采用原项目4.1米碰撞代理；加减速、任务预算、升降率与安全余量沿用现有配置。",
+      "parameter_provenance": {
+        "default": "sim_default",
+        "overrides": {
+          "planning.planning_speed_mps": {"source": "measured", "basis": "基准资料巡航速度 28.3 m/s。"},
+          "planning.max_speed_mps": {"source": "measured", "basis": "资料公布下界 46.3 m/s（100kt）。"},
+          "planning.min_turn_radius_ref_m": {"source": "measured", "basis": "基准资料参考转弯半径。"}
+        }
+      },
       "flight": {
         "can_hover": false,
         "can_vtol": false,
@@ -209,6 +265,13 @@
       "model": "Skydio X10D",
       "manufacturer": "Skydio",
       "model_configuration_note": "沿用项目已配置的加减速、预算、安全余量和未公开参数的运动代理值。",
+      "parameter_provenance": {
+        "default": "sim_default",
+        "overrides": {
+          "planning.planning_speed_mps": {"source": "measured", "basis": "基准资料最大平飞速度 20 m/s，任务选定速度沿用。"},
+          "planning.max_speed_mps": {"source": "measured", "basis": "基准资料最大平飞速度 20 m/s；不再虚构极速余量。"}
+        }
+      },
       "flight": {
         "can_hover": true,
         "can_vtol": true,
@@ -238,11 +301,9 @@
       "platforms/0/envelope/footprint_radius_m": "2.1324827717314507",
       "platforms/0/terrain/max_grade_deg": "30.96375653207352",
       "platforms/0/terrain/max_side_slope_deg": "16.69924423399362",
-      "platforms/1/planning/min_turn_radius_ref_m": "38.198",
       "platforms/1/planning/max_speed_mps": "18.77568",
-      "platforms/1/planning/max_yaw_rate_rad_s": "0.39269071679145506",
+        "platforms/1/planning/max_yaw_rate_rad_s": "0.312928",
       "platforms/1/planning/max_lateral_acceleration_mps2": "5.8903607518718255",
-      "platforms/1/turning_rule/turn_diameter_ref_m": "76.396",
       "platforms/1/envelope/footprint_radius_m": "6.190857347298228",
       "platforms/1/terrain/max_grade_deg": "30.96375653207352",
       "platforms/1/terrain/max_obstacle_height_m": "1.0668",

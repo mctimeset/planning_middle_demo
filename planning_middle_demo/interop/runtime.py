@@ -532,8 +532,8 @@ def to_v2_dict(scenario: Scenario, raw_message: Optional[Dict[str, Any]] = None,
                         behavior[key] = task.params[key]
                 behavior['air_orbit_radius_m'] = task.params.get(
                     'air_orbit_radius_m', 3.0)
-                behavior['air_max_yaw_rate'] = task.params.get(
-                    'air_max_yaw_rate', 0.35)
+                if 'air_max_yaw_rate' in task.params:
+                    behavior['air_max_yaw_rate'] = task.params['air_max_yaw_rate']
                 behavior['takeoff_before_translation'] = task.params.get(
                     'takeoff_before_translation', False)
         if task.task_type == "T-PTL":

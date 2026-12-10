@@ -30,6 +30,7 @@ class AgentState:
     altitude: float = 0.0       # 巡航高度：0 = 地面平台
     can_climb: bool = False
     kind: str = ''
+    environment: str = ''
     path: list = field(default_factory=list)
     index: int = 0
     follow: object = None
@@ -92,6 +93,8 @@ class BehaviorRunner:
                 speed=float(speeds.get(pid, 0.8)),
                 z=base_z, altitude=altitude, can_climb=can_climb,
                 kind=str(cap.get('kind') or ''),
+                environment=str((cap.get('motion') or {}).get(
+                    'environment') or ''),
                 motion_spec=cap.get('motion') or {},
                 air_v=((limits.min_continuous_speed
                         if self.enforce_profiles else .75*float(speeds.get(pid,.8)))
@@ -200,7 +203,9 @@ class BehaviorRunner:
         else:
             orbit_speed = max(0.2, float(
                 self.behavior.params.get(
-                    'air_orbit_speed_mps', min(6.0, agent.speed))))
+                    'air_orbit_speed_mps',
+                    min(6.0, agent.speed) if not self.strict_flight
+                    else agent.speed)))
             bank = math.radians(max(5.0, min(45.0, float(
                 self.behavior.params.get('air_bank_deg', 15.0)))))
             radius = min(
@@ -214,7 +219,8 @@ class BehaviorRunner:
         if self.strict_flight:
             limits = limits_for(agent, agent.speed)
             yaw_limit = min(limits.max_yaw_rate, float(
-                self.behavior.params.get('air_max_yaw_rate', .35)))
+                self.behavior.params.get(
+                    'air_max_yaw_rate', limits.max_yaw_rate)))
             radius = max(radius, limits.min_turn_radius,
                          agent.speed / (.95*yaw_limit))
         agent.loiter_requested_radius = requested_radius
@@ -299,9 +305,13 @@ class BehaviorRunner:
                          agent.speed*self._air_speed_scale.get(agent.pid, 1.0))
                      if self.strict_flight else agent.speed), radius=radius,
             max_yaw_rate=self.behavior.params.get(
-                'air_max_yaw_rate', 0.35),
+                'air_max_yaw_rate',
+                limits_for(agent, agent.speed).max_yaw_rate
+                if self.strict_flight else 0.35),
             max_yaw_accel=self.behavior.params.get(
-                'air_max_yaw_accel', 0.45),
+                'air_max_yaw_accel',
+                limits_for(agent, agent.speed).max_yaw_accel
+                if self.strict_flight else 0.45),
             safe_transition=safe_transition,
             min_speed=(limits_for(agent, agent.speed).min_continuous_speed
                        if self.strict_flight else 0.0),
@@ -640,7 +650,7 @@ class BehaviorRunner:
             # 跟随器参数要跟速度同量级：一拍走 ``speed*dt`` 米，若航点容差
             # 只有 0.35 m，高速平台会"一步跨过航点"，前瞻点落到身后，于是
             # 原地打转。容差/前瞻按每拍位移放大，小场景（0.8 m/s）保持原值。
-            limits = limits_for(agent.kind or "UGV", speed)
+            limits = limits_for(agent, speed)
             step_move = max(speed * self.dt, 1e-3)
             follower = PathFollower(
                 max_linear=max(0.2, speed),
@@ -1296,9 +1306,11 @@ class BehaviorRunner:
             desired_speed = max_speed * 0.18
         agent.air_v = approach(
             float(agent.air_v), desired_speed,
-            max(1.5, limit.max_accel) * self.dt
+            (limit.max_accel if self.strict_flight
+             else max(1.5, limit.max_accel)) * self.dt
             if desired_speed >= agent.air_v
-            else max(2.0, limit.max_decel) * self.dt)
+            else (limit.max_decel if self.strict_flight
+                  else max(2.0, limit.max_decel)) * self.dt)
         step = agent.air_v * self.dt
         candidate = (
             agent.x + step * math.cos(agent.yaw),
@@ -1312,7 +1324,8 @@ class BehaviorRunner:
         else:
             agent.air_v = max(
                 0.0, agent.air_v
-                - max(2.0, limit.max_decel) * self.dt)
+                - (limit.max_decel if self.strict_flight
+                   else max(2.0, limit.max_decel)) * self.dt)
         if threat_map.free((agent.x, agent.y)):
             agent.threat_exit_target = None
         return True
@@ -1483,10 +1496,6 @@ class BehaviorRunner:
         if self.strict_flight:
             desired_speed = max(limits.min_continuous_speed, desired_speed)
 
-        # High-level aircraft acceleration is deliberately stronger than the
-        # conservative table base (which is retained for reporting): the table
-        # value makes a 30 m/s aircraft need roughly a minute to accelerate,
-        # pushing otherwise valid task windows past their deadlines.
         acceleration = (max(1.5, limits.max_accel)
                         if desired_speed >= agent.air_v
                         else max(2.0, limits.max_decel))
@@ -1543,7 +1552,8 @@ class BehaviorRunner:
                 agent.air_turn_rate = yaw_rate
                 agent.air_v = max(
                     0.0, agent.air_v
-                    - max(2.0, limits.max_decel) * self.dt)
+                    - (limits.max_decel if self.strict_flight
+                       else max(2.0, limits.max_decel)) * self.dt)
                 # If the planned global polyline was reached at an awkward
                 # heading, the rate-limited aircraft can no longer find a
                 # safe forward tangent.  Rebuild the short leg from the real

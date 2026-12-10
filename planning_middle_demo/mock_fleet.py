@@ -368,7 +368,7 @@ class MockFleet:
                             "min_turn_radius_m"))
                     st["return_profile"]["orbit_yaw_rate"] = (
                         delivery.get("motion", {}).get(
-                            "max_yaw_rate_rad_s", 0.35))
+                            "max_yaw_rate_rad_s"))
                     start = st["pos"]
                     delay = 0
                     if command["attempt"] == 1 and not task.get('replace_pid'):
@@ -1329,7 +1329,8 @@ class MockFleet:
         if orbit is None or not orbit.matches(center):
             orbit = st[key] = motion.AirLoiter(
                 center, speed, radius=profile.get("orbit_radius") or 3.0,
-                max_yaw_rate=profile.get("orbit_yaw_rate", 0.35))
+                max_yaw_rate=profile.get("orbit_yaw_rate"),
+                kind=profile.get("kind"))
         moved = 0.0
         for _ in range(TWIST_TICKS_PER_STEP):
             pose, distance = orbit.step(
@@ -1342,12 +1343,15 @@ class MockFleet:
             0.0, st["battery"] - moved / speed * profile["move_cost"])
 
     def _descend_home(self, st, home, state, profile):
-        st["z"] = max(0.0, st["z"] - 3.0)
+        from vehicle_kinematics import limits_for
+        descent = limits_for(profile.get("kind") or "QUAV").max_descent_rate or 3.0
+        st["z"] = max(0.0, st["z"] - descent)
         orbit = st.get("_return_loiter")
         if orbit is None:
             orbit = st["_return_loiter"] = motion.AirLoiter(
                 home, profile["speed"], radius=profile.get("orbit_radius") or 3.0,
-                max_yaw_rate=profile.get("orbit_yaw_rate", 0.35))
+                max_yaw_rate=profile.get("orbit_yaw_rate"),
+                kind=profile.get("kind"))
         self._orbit_state(
             st, home, profile, "_return_loiter",
             radius=(orbit.radius * st["z"]
@@ -1563,9 +1567,11 @@ class MockFleet:
         orbit_distance = 0.0
         for control_tick in range(TWIST_TICKS_PER_STEP):
             before_pose = self._pose(st)
+            climb = min(speed, limits.max_climb_rate or speed)
+            descent = min(speed, limits.max_descent_rate or speed)
             st["z"] += max(
-                -min(speed, 3.0) * dt,
-                min(min(speed, 3.0) * dt, altitude - st["z"]))
+                -descent * dt,
+                min(climb * dt, altitude - st["z"]))
             remaining = dt
             if not member.get("xy_reached"):
                 dx, dy = (
@@ -1600,7 +1606,8 @@ class MockFleet:
             if (member.get("xy_reached") and st["z"] > 1e-6
                     and remaining > 1e-9):
                 orbit = member.setdefault(
-                    "air_loiter", motion.AirLoiter(center, speed))
+                    "air_loiter", motion.AirLoiter(
+                        center, speed, kind=delivery.get("kind")))
                 pose, moved = orbit.step(
                     motion.Pose(*st["pos"], st["z"], st["yaw"]),
                     remaining)

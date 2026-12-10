@@ -58,7 +58,7 @@ ALLOWED_UNIT_KEYS = {
     "vertical_speed_mps", "status", "payload", "sensor", "battery",
     "work_rate", "move_cost", "work_cost", "payload_kg", "motion",
     "remaining_time_s", "remaining_path_m", "car_id", "team_id", "actor_name", "actor_type",
-    "fuel", "ammo", "damage", "identified", "target_positions",
+    "fuel", "ammo", "damage", "identified", "target_positions", "environment",
 }
 
 CLASS_RANGES = {
@@ -702,9 +702,11 @@ def _parse_platform(raw: Any, index: int, profiles=None) -> Platform:
         default_altitude = _number(raw_position.get("z"), "%s.position.z" % unit_id)
     altitude = _number(raw.get("altitude_m", default_altitude),
                        "%s.altitude_m" % unit_id)
-    vertical = _number(raw.get("vertical_speed_mps",
-                               3.0 if platform_class in ('PLANE', 'QUAV') else 0.0),
-                       "%s.vertical_speed_mps" % unit_id)
+    from .platform_profiles import planning_for
+    vertical = _number(raw.get(
+        "vertical_speed_mps",
+        float(planning_for(platform_class).get("max_climb_mps") or 0.0)),
+        "%s.vertical_speed_mps" % unit_id)
     if vertical < 0:
         raise WireError("%s.vertical_speed_mps 不能为负" % unit_id)
 
@@ -725,6 +727,12 @@ def _parse_platform(raw: Any, index: int, profiles=None) -> Platform:
     sensor = sensor_spec["type"]
     motion_spec = _parse_motion(
         raw.get("motion", {}), motion_spec_for(platform_class,resolved), speed, unit_id)
+    environment = raw.get("environment")
+    if environment is not None:
+        environment = str(environment).lower()
+        if environment not in ('offroad', 'urban'):
+            raise WireError("%s.environment 只能是 offroad 或 urban" % unit_id)
+        motion_spec['environment'] = environment
     for field, limit in (("remaining_time_s", "mission_time_budget_s"),
                          ("remaining_path_m", "mission_path_budget_m")):
         value = _number(raw.get(field, motion_spec[limit]), '%s.%s' % (unit_id, field))
@@ -869,6 +877,17 @@ def parse_formation(formation: Any) -> Tuple[List[Platform], List[Dict[str, Any]
     meta = dict(meta)
     meta["cell_size_m"] = cell_size
     meta["plan_id"] = plan_id
+    environment = meta.get("environment")
+    if environment is None and meta.get("map_id"):
+        environment = "urban"
+    if environment is not None:
+        environment = str(environment).lower()
+        if environment not in ("offroad", "urban"):
+            raise WireError("meta.environment 只能是 offroad 或 urban")
+        meta["environment"] = environment
+        for platform in platforms:
+            platform.environment = environment
+            platform.motion_spec.setdefault("environment", environment)
     # 回收点绑定仅支持四旋翼，其余平台的恢复点沿用平台默认值。
     recovery_positions = meta.get('recovery_positions', {})
     if not isinstance(recovery_positions, dict):
