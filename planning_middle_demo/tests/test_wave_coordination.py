@@ -189,6 +189,12 @@ class WaveExecutionTests(unittest.TestCase):
                            first_terminal)
         wave1 = report["waves"][1]
         self.assertGreaterEqual(wave1["release_s"], first_terminal)
+        self.assertEqual([area["task_id"] for area in wave1["areas"]],
+                         ["B1", "B2"])
+        self.assertEqual([area["task_id"] for area in
+                          report["waves"][0]["areas"]],
+                         ["A1", "A2", "A3"])
+        self.assertIn("release_s", wave1)
         # Freed first-wave platforms really appear in second-wave assignments.
         first_pids = {pid for row in audit
                       if row.get("kind") == "job_dispatched"
