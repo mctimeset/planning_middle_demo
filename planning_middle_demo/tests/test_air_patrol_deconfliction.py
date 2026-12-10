@@ -58,6 +58,48 @@ def _signed_area(route):
 
 
 class AirPatrolDeconflictionTests(unittest.TestCase):
+    def test_stalled_aircraft_reanchors_forward_not_backwards(self):
+        behavior = _behavior(['w1'])
+        route = behavior.air_routes['w1']
+        arc = _arc_list(route)
+        previous = arc[10]
+        behavior.t = 200.0
+        behavior._loop_progress_t['w1'] = 160.0
+        pose = (*_point_at(route, arc, arc[6]), 340.0, 0.0)
+        behavior._loop_watch_pose['w1'] = (tuple(pose[:2]), 200.0)
+        behavior._loop_stall_since['w1'] = 40.0
+        behavior._air_arc_prev['w1'] = previous
+        behavior._recover_stalled_patrol('w1', pose, route, is_air=True)
+        # ``idx`` points one vertex back from the selected re-anchor point.
+        # The nearest vertex is 6; the re-anchor must stay within the small
+        # 12 m rollback buffer instead of jumping 20 m back to that vertex.
+        self.assertGreaterEqual(behavior.idx['w1'], 7,
+                                '失速重锚必须沿闭环前向，不能回到反向半环')
+
+    def test_small_area_expands_orbit_to_certified_turn_radius(self):
+        half_w, half_h = 60.0, 45.0
+        loop = [[-half_w, -half_h], [half_w, -half_h],
+                [half_w, half_h], [-half_w, half_h]]
+        nav = NavMap((-2000, -2000, 2000, 2000), [])
+        nav.enforce_platform_profiles = True
+        behavior = make_behavior(
+            dict(job_id='PTL-SMALL', type='patrol', pos=[0, 0]), nav,
+            ['wing'],
+            dict(waypoints=loop, cycles=1, air_patrol_speed_mps=20.0,
+                 enforce_platform_profiles=True))
+        behavior.set_platform_caps({
+            'wing': dict(kind='PLANE', can_climb=True, start_z=300.0)})
+        info = behavior.metrics['air_patrol']
+        self.assertEqual(info['layout_strategy'], 'spaced')
+        self.assertGreater(info['route_expansion_m'], 0.0,
+                           '小任务区必须向外扩展可飞航路而不是压小转弯半径')
+        self.assertGreaterEqual(info['corner_radius_m'],
+                                info['turn_radius_m'] - 1e-6)
+        xs = [point[0] for point in behavior.air_routes['wing']]
+        ys = [point[1] for point in behavior.air_routes['wing']]
+        self.assertGreater(max(xs), half_w)
+        self.assertGreater(max(ys), half_h)
+
     def test_routes_share_direction_and_keep_trail_phases(self):
         pids = ['w1', 'w2', 'w3']
         behavior = _behavior(pids)
@@ -88,7 +130,14 @@ class AirPatrolDeconflictionTests(unittest.TestCase):
                            'time_slot_entry'))
             layers = info['altitude_layers']
             if info['layout_strategy'] == 'altitude_layers':
-                self.assertEqual(len(set(layers.values())), len(pids))
+                # Capacity is now derived from the kinematically flyable
+                # loop: two aircraft can share a layer when the perimeter
+                # supports the full trail spacing.
+                self.assertGreaterEqual(len(set(layers.values())), 2)
+                for layer in set(layers.values()):
+                    members = [pid for pid, value in layers.items()
+                               if value == layer]
+                    self.assertLessEqual(len(members), 2)
                 altitudes = info['layer_altitudes_m']
                 self.assertEqual(len(set(altitudes)), len(altitudes))
                 self.assertGreaterEqual(
@@ -146,7 +195,7 @@ class AirPatrolDeconflictionTests(unittest.TestCase):
                            short.metrics['air_patrol']['trail_spacing_m'])
 
     def test_ring_expansion_before_time_slot(self):
-        behavior = _behavior(['w1', 'w2'], size=400.0,
+        behavior = _behavior(['w1', 'w2'], size=300.0,
                              air_max_altitude_layers=1)
         info = behavior.metrics['air_patrol']
         self.assertEqual(info['layout_strategy'], 'ring_expansion')
@@ -157,7 +206,7 @@ class AirPatrolDeconflictionTests(unittest.TestCase):
         self.assertIn('air_patrol_ring_expanded', kinds)
 
     def test_time_slot_entry_when_altitude_and_ring_unavailable(self):
-        behavior = _behavior(['w1', 'w2'], size=400.0,
+        behavior = _behavior(['w1', 'w2'], size=300.0,
                              air_max_altitude_layers=1,
                              air_ring_expand_max_m=0.0)
         info = behavior.metrics['air_patrol']

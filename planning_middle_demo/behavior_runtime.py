@@ -137,6 +137,11 @@ class BehaviorRunner:
         # 空中平台的盘旋限速单独放一张表：地面跟随器读 _speed_scale，
         # 空中直飞读这张，互不干扰（封控/坚守的既有速度不受影响）。
         self._air_speed_scale = {}
+        # Fixed-wing stations that overlap in plan view are assigned stable
+        # concentric rings.  The registry is keyed by the exact member set so
+        # a rebuilt loiter keeps the same centre/radius instead of leapfrogging
+        # to the next ring every time.
+        self._air_orbit_groups = {}
         # A moving target can change by tens of centimetres on every 0.1 s
         # control tick.  Re-running a full A* search at that cadence makes the
         # software look frozen and produces a dense fan of path segments.  The
@@ -219,6 +224,82 @@ class BehaviorRunner:
                          agent.speed / (.95*yaw_limit))
         agent.loiter_requested_radius = requested_radius
         center = list(target)
+        # Two fixed-wing stations can be only a few tens of metres apart
+        # while the certified turn radius is ~180 m.  Their independent
+        # circles then overlap almost completely and replay shows repeated
+        # crossing loops even though each controller is individually valid.
+        # Put overlapping fixed-wing orbits on one centre with a radial
+        # separation; concentric tracks cannot intersect.
+        coordinated_orbit = False
+        orbit_direction = None
+        if agent.kind == 'PLANE' and agent.altitude > 0:
+            peer_orbits = []
+            for other in self.agents.values():
+                if (other.pid == agent.pid or other.kind != 'PLANE'
+                        or other.altitude <= 0
+                        or getattr(other, 'loiter', None) is None):
+                    continue
+                peer_center = getattr(other.loiter, 'center', None)
+                peer_radius = float(
+                    getattr(other.loiter, 'radius', 0.0) or 0.0)
+                if peer_center is None or peer_radius <= 0.0:
+                    continue
+                overlap = max(peer_radius, radius) * 0.9
+                if distance(center, peer_center) > overlap:
+                    continue
+                peer_orbits.append((other.pid, peer_center, peer_radius))
+            if peer_orbits:
+                coordinated_orbit = True
+                from motion_contract import envelope
+                try:
+                    body = float(envelope(agent.kind)['footprint_radius_m'])
+                except (ValueError, KeyError):
+                    body = 8.0
+                separation = max(
+                    float(self.behavior.params.get(
+                        'air_orbit_radial_separation_m') or 0.0),
+                    2.0 * body + 10.0)
+                members = tuple(sorted(
+                    [agent.pid] + [item[0] for item in peer_orbits]))
+                group = self._air_orbit_groups.get(members)
+                if group is None:
+                    # The innermost current orbit defines the shared centre;
+                    # ties use the lowest pid so the result is deterministic.
+                    _peer, peer_center, peer_radius = min(
+                        peer_orbits, key=lambda item: (item[2], item[0]))
+                    group = dict(
+                        center=(float(peer_center[0]), float(peer_center[1])),
+                        base_radius=min(
+                            [item[2] for item in peer_orbits] + [radius]),
+                        separation_m=separation,
+                    )
+                    self._air_orbit_groups[members] = group
+                center = list(group['center'])
+                rank = members.index(agent.pid)
+                separation = float(group['separation_m'])
+                radius = float(group['base_radius']) + rank * separation
+                peer = next(item for item in peer_orbits
+                            if item[0] != agent.pid)
+                peer_agent = self.agents.get(peer[0])
+                orbit_direction = getattr(
+                    getattr(peer_agent, 'loiter', None), 'direction', None)
+                agent.loiter_target = None
+                coordinated = dict(
+                    peer=peer[0],
+                    group=list(members),
+                    ring=rank,
+                    center_m=[round(center[0], 2), round(center[1], 2)],
+                    radius_m=round(radius, 2),
+                    radial_separation_m=round(separation, 2),
+                )
+                if getattr(agent, '_air_orbit_coordinated', None) != coordinated:
+                    agent._air_orbit_coordinated = coordinated
+                    self.events.append(dict(
+                        t=round(self.time, 2),
+                        kind='air_orbit_coordinated',
+                        job_id=self._job,
+                        pid=agent.pid,
+                        **coordinated))
         threat_map = (getattr(self.nav, 'air_threat_map', None)
                       or self.air_nav)
 
@@ -251,7 +332,7 @@ class BehaviorRunner:
             if tangent is not None:
                 center = tangent
 
-        if not clear(center, radius):
+        if not clear(center, radius) and not coordinated_orbit:
             logical = getattr(agent, '_requested_target', target)
             dx, dy = center[0] - logical[0], center[1] - logical[1]
             norm = math.hypot(dx, dy)
@@ -269,7 +350,8 @@ class BehaviorRunner:
                     if clear(center, trial):
                         radius = trial
                         break
-        if self.strict_flight and not clear(center, radius):
+        if (self.strict_flight and not coordinated_orbit
+                and not clear(center, radius)):
             candidates = [(target[0]+offset*math.cos(angle), target[1]+offset*math.sin(angle))
                 for offset in (radius*.5, radius, radius*2)
                 for angle in (i*math.pi/4 for i in range(8))]
@@ -284,7 +366,7 @@ class BehaviorRunner:
                 return
         safe_transition = (
             threat_map.segment_free if threat_map is not None else None)
-        if (threat_map is not None
+        if (threat_map is not None and not coordinated_orbit
                 and distance((agent.x, agent.y), center) > radius + 1.0):
             # A holding circle may be safe while its entry from the current
             # pose crosses a blocked region. Fly the validated approach first;
@@ -294,20 +376,35 @@ class BehaviorRunner:
             agent.loiter_target = None
             self._set_target(agent, center)
             return
+        limits = limits_for(agent, agent.speed)
+        if self.strict_flight:
+            yaw_rate = min(limits.max_yaw_rate, float(
+                self.behavior.params.get('air_max_yaw_rate', 0.35)))
+            yaw_accel = min(limits.max_yaw_accel, float(
+                self.behavior.params.get('air_max_yaw_accel', 0.45)))
+            orbit_speed = max(limits.min_continuous_speed,
+                              agent.speed * self._air_speed_scale.get(
+                                  agent.pid, 1.0))
+            # The physical radius must carry the minimum continuous speed at
+            # the certified yaw limit; otherwise AirLoiter rejects the orbit.
+            radius = max(radius, orbit_speed / (0.95 * yaw_rate) + 0.01)
+        else:
+            yaw_rate = float(self.behavior.params.get(
+                'air_max_yaw_rate', 0.35))
+            yaw_accel = float(self.behavior.params.get(
+                'air_max_yaw_accel', 0.45))
+            orbit_speed = agent.speed
         agent.loiter = AirLoiter(
-            center, (max(limits_for(agent, agent.speed).min_continuous_speed,
-                         agent.speed*self._air_speed_scale.get(agent.pid, 1.0))
-                     if self.strict_flight else agent.speed), radius=radius,
-            max_yaw_rate=self.behavior.params.get(
-                'air_max_yaw_rate', 0.35),
-            max_yaw_accel=self.behavior.params.get(
-                'air_max_yaw_accel', 0.45),
+            center, orbit_speed, radius=radius,
+            max_yaw_rate=yaw_rate,
+            max_yaw_accel=yaw_accel,
             safe_transition=safe_transition,
-            min_speed=(limits_for(agent, agent.speed).min_continuous_speed
+            min_speed=(limits.min_continuous_speed
                        if self.strict_flight else 0.0),
             initial_speed=agent.air_v if self.strict_flight else None,
-            max_accel=limits_for(agent, agent.speed).max_accel,
-            max_decel=limits_for(agent, agent.speed).max_decel)
+            max_accel=limits.max_accel,
+            max_decel=limits.max_decel,
+            direction=orbit_direction)
         agent.loiter_target = tuple(target)
 
     def _align_initial_air_heading(self, agent, path):
@@ -1376,8 +1473,20 @@ class BehaviorRunner:
         if self.strict_flight:
             effective_speed = max(effective_speed,
                                   limits_for(agent, agent.speed).min_continuous_speed)
-        limits = limits_for(agent, max(effective_speed, agent.air_v)
-                            if self.strict_flight else effective_speed)
+        # A fixed wing cannot trade speed for a tighter turn: turn radius
+        # grows with speed.  Computing the envelope from the momentary
+        # (already slowed) air_v made an overshoot spiral tighter and
+        # tighter, which is exactly the repeated small-circle crossing seen
+        # near a station.  Keep the certified radius for the commanded
+        # patrol speed even in the legacy controller.
+        if self.strict_flight:
+            limits = limits_for(agent, max(effective_speed, agent.air_v))
+        elif agent.kind == 'PLANE':
+            limits = limits_for(agent, max(
+                effective_speed,
+                limits_for(agent, agent.speed).min_continuous_speed))
+        else:
+            limits = limits_for(agent, effective_speed)
 
         # A route starts at the current pose; consume coincident waypoints and
         # any vertex already passed.  Fixed-wing aircraft also advance before
@@ -1470,9 +1579,19 @@ class BehaviorRunner:
 
         # Slow down for large heading errors and sharp upcoming corners.
         alignment = max(0.0, math.cos(heading_error))
-        desired_speed = max_speed * max(0.18, alignment)
-        if abs(heading_error) > math.pi / 2:
-            desired_speed = max_speed * 0.18
+        if agent.kind == 'PLANE':
+            # Hold a flyable speed through the turn.  Slowing a fixed wing
+            # down to 18 % of cruise shrank its turn radius below the route
+            # corner, so it cut inside the loop, overshot, and then chased
+            # its own tail.  A modest reduction is enough to help the
+            # bounded-yaw controller without leaving the certified arc.
+            desired_speed = max_speed * max(0.62, alignment)
+            if abs(heading_error) > math.pi / 2:
+                desired_speed = max_speed * 0.45
+        else:
+            desired_speed = max_speed * max(0.18, alignment)
+            if abs(heading_error) > math.pi / 2:
+                desired_speed = max_speed * 0.18
         if state.index < len(agent.path) - 1 and remaining < max(
                 3.0, 0.65 * max_speed):
             next_point = agent.path[state.index + 1]
@@ -1503,9 +1622,13 @@ class BehaviorRunner:
         agent.air_v = max(0.0, min(physical_max, agent.air_v))
 
         step = agent.air_v * self.dt
+        # Never teleport a fixed wing onto the waypoint: the direct chord is
+        # a lateral position jump and is what made two approach tracks cross
+        # at the same instant.  Ground vehicles keep the legacy snap.
         candidate = (
             (float(target[0]), float(target[1]))
-            if not self.strict_flight and remaining <= step and abs(heading_error) <= math.pi / 3
+            if (not self.strict_flight and agent.kind != 'PLANE'
+                and remaining <= step and abs(heading_error) <= math.pi / 3)
             else (agent.x + step * math.cos(agent.yaw),
                   agent.y + step * math.sin(agent.yaw)))
         old_position = (agent.x, agent.y)

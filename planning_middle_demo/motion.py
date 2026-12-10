@@ -87,7 +87,8 @@ class AirLoiter:
 
     def __init__(self, center, speed, radius=None, max_yaw_rate=0.35,
                  max_yaw_accel=0.45, safe_transition=None, min_speed=0.0,
-                 initial_speed=None, max_accel=1.0, max_decel=1.0):
+                 initial_speed=None, max_accel=1.0, max_decel=1.0,
+                 direction=None):
         self.max_yaw_rate = float(max_yaw_rate)
         self.max_yaw_accel = max(0.01, float(max_yaw_accel))
         self.center = (float(center[0]), float(center[1]))
@@ -101,7 +102,9 @@ class AirLoiter:
         if .95*self.max_yaw_rate*self.radius + 1e-6 < self.min_speed:
             raise ValueError('air_loiter_infeasible: radius below minimum flight speed')
         self.turn_rate = 0.0
-        self.direction = None
+        # A coordinated orbit group fixes the turn direction so aircraft on
+        # concentric rings do not fly opposite ways after a rebuild.
+        self.direction = direction
         # Optional callback used by the runtime to reject a one-tick segment
         # that would cross an applicable threat/no-go footprint.  Safety is
         # checked on the swept segment rather than only on its endpoint.

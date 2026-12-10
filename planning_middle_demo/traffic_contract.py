@@ -733,8 +733,15 @@ def yield_clearance(agent, blocker, others, router, try_local=True):
             )
             if not clear(start, escape):
                 continue
-            target = tuple(getattr(agent, "target", None)
-                           or agent.path[-1])
+            target = getattr(agent, "target", None)
+            if target is None and agent.path:
+                target = agent.path[-1]
+            if target is None:
+                # An aircraft rebuilding its orbit can be caught between
+                # routes with no target yet.  Do not turn a recoverable
+                # clearance conflict into an IndexError.
+                continue
+            target = tuple(target)
             try:
                 route = (router.route(
                     escape, target, agent.can_climb,

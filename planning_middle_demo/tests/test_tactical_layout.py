@@ -147,10 +147,13 @@ class TacticalFormationTests(unittest.TestCase):
                           ('altitude_layers', 'ring_expansion',
                            'time_slot_entry'))
             if info['layout_strategy'] == 'altitude_layers':
+                # Three aircraft can share two layers when the flyable loop
+                # carries the full trail spacing twice; stacking one per
+                # layer is not required.
+                layer_ids = set(info['altitude_layers'].values())
+                self.assertGreaterEqual(len(layer_ids), 2)
                 self.assertEqual(
-                    len(set(info['altitude_layers'].values())), 3)
-                self.assertEqual(
-                    len(set(info['layer_altitudes_m'])), 3)
+                    len(set(info['layer_altitudes_m'])), len(layer_ids))
             elif info['layout_strategy'] == 'time_slot_entry':
                 self.assertGreater(
                     info['time_slot_entry_delay_s']['w3'], 0.0)

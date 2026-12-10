@@ -406,6 +406,7 @@ class PatrolBehavior(Behavior):
         self.air_orbit_radii = {}
         self.air_boundary_stations = {}
         self.air_routes = {}
+        self.air_route_expansion_m = 0.0
         self.air_route_insets = {}
         self.air_route_phases = {}
         self.air_route_arcs = {}
@@ -489,6 +490,21 @@ class PatrolBehavior(Behavior):
         yaw_rate = max(0.15, float(
             self.params.get('air_max_yaw_rate', 0.35)))
         turn_radius = max(4.0, speed / yaw_rate)
+        # The route corner must respect the platform's kinematic radius even
+        # when the scene is not running the strict profile gate.  Using only
+        # the soft ``air_max_yaw_rate`` produced 86 m corners for a PLANE
+        # whose certified radius is 171 m, so the aircraft cut wide outside
+        # the loop and its track crossed the other wing's.
+        from vehicle_kinematics import limits_for as _limits_for
+        for pid in air:
+            kind = str((self.platform_caps.get(pid) or {}).get('kind')
+                       or 'PLANE')
+            try:
+                turn_radius = max(
+                    turn_radius,
+                    float(_limits_for(kind, speed).min_turn_radius))
+            except (ValueError, KeyError):
+                continue
         strict = bool(getattr(self.nav, 'enforce_platform_profiles', False)
                       or self.params.get('enforce_platform_profiles'))
         if strict:
@@ -508,6 +524,13 @@ class PatrolBehavior(Behavior):
                  else max(6.0, min(0.28 * span, 1.35 * turn_radius + 2.0)))
         if strict and configured_inset <= 0.0:
             inset = max(6.0, min(.08*span, .45*turn_radius))
+        if configured_inset <= 0.0:
+            # A fixed-wing cannot fly a rectangular corner tighter than its
+            # minimum turn radius.  Pull the loop in until the remaining
+            # half-span can carry that radius; if the task area is too small
+            # the loop is expanded outwards below instead of being flown as a
+            # string of impossible corners.
+            inset = min(inset, max(1.0, 0.5 * span - turn_radius - 2.0))
         inset = min(inset, max(1.0, 0.34 * span))
         x0, x1 = min_x + inset, max_x - inset
         y0, y1 = min_y + inset, max_y - inset
@@ -515,6 +538,30 @@ class PatrolBehavior(Behavior):
             x0 = x1 = (min_x + max_x) * 0.5
         if y0 > y1:
             y0 = y1 = (min_y + max_y) * 0.5
+        self.air_route_expansion_m = 0.0
+        min_span = 2.0 * (turn_radius + 1.0)
+        if (strict and min(x1 - x0, y1 - y0) + 1e-6 < min_span):
+            # A certified fixed wing cannot fly a loop whose corners are
+            # tighter than its radius.  A 120 x 90 m patrol box, for example,
+            # needs the orbit to extend outside the box.  Keep the task area
+            # unchanged, expand only the observation loop and report it.
+            max_expand = max(0.0, float(
+                self.params.get('air_route_expand_max_m', 400.0) or 0.0))
+            cx, cy = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+            half_w = max((x1 - x0) * 0.5, min_span * 0.5)
+            half_h = max((y1 - y0) * 0.5, min_span * 0.5)
+            expansion = max(half_w - (x1 - x0) * 0.5,
+                            half_h - (y1 - y0) * 0.5)
+            if expansion > max_expand + 1e-6:
+                self.result = dict(
+                    success=False, overall='failed',
+                    constraint_failure=True,
+                    termination='air_patrol_turn_infeasible')
+                self._finish('air_patrol_turn_infeasible')
+                return
+            x0, x1 = cx - half_w, cx + half_w
+            y0, y1 = cy - half_h, cy + half_h
+            self.air_route_expansion_m = expansion
         spacing = max(2.5, float(
             self.params.get('air_route_point_spacing_m', 5.0)))
         # 空中平台不能在矩形尖角瞬时转向。按尖角航点飞时，平台会为了回到
@@ -681,6 +728,7 @@ class PatrolBehavior(Behavior):
             inset_m=round(inset, 2),
             turn_radius_m=round(turn_radius, 2),
             corner_radius_m=round(corner_radius, 2),
+            route_expansion_m=getattr(self, 'air_route_expansion_m', 0.0),
             direction='ccw',
             trail_spacing_m=round(trail, 2),
             # 兼容字段：新语义禁止压缩间隔，该值恒为 False。
@@ -692,6 +740,7 @@ class PatrolBehavior(Behavior):
                                (layout.get('layer_altitudes_m') or [])],
             ring_expansion_m=layout.get('ring_expansion_m'),
             ring_expansion_scale=layout.get('scale'),
+            lateral_phase_offset_m=layout.get('lateral_phase_offset_m'),
             time_slot_entry_delay_s=dict(entry_delays),
             start_phases_m=dict(self.air_route_phases),
             sectors=sectors,
@@ -792,18 +841,28 @@ class PatrolBehavior(Behavior):
             assignments = {}
             phases = {}
             slots = {}
+            # Vertical layers are a collision safeguard, not a substitute for
+            # a usable horizontal picture.  Giving every layer phase zero made
+            # two fixed-wing aircraft fly the exact same 2-D track and stack
+            # their icons on top of each other.  Keep the same-layer arc
+            # spacing, but rotate each layer so the tracks stay separated in
+            # plan view as well.
+            layer_count = max(1, len(layers))
             for index, pid in enumerate(air):
                 layer = index // per_layer
                 slot = index % per_layer
                 assignments[pid] = layer
-                phases[pid] = (slot * trail) % perimeter
-                slots[pid] = slot
+                layer_phase = layer * perimeter / float(layer_count)
+                phases[pid] = (slot * trail + layer_phase) % perimeter
+                slots[pid] = index
             return dict(strategy='altitude_layers',
                         phases=phases,
                         altitude_layers=assignments,
                         layer_altitudes_m=layers,
                         entry_delay_s={},
-                        slots=slots)
+                        slots=slots,
+                        lateral_phase_offset_m=round(
+                            perimeter / float(layer_count), 2))
         scale = (trail * count) / perimeter
         max_expand = max(0.0, float(
             self.params.get('air_ring_expand_max_m', 400.0) or 0.0))
@@ -1792,6 +1851,31 @@ class PatrolBehavior(Behavior):
                         for index, point in enumerate(route)),
                        key=lambda item: (item[0], item[1]))
         gap, index, _point = best
+        if is_air:
+            # Re-anchor forward along the shared loop.  Choosing the globally
+            # nearest vertex can put the aircraft just behind its current
+            # position, after which the steering controller turns back into
+            # the opposite direction and carves repeated crossing loops.
+            arc = self.air_route_arcs.get(pid)
+            if arc is None or len(arc) != len(route) + 1:
+                arc = [0.0]
+                for start, end in zip(route, route[1:] + route[:1]):
+                    arc.append(arc[-1] + distance(start, end))
+                self.air_route_arcs[pid] = arc
+            perimeter = arc[-1]
+            previous = self._air_arc_prev.get(pid)
+            if previous is not None and perimeter > 1e-6:
+                forward = []
+                for vertex, station in enumerate(arc[:-1]):
+                    delta = station - (previous % perimeter)
+                    if delta < -perimeter * 0.5:
+                        delta += perimeter
+                    if delta >= -12.0:
+                        forward.append((delta, vertex, route[vertex]))
+                if forward:
+                    _delta, index, _point = min(
+                        forward, key=lambda item: (item[0], item[1]))
+                    gap = distance(pose, _point)
         # ``idx`` means "last visited point", so aim at the nearest point
         # next instead of skipping it.
         self.idx[pid] = (index - 1) % len(route)
@@ -2227,6 +2311,7 @@ class PatrolBehavior(Behavior):
         route = self.air_routes[pid]
         nearest = None
         fallback = None
+        forward_fallback = None
         arc = self.air_route_arcs.get(pid)
         if arc is None or len(arc) != len(route) + 1:
             arc = [0.0]
@@ -2261,10 +2346,15 @@ class PatrolBehavior(Behavior):
                 # （或小幅回退）的投影段，否则保留最近段兜底。
                 if delta < -12.0:
                     continue
+                if forward_fallback is None or candidate[:2] < forward_fallback[:2]:
+                    forward_fallback = candidate
             if nearest is None or candidate[:2] < nearest[:2]:
                 nearest = candidate
         if nearest is None:
-            nearest = fallback
+            # If every candidate behind the current station was regressed,
+            # still choose a forward projection rather than the global
+            # nearest point on the opposite half of the loop.
+            nearest = forward_fallback or fallback
         if nearest is None:
             return route[0]
         offset,index,start = nearest
