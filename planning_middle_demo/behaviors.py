@@ -410,6 +410,8 @@ class PatrolBehavior(Behavior):
         self.air_route_phases = {}
         self.air_route_arcs = {}
         self.air_route_perimeters = {}
+        self.air_layers = {}
+        self.air_entry_delay_s = {}
         self._air_spacing_active = set()
         self._air_arc_prev = {}
         # 地面平台各自的可执行巡逻环。原始区域顶点是给"任务区"用的几何
@@ -580,22 +582,40 @@ class PatrolBehavior(Behavior):
         # 纵向弧长间隔：按点数整除错开在航路点数不足时会重合，且间距
         # 与速度/转弯半径无关，后机会追越前机。这里按弧长铺设相位，
         # 空间不足时收紧张贴段并显式记录，绝不反向。
-        trail = self._air_trail_spacing(air, speed, turn_radius)
+        trail_info = self._air_trail_spacing_info(air, speed, turn_radius)
+        trail = trail_info['effective_m']
         route_arcs = [0.0]
         for start, end in zip(route, route[1:] + route[:1]):
             route_arcs.append(route_arcs[-1] + distance(start, end))
         perimeter = route_arcs[-1]
-        phases = {}
-        spacing_warning = False
-        if len(air) > 1 and perimeter > 1e-6:
-            if trail * len(air) > perimeter:
-                trail = perimeter / float(len(air))
-                spacing_warning = True
-            for index, pid in enumerate(air):
-                arc = (index * trail) % perimeter
-                phases[pid] = arc
-        else:
-            phases = {pid: 0.0 for pid in air}
+        layout = self._air_layout_plan(air, trail, perimeter, speed)
+        if layout['strategy'] == 'ring_expansion':
+            # 扩环：以闭环质心为基准等比放大，周长随比例线性增长。
+            # 这是最后一道空间兜底，绝不通过压缩间隔换取"排得下"。
+            cx = sum(point[0] for point in route) / float(len(route))
+            cy = sum(point[1] for point in route) / float(len(route))
+            base_radius = max(distance((cx, cy), point) for point in route)
+            scale = float(layout['scale'])
+            route = [(cx + (point[0] - cx) * scale,
+                      cy + (point[1] - cy) * scale)
+                     for point in route]
+            route_arcs = [0.0]
+            for start, end in zip(route, route[1:] + route[:1]):
+                route_arcs.append(route_arcs[-1] + distance(start, end))
+            perimeter = route_arcs[-1]
+            layout['ring_expansion_m'] = round(
+                max(distance((cx, cy), point) for point in route)
+                - base_radius, 2)
+        phases = layout['phases']
+        entry_delays = layout.get('entry_delay_s') or {}
+        if entry_delays:
+            self.air_entry_delay_s = dict(entry_delays)
+        self.air_layers = dict(layout.get('altitude_layers') or {})
+        if self.air_layers:
+            altitudes_params = self.params.setdefault('air_altitude', {})
+            for pid, layer in self.air_layers.items():
+                altitude = float(layout['layer_altitudes_m'][layer])
+                altitudes_params[pid] = altitude
         self.air_route_phases = {pid: round(arc, 2)
                                  for pid, arc in phases.items()}
         for pid in air:
@@ -620,15 +640,28 @@ class PatrolBehavior(Behavior):
                 [round(point[0], 2), round(point[1], 2)]
                 for point in assigned
             ]
-        if spacing_warning:
-            for pid in air:
-                self.emit('air_patrol_spacing_compressed', pid=pid,
-                          requested_spacing_m=round(
-                              self._air_trail_spacing(
-                                  air, speed, turn_radius), 2),
-                          effective_spacing_m=round(trail, 2),
-                          perimeter_m=round(perimeter, 2),
-                          reason='环长不足，按整环均分保持最小可执行间隔')
+        strategy = layout['strategy']
+        if strategy == 'altitude_layers':
+            self.emit('air_patrol_altitude_layers',
+                      layers=len(layout['layer_altitudes_m']),
+                      altitudes_m=[round(value, 2) for value in
+                                   layout['layer_altitudes_m']],
+                      perimeter_m=round(perimeter, 2),
+                      trail_spacing_m=round(trail, 2))
+        elif strategy == 'ring_expansion':
+            self.emit('air_patrol_ring_expanded',
+                      scale=round(layout['scale'], 3),
+                      expansion_m=layout.get('ring_expansion_m'),
+                      perimeter_m=round(perimeter, 2),
+                      requested_perimeter_m=round(
+                          layout['required_perimeter_m'], 2))
+        elif strategy == 'time_slot_entry':
+            for pid, delay in entry_delays.items():
+                if delay > 0.0:
+                    self.emit('air_patrol_time_slot_entry', pid=pid,
+                              entry_delay_s=round(delay, 2),
+                              slot=int(layout['slots'][pid]),
+                              trail_spacing_m=round(trail, 2))
         # 每机巡逻扇区：按起始相位与探测半径折算的负责弧段，供审计
         # 与覆盖核对（不是简单等分：弧长间隔由 trail 决定，扇区宽度
         # 由各自传感器半径决定）。
@@ -650,7 +683,16 @@ class PatrolBehavior(Behavior):
             corner_radius_m=round(corner_radius, 2),
             direction='ccw',
             trail_spacing_m=round(trail, 2),
-            trail_spacing_compressed=bool(spacing_warning),
+            # 兼容字段：新语义禁止压缩间隔，该值恒为 False。
+            trail_spacing_compressed=False,
+            layout_strategy=strategy,
+            spacing_basis=trail_info,
+            altitude_layers=dict(layout.get('altitude_layers') or {}),
+            layer_altitudes_m=[round(value, 2) for value in
+                               (layout.get('layer_altitudes_m') or [])],
+            ring_expansion_m=layout.get('ring_expansion_m'),
+            ring_expansion_scale=layout.get('scale'),
+            time_slot_entry_delay_s=dict(entry_delays),
             start_phases_m=dict(self.air_route_phases),
             sectors=sectors,
             routes={
@@ -666,17 +708,182 @@ class PatrolBehavior(Behavior):
             },
         )
 
-    def _air_trail_spacing(self, air, speed, turn_radius):
-        """固定翼最小纵向间隔：显式配置优先，缺省按可执行量推导。
+    def _air_trail_spacing_info(self, air, speed, turn_radius):
+        """固定翼纵向硬下限：包络长度 + 时距行程 + 制动距离。
 
-        默认取 2×转弯半径 与 3 s 巡航行程的较大者：前者保证后机在前机
-        转弯尾流之外有整段直线缓冲，后者是"反应+限速生效"的时间余量。
-        不修改任何平台速度参数；间隔只用于相位铺设与追赶限速。
+        硬下限不允许被显式 ``air_trail_spacing_m`` 调低；该参数只能
+        作为更严格的附加下限。空间不足时由高度分层、扩环或时分进入
+        解决，禁止压缩间隔。制动距离按任务巡逻速度与平台减速度计算，
+        不改平台速度参数。
         """
         configured = float(self.params.get('air_trail_spacing_m') or 0.0)
-        if configured > 0.0:
-            return configured
-        return max(2.0 * float(turn_radius), 3.0 * float(speed), 12.0)
+        headway = max(0.0, float(
+            self.params.get('trailing_headway_s', 3.0) or 0.0))
+        braking_margin = max(0.0, min(1.0, float(
+            self.params.get('trailing_braking_margin', 1.0) or 0.0)))
+        from vehicle_kinematics import limits_for
+        from motion_contract import envelope
+        basis = {}
+        hard = 0.0
+        for pid in air:
+            kind = str((self.platform_caps.get(pid) or {}).get('kind')
+                       or 'PLANE')
+            cruise = max(0.1, float(speed))
+            try:
+                limits = limits_for(kind, cruise)
+                decel = max(0.05, float(limits.max_decel))
+                length = float(envelope(kind)['length_m'])
+            except (ValueError, KeyError):
+                decel, length = 1.0, 2.5
+            reaction = cruise * headway
+            braking = braking_margin * cruise * cruise / (2.0 * decel)
+            floor = length + reaction + braking
+            if floor > hard:
+                hard = floor
+                basis = dict(
+                    pid=pid,
+                    platform_kind=kind,
+                    cruise_speed_mps=round(cruise, 2),
+                    trailing_headway_s=round(headway, 2),
+                    braking_margin=round(braking_margin, 2),
+                    max_decel_mps2=round(decel, 3),
+                    envelope_length_m=round(length, 2),
+                    reaction_m=round(reaction, 2),
+                    braking_m=round(braking, 2),
+                    derived_floor_m=round(floor, 2))
+        # 转弯半径仍是可执行性下限：后机需要在前机转弯尾流之外。
+        hard = max(hard, 2.0 * float(turn_radius))
+        effective = max(configured, hard)
+        basis.update(configured_floor_m=round(configured, 2),
+                     turn_radius_floor_m=round(2.0 * float(turn_radius), 2),
+                     hard_floor_m=round(hard, 2),
+                     effective_m=round(effective, 2))
+        return basis
+
+    def _air_trail_spacing(self, air, speed, turn_radius):
+        return float(self._air_trail_spacing_info(
+            air, speed, turn_radius)['effective_m'])
+
+    def _air_layout_plan(self, air, trail, perimeter, speed):
+        """按容量选择兜底顺序：高度分层 → 扩环 → 时分进入。
+
+        任何分支都不压缩 ``trail``。返回显式相位、层号和进入延迟，
+        供指标与事件审计。
+        """
+        count = len(air)
+        if count <= 1 or perimeter <= 1e-6:
+            return dict(strategy='spaced',
+                        phases={pid: 0.0 for pid in air},
+                        altitude_layers={},
+                        layer_altitudes_m=[],
+                        entry_delay_s={},
+                        slots={})
+        if trail * count <= perimeter + 1e-9:
+            return dict(strategy='spaced',
+                        phases={pid: (index * trail) % perimeter
+                                for index, pid in enumerate(air)},
+                        altitude_layers={},
+                        layer_altitudes_m=[],
+                        entry_delay_s={},
+                        slots={pid: index for index, pid in enumerate(air)})
+        layers = self._air_altitude_layers(air, perimeter, trail)
+        if layers is not None:
+            per_layer = max(1, int(perimeter // trail))
+            assignments = {}
+            phases = {}
+            slots = {}
+            for index, pid in enumerate(air):
+                layer = index // per_layer
+                slot = index % per_layer
+                assignments[pid] = layer
+                phases[pid] = (slot * trail) % perimeter
+                slots[pid] = slot
+            return dict(strategy='altitude_layers',
+                        phases=phases,
+                        altitude_layers=assignments,
+                        layer_altitudes_m=layers,
+                        entry_delay_s={},
+                        slots=slots)
+        scale = (trail * count) / perimeter
+        max_expand = max(0.0, float(
+            self.params.get('air_ring_expand_max_m', 400.0) or 0.0))
+        half_span = max(
+            distance(tuple(self.site), tuple(point)) for point in self.loop)
+        max_scale = 1.0 + max_expand / max(half_span, 1e-6)
+        if scale <= max_scale + 1e-9:
+            required = trail * count
+            return dict(strategy='ring_expansion',
+                        phases={pid: (index * trail) % (perimeter * scale)
+                                for index, pid in enumerate(air)},
+                        altitude_layers={},
+                        layer_altitudes_m=[],
+                        entry_delay_s={},
+                        slots={pid: index for index, pid in enumerate(air)},
+                        scale=scale,
+                        required_perimeter_m=required)
+        slots_count = max(1, int(perimeter // trail))
+        lap_time = perimeter / max(speed, 0.1)
+        phases = {}
+        delays = {}
+        slots = {}
+        for index, pid in enumerate(air):
+            slot = index % slots_count
+            phases[pid] = (slot * trail) % perimeter
+            delays[pid] = (index // slots_count) * lap_time
+            slots[pid] = slot
+        return dict(strategy='time_slot_entry',
+                    phases=phases,
+                    altitude_layers={},
+                    layer_altitudes_m=[],
+                    entry_delay_s=delays,
+                    slots=slots)
+
+    def _air_altitude_layers(self, air, perimeter, trail):
+        """可用的高度层：按包络垂直间隔向上排布；不可爬升则分层不可用。"""
+        if not air:
+            return None
+        from vehicle_kinematics import limits_for
+        from motion_contract import envelope
+        if not all(bool((self.platform_caps.get(pid) or {}).get(
+                'can_climb', True)) for pid in air):
+            return None
+        max_layers = max(1, int(self.params.get(
+            'air_max_altitude_layers', 6) or 1))
+        per_layer = max(1, int(perimeter // trail))
+        needed = int(math.ceil(len(air) / float(per_layer)))
+        if needed > max_layers:
+            return None
+        separation = 0.0
+        min_altitude = 0.0
+        max_altitude = math.inf
+        for pid in air:
+            kind = str((self.platform_caps.get(pid) or {}).get('kind')
+                       or 'PLANE')
+            env = envelope(kind)
+            separation = max(separation,
+                             float(env['height_m'])
+                             + float(env['vertical_margin_m']))
+            limits = limits_for(kind)
+            min_altitude = max(min_altitude,
+                               float(limits.min_altitude_agl or 0.0))
+            if limits.max_altitude_agl:
+                max_altitude = min(max_altitude,
+                                   float(limits.max_altitude_agl))
+        separation = max(separation + 10.0, float(
+            self.params.get('air_layer_separation_m', 0.0) or 0.0))
+        known = []
+        altitudes = self.params.get('air_altitude') or {}
+        for pid in air:
+            altitude = altitudes.get(pid)
+            if altitude is None:
+                altitude = (self.platform_caps.get(pid) or {}).get('start_z')
+            if altitude is not None:
+                known.append(float(altitude))
+        base = max(min_altitude, min(known) if known else min_altitude)
+        if base + separation * (needed - 1) > max_altitude + 1e-6:
+            return None
+        return [round(base + separation * index, 2)
+                for index in range(needed)]
 
     def _configure_ground_routes(self):
         """Generate a per-platform executable ground patrol loop.
@@ -1317,11 +1524,18 @@ class PatrolBehavior(Behavior):
         if trail <= 0.0:
             return scales
         active = set()
-        ordered = sorted(state, key=lambda pid: -state[pid][0])
-        for rank, pid in enumerate(ordered):
-            leader = ordered[rank - 1] if rank else ordered[-1]
-            if leader == pid:
+        pairs = []
+        by_layer = {}
+        for pid in state:
+            by_layer.setdefault(self.air_layers.get(pid, 0), []).append(pid)
+        for members in by_layer.values():
+            if len(members) < 2:
                 continue
+            ordered = sorted(members, key=lambda pid: -state[pid][0])
+            for rank, pid in enumerate(ordered):
+                pairs.append((pid, ordered[rank - 1] if rank
+                              else ordered[-1]))
+        for pid, leader in pairs:
             own_s, perimeter = state[pid]
             lead_s, lead_perimeter = state[leader]
             gap = (lead_s - own_s) % perimeter
@@ -1828,6 +2042,18 @@ class PatrolBehavior(Behavior):
         if explicit_loop and self.phase == '机动':
             self._update_patrol_arrival(poses, t)
         for pid in self.pids:
+            delay = float(self.air_entry_delay_s.get(pid, 0.0) or 0.0)
+            if (explicit_loop and self.phase == '巡逻' and delay > 0.0
+                    and pid in self.air_routes
+                    and t - float(self.patrol_started_at or t) < delay):
+                # 时分进入：环长不足且高度层/扩环都不可行时，后机先在
+                # 当前点做有界等待，等前机拉开一个时距再入环。
+                center = self.cooperative_hold_targets.setdefault(
+                    pid, tuple(poses[pid][:2]))
+                targets[pid] = center
+                loiter_radius[pid] = 0.0
+                self.cooperative_waiting_pids.add(pid)
+                continue
             # Hold fast members at their first station until slower ground
             # members arrive. Circling during this synchronization wait made
             # quadrotors fly extra laps and exhaust their mission budget

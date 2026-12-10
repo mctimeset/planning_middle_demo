@@ -66,46 +66,112 @@ class AirPatrolDeconflictionTests(unittest.TestCase):
         signs = {math.copysign(1, _signed_area(route))
                  for route in routes.values()}
         self.assertEqual(len(signs), 1, '所有固定翼必须同旋向')
-        trail = behavior.metrics['air_patrol']['trail_spacing_m']
+        info = behavior.metrics['air_patrol']
+        trail = info['trail_spacing_m']
         self.assertGreater(trail, 0.0)
+        self.assertFalse(info['trail_spacing_compressed'])
+        self.assertGreaterEqual(trail, info['spacing_basis']['hard_floor_m'])
         phases = behavior.air_route_phases
         perimeter = _arc_list(routes[pids[0]])[-1]
-        for first in pids:
-            for second in pids:
-                if first == second:
-                    continue
-                gap = (phases[second] - phases[first]) % perimeter
+        if info['layout_strategy'] == 'spaced':
+            for first in pids:
+                for second in pids:
+                    if first == second:
+                        continue
+                    gap = (phases[second] - phases[first]) % perimeter
+                    self.assertGreaterEqual(
+                        gap + 1e-6, trail,
+                        '同层起始相位必须保持最小纵向弧长间隔')
+        else:
+            self.assertIn(info['layout_strategy'],
+                          ('altitude_layers', 'ring_expansion',
+                           'time_slot_entry'))
+            layers = info['altitude_layers']
+            if info['layout_strategy'] == 'altitude_layers':
+                self.assertEqual(len(set(layers.values())), len(pids))
+                altitudes = info['layer_altitudes_m']
+                self.assertEqual(len(set(altitudes)), len(altitudes))
                 self.assertGreaterEqual(
-                    gap + 1e-6, min(trail, perimeter / len(pids)),
-                    '起始相位必须保持最小纵向弧长间隔')
-        self.assertEqual(
-            behavior.metrics['air_patrol']['trail_spacing_compressed'],
-            False)
+                    min(b - a for a, b in zip(altitudes, altitudes[1:])),
+                    19.0, '高度层之间必须有垂直间隔')
 
     def test_configured_spacing_overrides_default(self):
         behavior = _behavior(['w1', 'w2'], air_trail_spacing_m=150.0)
-        self.assertEqual(
-            behavior.metrics['air_patrol']['trail_spacing_m'], 150.0)
+        info = behavior.metrics['air_patrol']
+        expected = max(150.0, info['spacing_basis']['hard_floor_m'])
+        self.assertAlmostEqual(info['trail_spacing_m'], expected, places=2)
+        self.assertEqual(info['spacing_basis']['configured_floor_m'], 150.0)
         phases = behavior.air_route_phases
-        self.assertAlmostEqual(
-            (phases['w2'] - phases['w1']) % _arc_list(
-                behavior.air_routes['w1'])[-1], 150.0, places=1)
+        perimeter = _arc_list(behavior.air_routes['w1'])[-1]
+        gap = (phases['w2'] - phases['w1']) % perimeter
+        if info['layout_strategy'] == 'spaced':
+            self.assertAlmostEqual(gap, expected, places=1)
 
-    def test_small_loop_compresses_spacing_with_audit_event(self):
+    def test_small_loop_uses_fallback_without_compressing_spacing(self):
         behavior = _behavior(['w1', 'w2', 'w3'], size=40.0)
         info = behavior.metrics['air_patrol']
-        self.assertTrue(info['trail_spacing_compressed'])
+        self.assertFalse(info['trail_spacing_compressed'])
+        self.assertIn(info['layout_strategy'],
+                      ('altitude_layers', 'ring_expansion', 'time_slot_entry'))
+        self.assertEqual(info['trail_spacing_m'],
+                         info['spacing_basis']['effective_m'])
         kinds = [event['kind'] for event in behavior.history]
-        self.assertIn('air_patrol_spacing_compressed', kinds)
+        self.assertNotIn('air_patrol_spacing_compressed', kinds)
+        self.assertTrue(any(kind in kinds for kind in (
+            'air_patrol_altitude_layers', 'air_patrol_ring_expanded',
+            'air_patrol_time_slot_entry')))
         phases = behavior.air_route_phases
         perimeter = _arc_list(behavior.air_routes['w1'])[-1]
         gaps = sorted((phases[b] - phases[a]) % perimeter
                       for a in phases for b in phases if a != b)
-        self.assertGreater(min(gaps), 0.0, '相位不得重合')
+        if info['layout_strategy'] == 'altitude_layers':
+            self.assertEqual(len(set(info['layer_altitudes_m'])), 3)
+        else:
+            self.assertGreater(min(gaps), 0.0, '相位不得重合')
+
+    def test_headway_parameter_lengthens_hard_floor(self):
+        short = _behavior(['w1'], trailing_headway_s=1.0)
+        long = _behavior(['w1'], trailing_headway_s=6.0)
+        short_basis = short.metrics['air_patrol']['spacing_basis']
+        long_basis = long.metrics['air_patrol']['spacing_basis']
+        self.assertAlmostEqual(
+            short_basis['reaction_m'],
+            short_basis['cruise_speed_mps'] * 1.0, places=2)
+        self.assertAlmostEqual(
+            long_basis['reaction_m'],
+            long_basis['cruise_speed_mps'] * 6.0, places=2)
+        self.assertGreater(long_basis['hard_floor_m'],
+                           short_basis['hard_floor_m'])
+        self.assertGreater(long.metrics['air_patrol']['trail_spacing_m'],
+                           short.metrics['air_patrol']['trail_spacing_m'])
+
+    def test_ring_expansion_before_time_slot(self):
+        behavior = _behavior(['w1', 'w2'], size=400.0,
+                             air_max_altitude_layers=1)
+        info = behavior.metrics['air_patrol']
+        self.assertEqual(info['layout_strategy'], 'ring_expansion')
+        self.assertGreater(info['ring_expansion_scale'], 1.0)
+        self.assertFalse(info['time_slot_entry_delay_s'])
+        self.assertGreater(info['ring_expansion_m'], 0.0)
+        kinds = [event['kind'] for event in behavior.history]
+        self.assertIn('air_patrol_ring_expanded', kinds)
+
+    def test_time_slot_entry_when_altitude_and_ring_unavailable(self):
+        behavior = _behavior(['w1', 'w2'], size=400.0,
+                             air_max_altitude_layers=1,
+                             air_ring_expand_max_m=0.0)
+        info = behavior.metrics['air_patrol']
+        self.assertEqual(info['layout_strategy'], 'time_slot_entry')
+        delays = info['time_slot_entry_delay_s']
+        self.assertEqual(set(delays), {'w1', 'w2'})
+        self.assertEqual(delays['w1'], 0.0)
+        self.assertGreater(delays['w2'], 0.0)
+        kinds = [event['kind'] for event in behavior.history]
+        self.assertIn('air_patrol_time_slot_entry', kinds)
 
     def test_follower_throttles_without_touching_platform_speed(self):
         pids = ['lead', 'trail']
-        behavior = _behavior(pids)
+        behavior = _behavior(pids, size=4000.0)
         route = behavior.air_routes['lead']
         arc = _arc_list(route)
         trail = behavior.metrics['air_patrol']['trail_spacing_m']
@@ -126,6 +192,7 @@ class AirPatrolDeconflictionTests(unittest.TestCase):
         # 间隔拉开后限速释放，前机始终不被加速。
         poses['trail'] = (*_point_at(
             route, arc, lead_station - 2.0 * trail), 0.0)
+        behavior._air_arc_prev.clear()
         released = behavior._air_spacing_speed(
             poses, behavior._air_speed_scales())
         self.assertAlmostEqual(released['trail'],
@@ -135,7 +202,7 @@ class AirPatrolDeconflictionTests(unittest.TestCase):
 
     def test_step_applies_spacing_scale_in_patrol_phase(self):
         pids = ['lead', 'trail']
-        behavior = _behavior(pids)
+        behavior = _behavior(pids, size=4000.0)
         route = behavior.air_routes['lead']
         arc = _arc_list(route)
         trail = behavior.metrics['air_patrol']['trail_spacing_m']
