@@ -4627,7 +4627,13 @@ class AssaultBehavior(Behavior):
         withdraw=False, withdraw_point=None, withdraw_ring=2.0,
         withdraw_deadline=None, timeout_s=240.0, task_limit_s=None,
         ground_release_stagger_s=12.0,
-        staging_by_pid=None, objective_by_pid=None)
+        staging_by_pid=None, objective_by_pid=None,
+        # 攻击扇区配对：默认按进入方向把无显式席位的平台分到目标环
+        # 进入侧；显式 False 保留旧的按编号取环点语义。
+        approach_sector_matching=True,
+        # 目标区禁入圆：>0 时攻击路线不得穿入（席位本身在环上，不算
+        # 穿入）；0=关闭。缺省按 objective_radius 推导在下方完成。
+        target_keepout_radius_m=0.0)
 
     # 结果项标签（规范 §5：必需项逐项结算，信息项不计成败）
     RESULT_LABELS = {
@@ -4956,6 +4962,149 @@ class AssaultBehavior(Behavior):
             self.role_blocked = True
             self.emit('role_check_failed', required=required,
                       violations=[dict(x) for x in self.role_violations])
+        self._configure_approach_sectors()
+
+    def _target_keepout_radius(self):
+        """目标区禁入圆半径：显式配置优先，缺省按目标环收紧一档。
+
+        席位在 objective_radius 环上，禁入圆必须小于席位半径，否则
+        "到位"本身就被判成穿入。缺省取 0.8×objective_radius：攻击
+        路线不得横穿目标核心区，环上进入/切向接近仍然合法。
+        """
+        configured = float(self.params.get('target_keepout_radius_m') or 0.0)
+        if configured > 0.0:
+            return configured
+        return max(0.0, 0.8 * float(self.params.get('objective_radius') or 0.0))
+
+    def _configure_approach_sectors(self):
+        """无显式攻击席的地面平台按进入侧配对目标环席位。
+
+        旧实现按 ``assault_pids.index`` 机械取环点：北侧集结的坦克可能
+        被派到南侧席位，直线穿越目标区再折返。这里以各平台集结位相对
+        目标的方位角排序，与目标环席位方位角做保序循环配对（确定性、
+        可复现），保证"攻击点位于进入侧"。显式 ``objective_by_pid``
+        是规划契约，坐标不改，只在穿入禁入圆时记审计告警。
+        """
+        self._approach_pairs = {}
+        self._approach_audit = {}
+        keepout = self._target_keepout_radius()
+        center = getattr(self, '_objective_center', None) or self.site
+        # 先审计显式席位：坐标保持契约原样，只记录进入侧/穿入事实。
+        for pid, point in self.objective_by_pid.items():
+            staging = self._assault_target(pid, self.staging, 'staging')
+            bearing = math.atan2(staging[1] - center[1],
+                                 staging[0] - center[0])
+            seat_bearing = math.atan2(point[1] - center[1],
+                                      point[0] - center[0])
+            deviation = abs(clamp_angle(seat_bearing - bearing))
+            crosses = self._approach_crosses_keepout(
+                staging, point, center, keepout)
+            self._approach_audit[pid] = dict(
+                source='planner_contract',
+                staging=[round(float(v), 2) for v in staging],
+                seat=[round(float(v), 2) for v in point],
+                approach_bearing_deg=round(math.degrees(bearing), 1),
+                seat_bearing_deg=round(math.degrees(seat_bearing), 1),
+                side_deviation_deg=round(math.degrees(deviation), 1),
+                crosses_keepout=bool(crosses),
+                keepout_radius_m=round(keepout, 2))
+            if crosses or deviation > math.pi / 2.0:
+                self.emit('assault_approach_warning', pid=pid,
+                          reason=('approach_crosses_target_keepout'
+                                  if crosses else 'seat_opposite_approach'),
+                          keepout_radius_m=round(keepout, 2),
+                          deviation_deg=round(math.degrees(deviation), 1))
+        if not self.params.get('approach_sector_matching', True):
+            self.metrics['assault_approach'] = dict(
+                mode='index_ring_legacy',
+                keepout_radius_m=round(keepout, 2),
+                members=dict(self._approach_audit))
+            return
+        # 配对输入是"没有显式攻击席契约"的平台；init 期从集结席回填的
+        # objective_by_pid 只是缺省占位，不算契约。
+        contracted = set(self.params.get('objective_by_pid') or {})
+        unseated = [pid for pid in self.assault_pids
+                    if pid not in contracted
+                    and self._ground_kind(pid) is not None]
+        if len(unseated) < 2 or len(self.objective) < 2:
+            self.metrics['assault_approach'] = dict(
+                mode='entry_side',
+                keepout_radius_m=round(keepout, 2),
+                members=dict(self._approach_audit))
+            return
+        # 用集结环原始席位算方位：不在此时触发路面投影缓存，
+        # 投影仍由 step 期按实际位姿统一完成。
+        staging_seats = {
+            pid: (self.staging_by_pid.get(pid)
+                  or self.staging[min(self.assault_pids.index(pid),
+                                      len(self.staging) - 1)])
+            for pid in unseated}
+        seat_bearings = [
+            math.atan2(point[1] - center[1], point[0] - center[0])
+            for point in self.objective]
+        order = sorted(unseated, key=lambda pid: (
+            math.atan2(staging_seats[pid][1] - center[1],
+                       staging_seats[pid][0] - center[0]), pid))
+        seat_order = sorted(range(len(self.objective)),
+                            key=lambda index: (seat_bearings[index], index))
+        # 保序循环配对：枚举旋转量，取"进入侧偏差最小"的确定性解。
+        best = None
+        count = len(order)
+        for rotation in range(len(seat_order)):
+            pairing = {}
+            cost = 0.0
+            for rank, pid in enumerate(order):
+                seat_index = seat_order[(rotation + rank) % len(seat_order)]
+                point = self.objective[seat_index]
+                bearing = math.atan2(
+                    staging_seats[pid][1] - center[1],
+                    staging_seats[pid][0] - center[0])
+                deviation = abs(clamp_angle(seat_bearings[seat_index]
+                                            - bearing))
+                crosses = self._approach_crosses_keepout(
+                    staging_seats[pid], point, center, keepout)
+                cost += deviation + (math.pi if crosses else 0.0)
+                pairing[pid] = (seat_index, deviation, crosses)
+            key = (round(cost, 6), rotation)
+            if best is None or key < best[0]:
+                best = (key, pairing)
+        _, pairing = best
+        for pid, (seat_index, deviation, crosses) in pairing.items():
+            point = self.objective[seat_index]
+            self._approach_pairs[pid] = seat_index
+            bearing = math.atan2(staging_seats[pid][1] - center[1],
+                                 staging_seats[pid][0] - center[0])
+            self._approach_audit[pid] = dict(
+                source='entry_side_matching',
+                staging=[round(float(v), 2) for v in staging_seats[pid]],
+                seat=[round(float(v), 2) for v in point],
+                approach_bearing_deg=round(math.degrees(bearing), 1),
+                seat_bearing_deg=round(math.degrees(
+                    seat_bearings[seat_index]), 1),
+                side_deviation_deg=round(math.degrees(deviation), 1),
+                crosses_keepout=bool(crosses),
+                keepout_radius_m=round(keepout, 2),
+                reason='按进入方位保序配对目标环进入侧席位')
+            self.emit('assault_approach_assigned', pid=pid,
+                      seat=[round(float(v), 2) for v in point],
+                      seat_index=seat_index,
+                      approach_bearing_deg=round(math.degrees(bearing), 1),
+                      deviation_deg=round(math.degrees(deviation), 1),
+                      crosses_keepout=bool(crosses))
+        self.metrics['assault_approach'] = dict(
+            mode='entry_side',
+            keepout_radius_m=round(keepout, 2),
+            members={pid: dict(row)
+                     for pid, row in self._approach_audit.items()})
+
+    @staticmethod
+    def _approach_crosses_keepout(start, end, center, radius):
+        """集结→攻击席的直线段是否穿入目标禁入圆（端点在圆上不算）。"""
+        if radius <= 1e-9:
+            return False
+        from city_nav import point_segment
+        clearance = point_segment(tuple(center), tuple(start), tuple(end))
+        return clearance < radius - 1e-6
 
     def report_loss(self, pid, t):
         """记录执行期我方损失；损失成员不再计入在位/开火/控制人数。"""
@@ -5919,7 +6068,11 @@ class AssaultBehavior(Behavior):
                 # generated seat cannot be projected on top of them.
                 trusted[pid] = list(overrides[pid])
                 continue
-            requested[pid] = points[min(index, len(points) - 1)]
+            if phase == 'objective' and pid in getattr(
+                    self, '_approach_pairs', {}):
+                requested[pid] = points[self._approach_pairs[pid]]
+            else:
+                requested[pid] = points[min(index, len(points) - 1)]
         if not requested or self._strict_ground_router() is None:
             combined = dict(trusted)
             combined.update(requested)
@@ -6023,6 +6176,8 @@ class AssaultBehavior(Behavior):
         projected = self._assault_ground_targets(points, phase)
         if pid in projected:
             return list(projected[pid])
+        if phase == 'objective' and pid in getattr(self, '_approach_pairs', {}):
+            return list(points[self._approach_pairs[pid]])
         index = self.assault_pids.index(pid)
         return points[min(index, len(points) - 1)]
 
@@ -6149,6 +6304,9 @@ class AssaultBehavior(Behavior):
                     and distance(end, staging_goal) < 1e-6
                     and distance(goal, staging_goal) > 1e-6):
                 continue
+            keepout_path = self._keepout_route(pid, path)
+            if keepout_path is not None:
+                path = keepout_path
             out[pid] = dict(
                 path=[list(point) for point in path],
                 length=round(sum(distance(path[i], path[i + 1])
@@ -6158,6 +6316,66 @@ class AssaultBehavior(Behavior):
                 min_clearance=None,
                 mode='planned_threat_route')
         return out
+
+    def _keepout_route(self, pid, path):
+        """攻击段路线若穿入目标禁入圆，沿圆外切向绕行后接回原路线。
+
+        只处理地面突击平台的攻击段（终点=攻击席）。绕行点取禁入圆
+        外侧、与穿入段两端方位角之间的弧上采样，逐段做导航可通行校验；
+        任何一段不可通行则放弃改写（保留原路线并记告警），不悄悄产生
+        不可执行路径。返回 None 表示无需/无法改写。
+        """
+        if self._ground_kind(pid) is None or len(path) < 2:
+            return None
+        goal = self._assault_target(pid, self.objective, 'objective')
+        if goal is None or distance(path[-1], goal) > max(
+                4.0, float(self.params['arrive_tol']) * 6):
+            return None
+        keepout = self._target_keepout_radius()
+        if keepout <= 1e-9:
+            return None
+        center = getattr(self, '_objective_center', None) or self.site
+        from city_nav import point_segment
+        blocked = [index for index in range(len(path) - 1)
+                   if point_segment(tuple(center), tuple(path[index]),
+                                    tuple(path[index + 1])) < keepout - 1e-6]
+        if not blocked:
+            return None
+        first, last = blocked[0], blocked[-1] + 1
+        start, end = path[first], path[last]
+        start_angle = math.atan2(start[1] - center[1], start[0] - center[0])
+        end_angle = math.atan2(end[1] - center[1], end[0] - center[0])
+        sweep = clamp_angle(end_angle - start_angle)
+        radius = max(keepout + max(2.0, 0.15 * keepout),
+                     distance(start, center), distance(end, center))
+        steps = max(2, int(math.ceil(abs(sweep) / (math.pi / 8.0))))
+        arc = []
+        for step in range(steps + 1):
+            angle = start_angle + sweep * step / float(steps)
+            arc.append((center[0] + radius * math.cos(angle),
+                        center[1] + radius * math.sin(angle)))
+        detour = [tuple(start)] + arc + [tuple(end)]
+        try:
+            free = all(self.nav.segment_free(a, b)
+                       for a, b in zip(detour, detour[1:]))
+        except NavError:
+            free = False
+        if not free:
+            self.emit('assault_keepout_detour_failed', pid=pid,
+                      keepout_radius_m=round(keepout, 2))
+            return None
+        rerouted = ([tuple(point) for point in path[:first]] + detour
+                    + [tuple(point) for point in path[last + 1:]])
+        self.emit('assault_keepout_detour', pid=pid,
+                  keepout_radius_m=round(keepout, 2),
+                  detour_points=len(arc),
+                  detour_radius_m=round(radius, 2))
+        self.metrics.setdefault('assault_keepout_detours', {})[pid] = dict(
+            keepout_radius_m=round(keepout, 2),
+            detour_radius_m=round(radius, 2),
+            points=[[round(float(x), 2), round(float(y), 2)]
+                    for x, y in arc])
+        return rerouted
 
     def _all_arrived(self, where):
         return all(where in self.arrivals[pid] for pid in self.assault_pids)
@@ -6469,6 +6687,30 @@ class AssaultBehavior(Behavior):
                 release_routes[self.assessor] = self.assessment_post
             routes = self._planned_routes_for(
                 targets, release_routes, include_staging=False)
+            # 无计划路线可复用的地面攻击段：直连若穿入目标禁入圆，
+            # 用同一条圆外绕行逻辑生成可执行路线，杜绝"穿目标再折返"。
+            for pid in self.assault_pids:
+                if pid in routes or t < self.release_at.get(pid, 0.0):
+                    continue
+                if self._ground_kind(pid) is None:
+                    continue
+                start = (self._assault_target(pid, self.staging, 'staging')
+                         or tuple(poses[pid])[:2])
+                goal = targets.get(pid)
+                if goal is None:
+                    continue
+                direct = [tuple(start), tuple(goal)]
+                rerouted = self._keepout_route(pid, direct)
+                if rerouted is not None:
+                    routes[pid] = dict(
+                        path=[list(point) for point in rerouted],
+                        length=round(sum(
+                            distance(rerouted[i], rerouted[i + 1])
+                            for i in range(len(rerouted) - 1)), 3),
+                        straight_length=round(distance(start, goal), 3),
+                        straight_line_ok=False,
+                        min_clearance=None,
+                        mode='assault_keepout_detour')
             if self.assessor:
                 self._record_arrival(poses, self.assessor, 'assessment_post',
                                      self.assessment_post, tol)

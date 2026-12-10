@@ -425,6 +425,9 @@ def _asl_job(task: Task, scenario: Scenario) -> Dict[str, Any]:
         withdraw_deadline=float(params.get("withdraw_deadline", 0.0)),
         timeout_s=float(params.get("timeout_s", 900.0)),
     )
+    for key in ("approach_sector_matching", "target_keepout_radius_m"):
+        if key in params:
+            behavior[key] = params[key]
     if (scenario.meta or {}).get("ground_road_mode", "free") == "strict":
         # Ground assault seats are road-projected.  The default station shuffle
         # would immediately push them outside the road and invalidate that
