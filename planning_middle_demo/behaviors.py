@@ -5400,6 +5400,12 @@ class AssaultBehavior(Behavior):
         seat_count = max(2, len(self.assault_pids))
         self.staging = self._assault_ring_points(
             self.staging_center, self.params['staging_radius'], seat_count)
+        if self.params.get('withdraw') and self.withdraw_point:
+            withdraw_count = max(seat_count, self._assessor_slot + 1
+                                 if self.assessor and self._ground_kind(self.assessor)
+                                 else seat_count)
+            self.withdraw_targets = self._assault_ring_points(
+                self.withdraw_point, self.params['withdraw_ring'], withdraw_count)
         widened = self._assault_ring_points(
             self.site, self.params['objective_radius'], seat_count)
         # Dispatched seats are the planner's certified contract; the generic
@@ -7897,6 +7903,13 @@ class KeepBehavior(Behavior):
                                 'profile_segment_free')):
                 profile_router = candidate_router
         gap = max(12.0, 4.0 * float(getattr(self.nav, 'radius', 0.0) or 0.0))
+        from motion_contract import envelope
+        own_radius=float(envelope(kind)['footprint_radius_m'])
+
+        def separated(point):
+            return all(distance(point, other) >= max(
+                gap, own_radius+float(envelope(other_kind or kind)['footprint_radius_m'])
+                +max(1.0,self.arrive_tol+0.45)) for other,other_kind in used)
         dx = float(pose[0]) - float(center[0])
         dy = float(pose[1]) - float(center[1])
         base = (math.atan2(dy, dx) if math.hypot(dx, dy) > 1.0
@@ -7916,7 +7929,7 @@ class KeepBehavior(Behavior):
                         search_radius=max(60.0, radius * 1.6))
                 except Exception:      # noqa: BLE001 本方向不可达时换下一档
                     continue
-                if any(distance(point, other) < gap for other, _kind in used):
+                if not separated(point):
                     continue
                 if (profile_router is not None
                         and not profile_router.profile_segment_free(
@@ -7928,8 +7941,7 @@ class KeepBehavior(Behavior):
                                 pose[:2], free, kind)):
                         continue
                     point = [float(free[0]), float(free[1])]
-                    if any(distance(point, other) < gap
-                           for other, _kind in used):
+                    if not separated(point):
                         continue
                 return point
         # Staying on the current free pose is a valid local withdrawal; it is

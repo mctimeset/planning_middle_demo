@@ -37,6 +37,7 @@ THREAT_CLEARANCE_PENALTY = 1000.0
 # 同一场景滚动重规划会反复建同一张栅格；按几何/分辨率缓存，避免每轮
 # 重新做“格子 × 多边形”的百万次距离计算。
 _GRID_CACHE = {}
+_BLOCKED_CACHE = OrderedDict()
 _SEARCH_CACHE = OrderedDict()
 
 
@@ -75,6 +76,8 @@ def _mark_edge_row(blocked, base, first_column, last_column, height,
                    first, second, x0, cell_m, threshold):
     """Rasterize one convex distance-to-segment interval with exact edge tests."""
     if first_column > last_column:
+        return
+    if 0 not in blocked[base+first_column:base+last_column+1]:
         return
 
     def hit(column):
@@ -194,6 +197,13 @@ class Router(object):
                 ys.append(float(point[1]) * self.scale)
 
         fixed_bounds = meta.get("grid_bounds_m")
+        if fixed_bounds is None:
+            map_bounds = meta.get('map_scene_bounds')
+            if isinstance(map_bounds, (list, tuple)) and len(map_bounds) == 4:
+                fixed_bounds = [float(map_bounds[0]) - DEFAULT_PADDING_M,
+                                float(map_bounds[1]) - DEFAULT_PADDING_M,
+                                float(map_bounds[2]) + DEFAULT_PADDING_M,
+                                float(map_bounds[3]) + DEFAULT_PADDING_M]
         if (isinstance(fixed_bounds, (list, tuple))
                 and len(fixed_bounds) == 4
                 and float(fixed_bounds[2]) > float(fixed_bounds[0])
@@ -387,11 +397,11 @@ class Router(object):
             self._route_cache[cache_key] = (
                 tuple(tuple(point) for point in route.path), route.length_m)
             return route
-        obstacles = self._obstacles_for(is_air, altitude)
         scope = (bool(is_air), altitude)
         grid = self._scoped_grids.get(scope)
         if grid is None:
-            grid = self._ensure_grid(obstacles,ground=not is_air)
+            grid = self._ensure_grid(self._obstacles_for(is_air, altitude),
+                                     ground=not is_air)
             self._scoped_grids[scope] = grid
         self.blocked, self.ground_threat_grid, self.air_threat_grid = grid
         blocked = self.blocked
@@ -559,6 +569,9 @@ class Router(object):
         key = map_cache.identity('route-grid',evidence,(
             Router._ensure_grid,point_segment_distance,point_in_polygon,
             RoadSurface.rows,RoadSurface.blocked,_mark_edge_row,rasterize_edge))
+        static_key = map_cache.identity('blocked-grid', evidence[:-2], (
+            Router._ensure_grid, point_segment_distance, point_in_polygon,
+            RoadSurface.rows, RoadSurface.blocked, _mark_edge_row, rasterize_edge))
         cached = _GRID_CACHE.get(key)
         if cached is None:
             saved = map_cache.read(key)
@@ -581,8 +594,14 @@ class Router(object):
         if cached is not None:
             self.blocked,self.ground_threat_grid,self.air_threat_grid=cached
             self._grid_identities[id(cached[0])]=key
+            if static_key not in _BLOCKED_CACHE:
+                if len(_BLOCKED_CACHE) >= 16:
+                    _BLOCKED_CACHE.popitem(last=False)
+                _BLOCKED_CACHE[static_key] = self.blocked
             return cached
-        blocked = bytearray(self.nx * self.ny)
+        static_blocked = _BLOCKED_CACHE.get(static_key)
+        blocked = (static_blocked if static_blocked is not None
+                   else bytearray(self.nx * self.ny))
         ground_threat_grid = SparseThreatGrid()
         air_threat_grid = SparseThreatGrid()
         obstacle_boxes = [
@@ -633,7 +652,7 @@ class Router(object):
                     if x0 <= cx <= x1:
                         yield j*self.nx+i, (cx, cy)
 
-        for polygon, x0, y0, x1, y1 in obstacle_boxes:
+        for polygon, x0, y0, x1, y1 in (() if static_blocked is not None else obstacle_boxes):
             edges = list(zip(polygon, polygon[1:] + polygon[:1]))
             first_row = max(0, int(math.floor((y0-self.y0)/self.cell_m)))
             last_row = min(self.ny-1, int(math.ceil((y1-self.y0)/self.cell_m)))
@@ -689,9 +708,13 @@ class Router(object):
                 for index, point in cells_in_box(x0, y0, x1, y1):
                     if _polygon_distance(point, polygon) <= self.threat_clearance_m + 1e-9:
                         grid[index] = max(grid[index], intensity)
-        if ground and self.road_surface is not None:
+        if static_blocked is None and ground and self.road_surface is not None:
             self.road_surface.apply(blocked,(self.x0,self.y0,self.x1,self.y1),
                 self.cell_m,self.nx,self.ny,self.road_margin_m)
+        if static_blocked is None:
+            if len(_BLOCKED_CACHE) >= 16:
+                _BLOCKED_CACHE.popitem(last=False)
+            _BLOCKED_CACHE[static_key] = blocked
         self.blocked = blocked
         self.ground_threat_grid = ground_threat_grid
         self.air_threat_grid = air_threat_grid

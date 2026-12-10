@@ -368,8 +368,11 @@ class BehaviorRunner:
 
     def _log_route_failed(self, agent, target, reason):
         key = (agent.pid, round(target[0], 2), round(target[1], 2), reason)
-        if key != getattr(self, '_last_fail', None):
-            self._last_fail = key
+        previous = getattr(self, '_last_route_failures', None)
+        if previous is None:
+            self._last_route_failures = previous = {}
+        if key != previous.get(agent.pid):
+            previous[agent.pid] = key
             self.events.append(dict(t=round(self.time, 2), kind='route_failed',
                                     job_id=self._job, pid=agent.pid,
                                     reason=reason, target=target))

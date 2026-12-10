@@ -14,12 +14,13 @@ parser.add_argument('--code-root',default=str(Path(__file__).resolve().parents[2
 parser.add_argument('--source',required=True)
 parser.add_argument('--out',required=True)
 parser.add_argument('--fresh',action='store_true')
+parser.add_argument('--cache-dir')
 args=parser.parse_args()
 code=Path(args.code_root).resolve()
 source=Path(args.source).resolve()
 out=Path(args.out).resolve()
 out.mkdir(parents=True,exist_ok=False)
-os.environ['MARL_NAV_CACHE_DIR']=str(out/'navigation_cache')
+os.environ['MARL_NAV_CACHE_DIR']=str(Path(args.cache_dir).resolve() if args.cache_dir else out/'navigation_cache')
 sys.path.insert(0,str(code/'planning_middle_demo'))
 request=json.loads((source/'request.json').read_text(encoding='utf-8'))
 request['reseed_on_run']=False
@@ -78,6 +79,27 @@ try:
     def tick(self,core,fleet,now):
         if now%100==0:
             print('TICK',now,round(time.monotonic()-started,2),flush=True)
+            state=dict(sim_s=now,jobs={job.job_id:dict(status=job.status,
+                progress=job.progress,work=job.work,attempts=job.attempts)
+                for job in core.jobs.values()},returns=fleet.return_state,
+                route_failures=[row for row in core.audit
+                    if (row.get('event') or {}).get('kind')=='route_failed'][-5:])
+            state['failures']=[row for row in core.audit if row['kind']=='job_failed'
+                or (row.get('event') or {}).get('kind')=='withdraw_timeout']
+            state['behaviors']={}
+            for job_id,job in fleet.jobs.items():
+                runner=job.get('bh_runner')
+                if runner is None:continue
+                behavior=runner.behavior
+                state['behaviors'][job_id]=dict(phase=behavior.phase,
+                    cycles=getattr(behavior,'cycles',None),
+                    agents={pid:dict(pos=[agent.x,agent.y,agent.z],
+                        target=agent.target,path_points=len(agent.path or []),
+                        next_index=getattr(agent.follow,'index',None),
+                        speed=getattr(agent,'ground_v',None))
+                        for pid,agent in runner.agents.items()})
+            (out/'runtime_state.json').write_text(
+                json.dumps(state,ensure_ascii=False,default=str),encoding='utf-8')
         return original_tick(self,core,fleet,now)
     RunProgress.update=update
     RunProgress.tick=tick

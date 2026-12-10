@@ -1358,8 +1358,15 @@ class MockFleet:
         from city_nav import NavError
         for pid,st in self.platforms.items():
             if not st.get('active') and pid in self.home and pid not in reserved and (st.get('return_profile') or {}).get('enforce_profiles'):
-                passage = self.return_state.get(pid, {}).get('passage_yield')
-                st['_motion_target'] = passage['target'] if passage else self.home[pid]
+                state = self.return_state.get(pid) or {}
+                passage = state.get('passage_yield')
+                # A body holding a yield bay is settled at that bay, not on
+                # its way home.  Publishing home here made peers treat the
+                # holder as moving traffic and kept the waiting vehicle
+                # braking against it until the progress timeout.
+                target = (passage['target'] if passage
+                          else state.get('yield_target') or self.home[pid])
+                st['_motion_target'] = target
         before_return = {pid:self._pose(st) for pid,st in self.platforms.items()}
         formation_handled = self.formation_returns.step(now, reserved) if self.formation_enabled else set()
         for pid, st in self.platforms.items():

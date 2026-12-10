@@ -186,6 +186,7 @@ def deploy_fleet(formation, doc):
     anchor = (min(nodes, key=lambda p: (math.dist(p, (-160, -160)), p))
               if nodes else ((bounds[0]+bounds[2])/2.0,
                              (bounds[1]+bounds[3])/2.0))
+    nodes.sort(key=lambda point: (math.dist(point, anchor), point))
     grid_radius = max(bounds[2]-bounds[0], bounds[3]-bounds[1])
     grid = list(_local_grid_candidates(bounds, anchor, grid_radius, step=20))
     legal_cache = {}
@@ -225,8 +226,9 @@ def deploy_fleet(formation, doc):
                      or _point_is_clear(p, ground_zones, radius))
                 and bounds[0]+radius <= p[0] <= bounds[2]-radius
                 and bounds[1]+radius <= p[1] <= bounds[3]-radius]
-        candidates = [p for p in legal_nodes[cache_key] if separated(p)]
-        if not candidates:
+        point = next((candidate for candidate in legal_nodes[cache_key]
+                      if separated(candidate)), None)
+        if point is None:
             if cache_key not in legal_cache:
                 legal_cache[cache_key] = [
                     p for p in grid
@@ -235,11 +237,12 @@ def deploy_fleet(formation, doc):
                          or _point_is_clear(p, ground_zones, radius))
                     and bounds[0]+radius <= p[0] <= bounds[2]-radius
                     and bounds[1]+radius <= p[1] <= bounds[3]-radius]
-            candidates = [p for p in legal_cache[cache_key]
-                          if separated(p)]
-        if not candidates:
+            point = min((candidate for candidate in legal_cache[cache_key]
+                         if separated(candidate)),
+                        key=lambda candidate: (math.dist(candidate, anchor), candidate),
+                        default=None)
+        if point is None:
             raise ValueError('合法出发点不足，无法部署全部平台')
-        point = min(candidates, key=lambda p: (math.dist(p, anchor), p))
         bucket.append((point, radius))
         selected_all.append((point, radius, kind))
         unit['position'] = dict(x=point[0], y=point[1])

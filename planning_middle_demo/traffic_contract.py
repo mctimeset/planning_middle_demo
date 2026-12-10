@@ -219,10 +219,12 @@ def safe_speed(agent,others,wanted,dt=.1):
     direction=(math.cos(agent.yaw),math.sin(agent.yaw))
     allowed=max(0.0,wanted)
     own_target=getattr(agent,'target',None)
+    e=envelope(agent)
+    own_height=centre(own,agent)
     for other in others:
         if other.pid==agent.pid:continue
-        e,f=envelope(agent),envelope(other)
-        if abs(centre(own,agent)-centre((other.x,other.y,other.z,other.yaw),other))>(e['height_m']+f['height_m'])/2+e['vertical_margin_m']+f['vertical_margin_m']:
+        f=envelope(other)
+        if abs(own_height-centre((other.x,other.y,other.z,other.yaw),other))>(e['height_m']+f['height_m'])/2+e['vertical_margin_m']+f['vertical_margin_m']:
             continue
         radius=e['footprint_radius_m']+f['footprint_radius_m']+.25
         if _outside_speed_horizon(agent,other,wanted,v,deceleration,radius,dt):
@@ -510,10 +512,20 @@ def _segment_point_distance(point, start, end):
     )
 
 
-def _peer_segment_free(agent, start, end, peers, buffer_m=0.4):
+def _peer_segment_free(agent, start, end, peers, buffer_m=0.4, allow_departure=True):
+    own_radius=float(envelope(agent)['footprint_radius_m'])
+    left,right=min(start[0],end[0]),max(start[0],end[0])
+    bottom,top=min(start[1],end[1]),max(start[1],end[1])
     for other in peers:
+        if getattr(other, 'pid', None) == agent.pid:
+            continue
+        bound=(own_radius+float(envelope(other)['footprint_radius_m'])
+               +_occupancy_window(other)+max(0.35,float(buffer_m)))
+        if (other.x < left-bound or other.x > right+bound
+                or other.y < bottom-bound or other.y > top+bound):
+            continue
         required = peer_corridor_clearance(
-            agent, other, start, end, buffer_m, allow_departure=True)
+            agent, other, start, end, buffer_m, allow_departure=allow_departure)
         if required is None:
             continue
         if _segment_point_distance(
@@ -756,16 +768,19 @@ class Traffic:
     def __init__(self,fleet):
         self.fleet=fleet
         self.rows={}
+        self.sweeps={}
         self._motion_subjects={}
 
     def reset(self):
         self.rows={}
+        self.sweeps={}
 
     def _motion_subject(self,pid,kind,profile):
         spec=profile.get('motion')
         cached=self._motion_subjects.get(pid)
         if cached is None or cached[0]!=kind or cached[1] is not spec:
             cached=(kind,spec,SimpleNamespace(kind=kind,motion_spec=spec or {}))
+            cached[2].traffic_radius=float(envelope(cached[2])['footprint_radius_m'])
             self._motion_subjects[pid]=cached
         return cached[2]
 
@@ -786,15 +801,21 @@ class Traffic:
                     or not p.get('enforce_profiles')):
                 continue
             pose=self._pose_at(pid,st,at_s)
+            subject = self._motion_subject(pid, p['kind'], p)
+            from interop.profile_configuration import runtime_profile
+            runtime_profile(subject)
             result.append(SimpleNamespace(pid=pid,x=pose[0],y=pose[1],z=pose[2],yaw=pose[3],
                 kind=p['kind'],speed=p['speed'],ground_v=st.get('_motion_v',0.0),air_v=st.get('_motion_v',0.0),target=st.get('_motion_target'),
                 motion_spec=p.get('motion',{}),
+                _runtime_profile=getattr(subject, '_runtime_profile', None),
                 arrive_tol=st.get('_arrive_tol',0.0)))
         return result
 
     def check(self,pid,kind,t,dt,a,b,exclude=()):
         own_profile=self.fleet.platforms.get(pid,{}).get('return_profile') or {}
         subject=self._motion_subject(pid,kind,own_profile)
+        own_box=(min(a[0],b[0]), min(a[1],b[1]),
+                 max(a[0],b[0]), max(a[1],b[1]))
         # Use the same timestamp interpolation without constructing two full
         # fleets of namespaces/dictionaries for every 0.1 s transition.
         for other_id,st in self.fleet.platforms.items():
@@ -804,10 +825,19 @@ class Traffic:
                     or not profile.get('enforce_profiles')):
                 continue
             other_kind=profile['kind']
+            other=self._motion_subject(other_id,other_kind,profile)
+            sweep=self.sweeps.get(other_id)
+            position=st['pos']
+            peer_box=(min(position[0],sweep[0]),min(position[1],sweep[1]),
+                      max(position[0],sweep[2]),max(position[1],sweep[3])) if sweep else (
+                          position[0],position[1],position[0],position[1])
+            radius=subject.traffic_radius+other.traffic_radius
+            if (own_box[0]>peer_box[2]+radius or peer_box[0]>own_box[2]+radius
+                    or own_box[1]>peer_box[3]+radius or peer_box[1]>own_box[3]+radius):
+                continue
             start=self._pose_at(other_id,st,t)
             end=(self._pose_at(other_id,st,t+dt)
                  if self.rows.get(other_id) else start)
-            other=self._motion_subject(other_id,other_kind,profile)
             if not separated(a,b,subject,start,end,other):
                 raise TrafficConflict(other_id)
             if kind in ('UGV', 'TANK'):
@@ -829,3 +859,7 @@ class Traffic:
 
     def commit(self,pid,t,dt,a,b):
         self.rows.setdefault(pid,[]).append((t,dt,a,b))
+        previous=self.sweeps.get(pid)
+        box=(min(a[0],b[0]),min(a[1],b[1]),max(a[0],b[0]),max(a[1],b[1]))
+        self.sweeps[pid]=(min(previous[0],box[0]),min(previous[1],box[1]),
+                          max(previous[2],box[2]),max(previous[3],box[3])) if previous else box
