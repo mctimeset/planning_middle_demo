@@ -502,7 +502,14 @@ def _evenly_spaced_loop_points(checkpoints: Sequence[Point],
                     round(start[1] + (end[1] - start[1]) * fraction, 6),
                 ))
                 break
-    return list(dict.fromkeys(points))
+    unique = list(dict.fromkeys(points))
+    if len(unique) < len(points) and perimeter > 1e-9:
+        # 极小区域 + 大航点数时 6 位小数舍入可能撞点。按可用分辨率
+        # 收敛航点数（性能与可执行性上界），保持等弧长与确定性。
+        max_count = max(len(checkpoints), int(perimeter / 1e-4))
+        if max_count < count:
+            return _evenly_spaced_loop_points(checkpoints, max_count)
+    return unique
 
 
 def patrol_layout_key(task: Task):
@@ -511,7 +518,83 @@ def patrol_layout_key(task: Task):
     return dict(area=[list(point) for point in area] if area else [],
                 count=task.min_units,
                 inset=float(task.params.get('patrol_lane_inset_m', 0.0) or 0.0),
-                mix=copy.deepcopy(task.params.get('platform_mix')))
+                mix=copy.deepcopy(task.params.get('platform_mix')),
+                sensor=copy.deepcopy(task.params.get('sensor_radius_m')),
+                overlap=float(task.params.get(
+                    'patrol_coverage_overlap', 0.25) or 0.0),
+                revisit_s=(float(task.params['patrol_revisit_s'])
+                           if task.params.get('patrol_revisit_s') else None))
+
+
+def _patrol_sensor_radius(task: Task) -> Optional[float]:
+    """巡逻布局用的探测半径：标量或 ground/air 分类表取较小值。
+
+    取较小值保证最弱传感器也能在推导间距内覆盖；未配置返回 None，
+    保持旧的"区域顶点/等弧长加密"语义（明确默认兼容策略）。
+    """
+    raw = task.params.get('sensor_radius_m')
+    if isinstance(raw, dict):
+        values = [float(value) for value in raw.values()
+                  if isinstance(value, (int, float)) and value > 0]
+        return min(values) if values else None
+    if isinstance(raw, (int, float)) and raw > 0:
+        return float(raw)
+    return None
+
+
+def derive_patrol_layout(task: Task, polygon: Sequence[Point]) -> Optional[Dict]:
+    """按探测半径/周长/重叠率/复查周期推导巡逻检查点数量与间距。
+
+    几何依据：相邻检查点沿边界弧长间隔 d 时，两个半径 r 的探测盘
+    在边界弦上的重叠率 ≈ 1 - d/(2r)。给定目标重叠率 o，取
+    d = 2r(1-o)。复查周期约束：若给出 patrol_revisit_s 与巡航速度，
+    单圈时间上限对应的每平台覆盖弧长为 v*T/cycles，平台数摊分后
+    不得大于总周长——不满足时收紧间距（增加检查点）以提示复查缺口。
+    点数上界 512（性能上界），确定性、可复现。
+    """
+    radius = _patrol_sensor_radius(task)
+    if radius is None or len(polygon) < 3:
+        return None
+    import containment_geom as geom
+    perimeter = geom.perimeter(geom.as_polygon(
+        [[float(p[0]), float(p[1])] for p in polygon]))
+    if perimeter <= 1e-6:
+        return None
+    overlap = float(task.params.get('patrol_coverage_overlap', 0.25))
+    if not 0.0 <= overlap < 1.0:
+        raise PlanningError('%s.patrol_coverage_overlap 须在 [0,1) 内'
+                            % task.task_id)
+    spacing = 2.0 * radius * (1.0 - overlap)
+    if spacing <= 1e-6:
+        return None
+    count = int(math.ceil(perimeter / spacing))
+    count = max(count, int(task.min_units), 3)
+    revisit_s = task.params.get('patrol_revisit_s')
+    speed = float(task.params.get('patrol_speed_mps')
+                  or task.params.get('air_patrol_speed_mps') or 0.0)
+    revisit_bound = None
+    if revisit_s and speed > 0:
+        cycles = max(1, int(task.params.get('cycles', 1)))
+        # 每平台单圈可用弧长；n 台错相位共同覆盖时按周长/n 对比。
+        per_platform = speed * float(revisit_s) / cycles
+        crew = max(1, int(task.min_units))
+        revisit_bound = perimeter / max(per_platform, 1e-6) * crew
+        count = max(count, int(math.ceil(revisit_bound)))
+    capped = count >= 512
+    count = min(count, 512)
+    # 6 位小数舍入的航点分辨率上界：间距小于 1e-4 m 时点位会撞重，
+    # 收敛到可表示的最大点数（同时保持等弧长）。
+    count = min(count, max(3, int(perimeter / 1e-4)))
+    effective_spacing = perimeter / count
+    achieved_overlap = max(0.0, 1.0 - effective_spacing / (2.0 * radius))
+    return dict(count=count,
+                spacing_m=round(effective_spacing, 3),
+                perimeter_m=round(perimeter, 3),
+                sensor_radius_m=round(radius, 3),
+                target_overlap=round(overlap, 3),
+                achieved_overlap=round(achieved_overlap, 3),
+                revisit_s=(float(revisit_s) if revisit_s else None),
+                capped=bool(capped))
 
 
 def patrol_loop(task: Task):
@@ -529,13 +612,36 @@ def patrol_loop(task: Task):
         checkpoints = target_points({"route": task.params["checkpoints"]})
     cycles = task.params.get("cycles", 1)
     lane_inset = max(0.0, float(task.params.get("patrol_lane_inset_m", 0.0) or 0.0))
+    layout = (derive_patrol_layout(task, area)
+              if route is None and follow_boundary and area else None)
     if follow_boundary and area and lane_inset > 0:
+        seat_count = max(len(checkpoints), task.min_units)
+        if layout is not None:
+            seat_count = max(seat_count, layout['count'])
         checkpoints = [
             tuple(post["post"]) for post in geom.sector_posts(
-                area, max(len(checkpoints), task.min_units), standoff=lane_inset)
+                area, seat_count, standoff=lane_inset)
         ]
-    elif follow_boundary and task.min_units > len(checkpoints):
-        checkpoints = _evenly_spaced_loop_points(checkpoints, task.min_units)
+        if len(set(checkpoints)) != len(checkpoints):
+            # 顶点防挤挪动（sector_posts 的角点回避）在高密度小内缩环上
+            # 会把相邻两段的中点挪到同一位置。改用纯等弧长内缩采样：
+            # 不挪角点、间距均匀、确定性，点数与布局推导一致。
+            perimeter = geom.perimeter(geom.as_polygon(
+                [[float(p[0]), float(p[1])] for p in area]))
+            sampled = []
+            for index in range(seat_count):
+                point, _ = geom.point_at(
+                    area, perimeter * index / float(seat_count), lane_inset)
+                sampled.append((round(point[0], 6), round(point[1], 6)))
+            if len(set(sampled)) == len(sampled):
+                checkpoints = sampled
+            else:
+                checkpoints = list(dict.fromkeys(checkpoints))
+    elif follow_boundary and area:
+        wanted = (layout['count'] if layout is not None
+                  else int(task.min_units))
+        if wanted > len(checkpoints):
+            checkpoints = _evenly_spaced_loop_points(checkpoints, wanted)
     if (route is None and follow_boundary and area
             and isinstance(task.params.get('_auto_patrol_layout'), dict)
             and task.params.get('_auto_patrol_layout') == patrol_layout_key(task)):
@@ -556,6 +662,10 @@ def patrol_loop(task: Task):
     if route is not None and not closed_route:
         # An open route returns along its original legs.
         checkpoints = checkpoints + checkpoints[-2:0:-1]
+    if layout is not None:
+        # 审计字段：布局推导依据随任务参数透传（下划线私有键，不进
+        # 4.1 契约），工作台/测试可核对点数与间距的来源。
+        task.params['_patrol_layout_audit'] = dict(layout)
     return area, checkpoints, cycles
 
 
