@@ -118,7 +118,11 @@ class CommonTaskMotionTests(unittest.TestCase):
                     b.set_platform_caps(caps)
                     runner=BehaviorRunner(nav,b,{'p':(0,0,0)},caps=caps,speeds={'p':speed})
                     for _ in range(32):runner.step()
-                    agent=runner.agents['p'];self.assertGreater(agent.odometer,.15)
+                    agent=runner.agents['p']
+                    if platform == 'QUAV':
+                        self.assertLess(agent.odometer, .01)
+                    else:
+                        self.assertGreater(agent.odometer,.15)
                     self.assertFalse(any(e['kind']=='motion_constraint_failed' for e in runner.events))
                     for _ in range(8):runner.step()
                     self.assertIsNone(getattr(agent,'_task_motion',None))

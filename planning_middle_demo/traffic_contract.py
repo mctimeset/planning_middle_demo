@@ -184,6 +184,17 @@ def separated(a0,a1,kind_a,b0,b1,kind_b):
     name_a=getattr(kind_a,'platform_class',None) or getattr(kind_a,'kind',None) or kind_a
     name_b=getattr(kind_b,'platform_class',None) or getattr(kind_b,'kind',None) or kind_b
     air_a,air_b=name_a in ('PLANE','QUAV'),name_b in ('PLANE','QUAV')
+    required = ea['footprint_radius_m'] + eb['footprint_radius_m']
+    if name_a == name_b == 'QUAV':
+        from quad_coordination import pair_spacing, policy, swept_distance
+        required = pair_spacing(kind_a, kind_b)
+        rules = policy()
+        vertical = max(vertical, float(rules.get('vertical_m', 10.0))) if rules.get('allow_vertical_layers', False) else math.inf
+        initial = math.dist(a0[:2], b0[:2])
+        if (initial < required and
+                (getattr(kind_a, '_quad_recovering', False) or getattr(kind_b, '_quad_recovering', False))):
+            final = math.dist(a1[:2], b1[:2])
+            return final >= initial - 1e-9 and swept_distance(a0, a1, b0, b1) >= initial - 1e-9
     za0,za1=(a0[2],a1[2]) if air_a else (float(ea['height_m'])/2,)*2
     zb0,zb1=(b0[2],b1[2]) if air_b else (float(eb['height_m'])/2,)*2
     z0=za0-zb0
@@ -199,7 +210,7 @@ def separated(a0,a1,kind_a,b0,b1,kind_b):
     vx,vy=a1[0]-a0[0]-b1[0]+b0[0],a1[1]-a0[1]-b1[1]+b0[1]
     norm=vx*vx+vy*vy
     t=max(lo,min(hi,-(x*vx+y*vy)/norm)) if norm>1e-12 else lo
-    return math.hypot(x+vx*t,y+vy*t)>=ea['footprint_radius_m']+eb['footprint_radius_m']-1e-7
+    return math.hypot(x+vx*t,y+vy*t)>=required-1e-7
 
 
 def right_of_way(agent, other, dx=None, dy=None):
@@ -362,6 +373,10 @@ def _outside_speed_horizon(agent,other,wanted,v,deceleration,radius,dt):
 
 def safe_speed(agent,others,wanted,dt=.1):
     """Brake for bodies ahead; priority resolves predicted crossing conflicts."""
+    if getattr(agent, 'kind', None) == 'QUAV':
+        from quad_coordination import speed_limit
+        others = list(others)
+        wanted = speed_limit(agent, others, wanted, dt)
     from continuous_motion import braking_deceleration
     own=(agent.x,agent.y,agent.z,agent.yaw)
     limits=limits_for(agent,agent.speed)

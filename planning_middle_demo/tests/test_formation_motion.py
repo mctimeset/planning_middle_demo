@@ -29,7 +29,7 @@ def scene():
 
 def agents(kind='UGV', return_leg=False):
     speed=planning_for(kind)['planning_speed_mps']
-    gap=80 if kind=='PLANE' else 20 if kind=='TANK' else 10
+    gap=80 if kind=='PLANE' else 20 if kind in ('TANK', 'QUAV') else 10
     sign=1 if return_leg else -1
     distance=2400 if kind=='PLANE' else 800
     return {str(i):AgentState(str(i),sign*(distance+i*gap),-i*gap*.65 if kind=='PLANE' else 0,
@@ -232,7 +232,7 @@ class FormationRuntimeTests(unittest.TestCase):
         nav=scene();fleet=MockFleet(motion='real',nav=nav,formation=True)
         crew=agents(kind,True)
         for i,(p,a) in enumerate(crew.items()):
-            fleet.home[p]=(0,i*(20 if kind=='TANK' else 10))
+            fleet.home[p]=(0,i*(20 if kind in ('TANK', 'QUAV') else 10))
             fleet.platforms[p]=dict(pos=(a.x,a.y),z=a.z,yaw=a.yaw,battery=100,active=False,dead=False,
                 _motion_v=a.air_v,return_profile=dict(kind=kind,can_climb=a.can_climb,speed=a.speed,
                 move_cost=.01,enforce_profiles=True),_mission_budget=MissionBudget(5000,100000,last_end=0))

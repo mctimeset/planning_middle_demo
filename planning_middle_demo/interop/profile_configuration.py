@@ -107,6 +107,10 @@ def _runtime_resolved(kind,encoded,environment=''):
         if field in spec:profile[section][key]=spec[field]
     for section in ('envelope','terrain','flight','launch_recovery'):
         if section in spec:profile[section].update(spec[section])
+    if 'envelope' in spec:
+        shape = profile['envelope']
+        shape['footprint_radius_m'] = (math.hypot(shape['length_m'], shape['width_m']) / 2
+                                       + shape['horizontal_margin_m'])
     if environment:profile['environment']=environment
     return profile
 

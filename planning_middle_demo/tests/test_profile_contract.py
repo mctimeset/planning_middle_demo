@@ -466,7 +466,7 @@ class ProfileContractTests(unittest.TestCase):
             traffic.check(
                 'b', 'TANK', 0, 4, (0, -20, 0, 0), (0, 20, 0, 0),
                 exclude=('b',))
-        self.assertTrue(separated(
+        self.assertFalse(separated(
             (0, 0, 60, 0), (20, 0, 60, 0), 'QUAV',
             (20, 0, 100, 0), (0, 0, 100, 0), 'QUAV'))
         self.assertFalse(separated(

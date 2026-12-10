@@ -158,6 +158,8 @@ class BehaviorRunner:
         if formation:
             from formation_motion import IngressFormation
             self.ingress_formation = IngressFormation(self, planned_paths)
+        from quad_coordination import QuadSlots
+        self.quad_slots = QuadSlots(self) if self.enforce_profiles else None
 
     def _station_holds(self, pid, target, tolerance=0.35):
         agent = self.agents.get(pid)
@@ -1150,6 +1152,15 @@ class BehaviorRunner:
             from traffic_contract import safe_speed,recover_traffic,detour_after_wait
             desired=agent.speed*max(0.0,float(speed_scale))*self._ground_separation_scale(agent)
             peers=list(self.agents.values())+list(self.traffic_peers())
+            if agent.kind == 'QUAV':
+                from quad_coordination import speed_limit
+                desired = speed_limit(agent, peers, desired, self.dt)
+                agent._quad_wait_s = (getattr(agent, '_quad_wait_s', 0.0) + self.dt
+                                      if desired < .01 and agent.target is not None
+                                      and distance((agent.x, agent.y), agent.target) > 1 else 0.0)
+                from quad_coordination import policy
+                if agent._quad_wait_s >= float(policy().get('wait_timeout_s', 60.0)):
+                    raise ValueError('quad_separation_wait_timeout: ' + agent.pid)
             router=self._air_router() if agent.can_climb else getattr(self.nav,'route_router',None)
             was_recovering = bool(getattr(agent,'replan_after_stop',False))
             if was_recovering and agent.target is not None:
@@ -1604,7 +1615,9 @@ class BehaviorRunner:
         self.behavior.current_speeds = {
             pid: (a.air_v if a.can_climb else a.ground_v)
             for pid, a in self.agents.items()}
-        out = self.behavior.step(poses, t, dt)
+        recovering = self.quad_slots is not None and self.quad_slots.recovery is not None
+        out = (dict(targets={}, phase='quad_initial_recovery', done=False)
+               if recovering else self.behavior.step(poses, t, dt))
         self._speed_scale = out.get('speed_scale') or {}
         self._air_speed_scale = out.get('air_speed_scale') or {}
         debug = self.behavior.debug() if hasattr(self.behavior, 'debug') else {}
@@ -1615,6 +1628,10 @@ class BehaviorRunner:
                 radii = out.get('loiter_radius') or {}
                 if leader in radii:
                     out.setdefault('loiter_radius', {})[pid] = radii[leader]
+        logical_targets = dict(targets)
+        if self.quad_slots:
+            targets.update(self.quad_slots.update(targets, t))
+            out['targets'] = targets
         phase = out.get('phase') or self.behavior.phase
         if phase != self._last_phase:
             self._last_phase = phase
@@ -1622,8 +1639,8 @@ class BehaviorRunner:
                                     job_id=self._job, phase=phase))
         routes = out.get('planned_routes') if isinstance(out, dict) else None
         transport = (self.ingress_formation.update(targets, t, done=out.get('done',False))
-                     if self.ingress_formation else {})
-        if self.ingress_formation:
+                     if self.ingress_formation and not recovering else {})
+        if self.ingress_formation and not recovering:
             transport.update(self.ingress_formation.arrival_waits(out,t))
         pursuit_pids = set(out.get('pursuit_pids') or ())
         managed=self.task_motion.update(targets,out,transport,t)
@@ -1669,6 +1686,7 @@ class BehaviorRunner:
                 radius=float(self.behavior.params.get('air_orbit_radius_m') or 20)
             if agent.kind=='QUAV':
                 from task_station_motion import quad_station,finish_station
+                radius = None
                 if radius is not None and target is not None and not out.get('done'):
                     if quad_station(self,agent,target,radius):
                         loop=agent._task_station_loop
@@ -1688,8 +1706,13 @@ class BehaviorRunner:
             if target is None and agent.loiter is not None:
                 agent.loiter = None
             self._set_target(agent, target,
-                             planned_route=(routes or {}).get(pid),
+                             planned_route=((routes or {}).get(pid)
+                                            if (logical_targets.get(pid) is not None and target is not None
+                                                and distance(logical_targets[pid][:2], target[:2]) < 1e-6)
+                                            else None),
                              pursuit=pid in pursuit_pids, force=formation_handoff, now=t)
+            if agent.kind == 'QUAV' and logical_targets.get(pid) is not None and target is not None:
+                self.behavior.set_effective_target(pid, logical_targets[pid], target)
             if (target is not None and agent.target_moving and phase not in ('机动','进场','展开','撤离')
                     and pid not in pursuit_pids):agent.continuous_patrol=True
         if getattr(self.behavior,'done',False):

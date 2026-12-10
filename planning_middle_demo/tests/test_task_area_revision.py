@@ -127,9 +127,9 @@ class TaskAreaRevisionTests(unittest.TestCase):
         runner=BehaviorRunner(nav,b,{'q':(0,0,0)},caps=caps,speeds={'q':10},formation=False)
         poses=[]
         for _ in range(34):runner.step();poses.append((runner.agents['q'].x,runner.agents['q'].y,runner.agents['q'].z))
-        agent=runner.agents['q'];self.assertGreater(agent.odometer,25)
-        self.assertEqual(sum(e['kind']=='task_station_started' for e in runner.events),1)
-        self.assertGreater(max(p[2] for p in poses)-min(p[2] for p in poses),.2)
+        agent=runner.agents['q'];self.assertLess(agent.odometer,.01)
+        self.assertEqual(sum(e['kind']=='task_station_started' for e in runner.events),0)
+        self.assertLess(max(p[2] for p in poses)-min(p[2] for p in poses),.01)
         self.assertLess(max(math.dist(p[:2],(0,0)) for p in poses),20)
         self.assertFalse(any(e['kind']=='motion_constraint_failed' for e in runner.events))
         for _ in range(20):runner.step()

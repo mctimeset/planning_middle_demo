@@ -1,0 +1,193 @@
+"""Deterministic local simulation slots and conservative quadrotor yielding."""
+import math
+
+from interop.task_space import quad_spacing_m, separation_policy
+
+
+def policy():
+    return separation_policy()
+
+
+def pair_spacing(first, second):
+    return max(quad_spacing_m(first), quad_spacing_m(second))
+
+
+def swept_distance(first_start, first_end, second_start, second_end):
+    delta = [first_start[axis] - second_start[axis] for axis in (0, 1)]
+    velocity = [first_end[axis] - first_start[axis] - second_end[axis] + second_start[axis]
+                for axis in (0, 1)]
+    norm = sum(value * value for value in velocity)
+    fraction = max(0.0, min(1.0, -sum(a*b for a, b in zip(delta, velocity)) / norm)) if norm else 0.0
+    return math.hypot(*(delta[axis] + fraction * velocity[axis] for axis in (0, 1)))
+
+
+class QuadSlots:
+    def __init__(self, runner):
+        self.runner = runner
+        self.slots = {}
+        self.recovery = None
+        agents = self.agents()
+        bad = [(first.pid, second.pid, math.dist((first.x, first.y), (second.x, second.y)))
+               for index, first in enumerate(agents) for second in agents[index+1:]
+               if math.dist((first.x, first.y), (second.x, second.y)) < pair_spacing(first, second)]
+        if bad:
+            center = [sum(getattr(a, axis) for a in agents)/len(agents) for axis in ('x', 'y')]
+            self.recovery = {}
+            radius = max(quad_spacing_m(a) for a in agents) * len(agents)
+            for index, agent in enumerate(agents):
+                direction = (agent.x-center[0], agent.y-center[1])
+                norm = math.hypot(*direction)
+                angle = math.atan2(direction[1], direction[0]) if norm > 1e-8 else 2*math.pi*index/len(agents)
+                point = (center[0]+radius*math.cos(angle), center[1]+radius*math.sin(angle))
+                if not self.clear(agent, point):
+                    raise ValueError('quad_initial_recovery_infeasible: ' + agent.pid)
+                self.recovery[agent.pid] = point
+            for agent in agents:
+                agent._quad_recovering = True
+            runner.events.append(dict(kind='quad_initial_violation', t=0.0,
+                                      pairs=bad, strategy='bounded_monotonic_departure'))
+
+    def agents(self):
+        return [agent for pid, agent in sorted(self.runner.agents.items()) if agent.kind == 'QUAV']
+
+    def clear(self, agent, point):
+        from motion_contract import envelope
+        from interop.geometry import point_in_polygon, point_segment_distance
+        radius = float(envelope(agent)['footprint_radius_m'])
+        bounds = self.runner.nav.bounds
+        if not all(bounds[axis] + radius <= point[axis] <= bounds[axis+2] - radius for axis in (0, 1)):
+            return False
+        behavior = self.runner.behavior
+        area = getattr(behavior, 'area', None) or behavior.params.get('area') or behavior.params.get('patrol_area') or behavior.params.get('defense_area')
+        if isinstance(area, dict):
+            area = area.get('polygon')
+        if area and (not point_in_polygon(point, area) or any(
+                point_segment_distance(point, first, second) < radius
+                for first, second in zip(area, area[1:] + area[:1]))):
+            return False
+        return self.runner._air_segment_clear(agent, point, point)
+
+    def allocate(self, targets):
+        agents = [agent for agent in self.agents() if targets.get(agent.pid) is not None]
+        if all(agent.pid in self.slots and self.slots[agent.pid][0] == tuple(targets[agent.pid][:2])
+               and self.clear(agent, self.slots[agent.pid][1]) for agent in agents):
+            cached = {agent.pid: self.slots[agent.pid][1] for agent in agents}
+            if all(math.dist(cached[first.pid], cached[second.pid]) >= pair_spacing(first, second)
+                   + first.arrive_tol + second.arrive_tol
+                   for index, first in enumerate(agents) for second in agents[index+1:]):
+                return cached
+        assigned = {}
+        for agent in agents:
+            logical = tuple(targets[agent.pid][:2])
+            previous = self.slots.get(agent.pid)
+            spacing = max([quad_spacing_m(agent)] + [pair_spacing(agent, peer) for peer in agents])
+            candidates = [previous[1]] if previous and previous[0] == logical else []
+            candidates.append(logical)
+            for ring in range(1, len(agents) + 2):
+                for column in range(-ring, ring+1):
+                    for row in range(-ring, ring+1):
+                        if max(abs(column), abs(row)) == ring:
+                            candidates.append((logical[0] + column*spacing, logical[1] + row*spacing))
+            candidates = sorted(enumerate(candidates), key=lambda item: (
+                0 if previous and item[1] == previous[1] and previous[0] == logical else 1,
+                math.dist(item[1], logical), math.dist(item[1], (agent.x, agent.y)), item[0]))
+            for _index, point in candidates:
+                if (self.clear(agent, point) and all(math.dist(point, peer_point) >=
+                    pair_spacing(agent, self.runner.agents[peer_id]) + agent.arrive_tol + self.runner.agents[peer_id].arrive_tol
+                    for peer_id, peer_point in assigned.items())):
+                    assigned[agent.pid] = point
+                    self.slots[agent.pid] = (logical, point)
+                    break
+            else:
+                raise ValueError('quad_slots_infeasible: %s needs %.2f m spacing inside known free space'
+                                 % (agent.pid, spacing))
+        return assigned
+
+    def update(self, targets, t):
+        if self.recovery is not None:
+            agents = self.agents()
+            if all(math.dist((a.x, a.y), (b.x, b.y)) >= pair_spacing(a, b)
+                   for index, a in enumerate(agents) for b in agents[index+1:]):
+                self.recovery = None
+                self.slots.clear()
+                for agent in agents:
+                    agent._quad_recovering = False
+                self.runner.events.append(dict(kind='quad_initial_recovered', t=t))
+            elif t >= float(policy().get('wait_timeout_s', 60.0)):
+                raise ValueError('quad_initial_recovery_timeout')
+            else:
+                return dict(self.recovery)
+        return self.allocate(targets)
+
+
+def speed_limit(agent, peers, desired, dt):
+    from vehicle_kinematics import limits_for
+    target = getattr(agent, 'target', None)
+    if target is None or getattr(agent, '_quad_recovering', False):
+        return desired
+    direction = (target[0]-agent.x, target[1]-agent.y)
+    length = math.hypot(*direction)
+    if length < 1e-8:
+        return desired
+    unit = [value / length for value in direction]
+    decel = limits_for(agent, agent.speed).max_decel
+    for other in peers:
+        if other.pid == agent.pid or other.kind != 'QUAV':
+            continue
+        required = pair_spacing(agent, other)
+        gap = math.dist((agent.x, agent.y), (other.x, other.y)) - required
+        peer_target = getattr(other, 'target', None)
+        peer_speed = max(abs(getattr(other, 'ground_v', 0.0)), abs(getattr(other, 'air_v', 0.0)))
+        parked = not peer_target or math.dist((other.x, other.y), peer_target[:2]) < .5
+        horizon = max(2.0, agent.speed / decel + 2.0)
+        if peer_target and agent.pid > other.pid:
+            peer_delta = (peer_target[0]-other.x, peer_target[1]-other.y)
+            cross = direction[0]*peer_delta[1] - direction[1]*peer_delta[0]
+            if abs(cross) > 1e-8:
+                delta = (other.x-agent.x, other.y-agent.y)
+                own_fraction = (delta[0]*peer_delta[1]-delta[1]*peer_delta[0])/cross
+                peer_fraction = (delta[0]*direction[1]-delta[1]*direction[0])/cross
+                if 0 <= own_fraction <= 1 and 0 <= peer_fraction <= 1:
+                    available = max(0.0, own_fraction*length - required - agent.speed*dt)
+                    desired = min(desired, max(0.0, math.sqrt(2*decel*available) - decel*dt))
+        peer_end = (other.x + math.cos(other.yaw)*peer_speed*horizon,
+                    other.y + math.sin(other.yaw)*peer_speed*horizon)
+        own_end = (agent.x + unit[0]*min(length, desired*horizon),
+                   agent.y + unit[1]*min(length, desired*horizon))
+        if swept_distance((agent.x, agent.y), own_end, (other.x, other.y), peer_end) < required:
+            if parked or agent.pid > other.pid:
+                available = max(0.0, gap - agent.speed*dt)
+                desired = min(desired, max(0.0, math.sqrt(2*decel*available) - decel*dt))
+    return desired
+
+
+def recovery_center(fleet, agent, home, router):
+    allocations = getattr(fleet, '_quad_recovery_slots', None)
+    if allocations is None:
+        allocations = fleet._quad_recovery_slots = {}
+    spacing = quad_spacing_m(agent)
+    bounds = getattr(fleet.nav, 'bounds', None)
+    from motion_contract import envelope
+    radius = envelope(agent)['footprint_radius_m']
+    candidates = [tuple(home)]
+    for ring in range(1, len(fleet.platforms)+2):
+        candidates.extend((home[0]+column*spacing, home[1]+row*spacing)
+                          for column in range(-ring, ring+1) for row in range(-ring, ring+1)
+                          if max(abs(column), abs(row)) == ring)
+    for point in candidates:
+        if bounds is None and point != tuple(home):
+            continue
+        if bounds is not None and not all(bounds[axis]+radius <= point[axis] <= bounds[axis+2]-radius for axis in (0, 1)):
+            continue
+        if any(math.dist(point, other_point) < spacing
+               for other_id, other_point in allocations.items() if other_id != agent.pid):
+            continue
+        if any(math.dist(point, state['pos']) < spacing
+               for other_id, state in fleet.platforms.items()
+               if other_id != agent.pid and (state.get('return_profile') or {}).get('kind') == 'QUAV'):
+            continue
+        if router and not router.profile_segment_free(point, point, agent, agent.z, agent.z):
+            continue
+        allocations[agent.pid] = point
+        return point
+    raise ValueError('quad_recovery_slot_infeasible: ' + agent.pid)

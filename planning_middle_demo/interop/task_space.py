@@ -1,12 +1,18 @@
 """Minimum task capacity; task polygons do not authorize travel outside maps."""
 import math
+from functools import lru_cache
 
 from .platform_profiles import profile_for
 
 
+@lru_cache(maxsize=1)
+def separation_policy():
+    return profile_for('QUAV').get('separation', {})
+
+
 def quad_spacing_m(subject=None):
     from motion_contract import envelope
-    policy = profile_for('QUAV').get('separation', {})
+    policy = separation_policy()
     body = 2.0 * float(envelope(subject or 'QUAV')['footprint_radius_m'])
     return max(float(policy.get('horizontal_m', 12.0)),
                body + 2.0 * float(policy.get('rotor_margin_m', 2.0)))

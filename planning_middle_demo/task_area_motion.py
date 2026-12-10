@@ -46,6 +46,9 @@ class TaskAreaMotion:
         r=self.runner;b=r.behavior;phase=out.get('phase') or b.phase;owned=set()
         active=(b.kind in POLICIES and not out.get('done') and phase not in ('撤离','完成'))
         for pid,a in r.agents.items():
+            if a.kind == 'QUAV':
+                self.finish(a)
+                continue
             target=targets.get(pid);state=getattr(a,'_task_motion',None)
             if pid in transport or not active or target is None:
                 self.finish(a);self.watch.pop(pid,None);continue

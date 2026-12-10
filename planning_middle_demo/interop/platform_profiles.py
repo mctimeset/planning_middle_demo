@@ -189,6 +189,15 @@ def validate_profiles(profiles=None, *, tol=1e-6, cross_platform=True):
     errors = []
     ground = ('UGV', 'TANK')
     for kind, profile in profiles.items():
+        separation = profile.get('separation', {})
+        for field in ('horizontal_m', 'vertical_m', 'rotor_margin_m', 'wait_timeout_s'):
+            if field in separation:
+                value = separation[field]
+                if (type(value) not in (int, float) or not math.isfinite(value)
+                        or value <= 0):
+                    errors.append('%s: separation.%s must be positive and finite' % (kind, field))
+        if 'allow_vertical_layers' in separation and type(separation['allow_vertical_layers']) is not bool:
+            errors.append('%s: separation.allow_vertical_layers must be boolean' % kind)
         planning = profile.get('planning') or {}
         rule = profile.get('turning_rule') or {}
         try:
