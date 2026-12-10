@@ -24,7 +24,34 @@ def slots(shape,count,gap,lateral,side=-1):
     return result
 
 
-def adapt_plan(plan,agents,router,merge=None):
+def corridor_width(router, agents, point, tangent, max_width, samples=6):
+    """沿法线两侧二分探测可通行半宽（有界采样，不做路由搜索）。
+
+    返回 (left_clear, right_clear)：从中心线到最近不可通行处的距离，
+    上界 max_width。只调用 profile_segment_free，代价 O(samples)。
+    """
+    nx, ny = -math.sin(tangent), math.cos(tangent)
+    probe_agent = next(iter(agents.values()))
+    from formation_motion import clear
+
+    def side_clear(sign):
+        lo, hi = 0.0, max_width
+        edge = (point[0] + sign * nx * hi, point[1] + sign * ny * hi)
+        if clear(router, probe_agent, point, edge):
+            return hi
+        for _ in range(samples):
+            mid = (lo + hi) * 0.5
+            edge = (point[0] + sign * nx * mid, point[1] + sign * ny * mid)
+            if clear(router, probe_agent, point, edge):
+                lo = mid
+            else:
+                hi = mid
+        return lo
+
+    return side_clear(-1.0), side_clear(1.0)
+
+
+def adapt_plan(plan,agents,router,merge=None,intent=None):
     """Bounded coarse tests; no Router.route call and no per-tick inspection."""
     from formation_motion import _at, sample, clear, length, thin_path, isolate_straights
     if len(agents)<2 or plan.join_searches:return plan
@@ -42,11 +69,37 @@ def adapt_plan(plan,agents,router,merge=None):
     if total<merge+2*transition:return plan
     side=1 if sum(v[1] for v in plan.offsets.values())>0 else -1
     initial=plan.shape
-    preferred=('fingertip' if count==4 else 'echelon_left' if side>0 else 'echelon') if agents[order[0]].can_climb else 'wedge'
+    air=agents[order[0]].can_climb
+    # 战术意图（可选，缺省行为不变）：'search' 优先传感器横向铺开的
+    # 并排搜索线；'transit' 优先纵列通过；None 保持旧的几何偏好。
+    intent=str(intent).lower() if intent else None
+    sensor=max((float(getattr(a,'sensor_range_m',0.0) or 0.0)
+                for a in agents.values()),default=0.0)
+    if air:
+        if intent=='search':
+            preferred='line'
+        elif intent=='transit':
+            preferred='column'
+        else:
+            preferred='fingertip' if count==4 else 'echelon_left' if side>0 else 'echelon'
+    else:
+        preferred='column' if intent=='transit' else 'wedge'
     known={name:slots(name,count,gap,lateral,side) for name in ('column',preferred)}
-    if not agents[order[0]].can_climb:known['line']=slots('line',count,gap,lateral,side)
+    if not air or preferred=='line':known['line']=slots('line',count,gap,lateral,side)
     known[initial]=list(plan.offsets.values())
     checks=0; tested={}
+    widths={}
+    def width_at(station):
+        key=round(station,3)
+        if key not in widths:
+            point=_at(reference,arcs,min(total,station))
+            ahead=_at(reference,arcs,min(total,station+4))
+            behind=_at(reference,arcs,max(0.0,station-4))
+            tangent=math.atan2(ahead[1]-behind[1],ahead[0]-behind[0])
+            left,right=corridor_width(router,agents,point,tangent,
+                                      max(4*lateral,2*sensor or 4*lateral))
+            widths[key]=(left,right)
+        return widths[key]
     def point(s,f,l):
         p=_at(reference,arcs,max(0.0,min(total,s+f)))
         a=_at(reference,arcs,max(0.0,min(total,s+f-2)))
@@ -79,21 +132,46 @@ def adapt_plan(plan,agents,router,merge=None):
     s=merge
     while s<total-transition:
         chosen=preferred
-        if 'line' in known and available('line',s,1.7):chosen='line'
-        if not available(chosen,s,RECOVERY_CLEARANCE_RATIO):chosen='column'
+        reason_detail=None
+        left,right=width_at(s)
+        width=left+right
+        if 'line' in known and available('line',s,1.7):
+            chosen='line'
+            reason_detail=dict(
+                corridor_width_m=round(width,1),
+                required_width_m=round(2*lateral*1.7,1),
+                sensor_range_m=round(sensor,1) or None,
+                rationale=('开阔走廊：横向并排铺开传感器覆盖'
+                           if intent=='search' or not air
+                           else '开阔走廊：并排搜索线可通行'))
+        if not available(chosen,s,RECOVERY_CLEARANCE_RATIO):
+            chosen='column'
+            reason_detail=dict(
+                corridor_width_m=round(width,1),
+                required_width_m=round(2*lateral*RECOVERY_CLEARANCE_RATIO,1),
+                rationale='走廊宽度不足：收拢为纵列，平台包络沿道路纵队通过')
         unsafe=not available(current,s)
         if chosen==current:streak=0;pending=None
         elif chosen=='column' and unsafe:
-            schedule.append(dict(start_m=s,end_m=s+transition,from_shape=current,to_shape='column',reason='clearance'))
+            schedule.append(dict(start_m=s,end_m=s+transition,from_shape=current,to_shape='column',reason='clearance',
+                                 **(reason_detail or {})))
             current='column';last=s;pending=None;streak=0
         elif s-last>=hold:
             streak=streak+1 if pending==chosen else 1;pending=chosen
             if streak>=RECOVERY_OBSERVATIONS:
-                schedule.append(dict(start_m=s,end_m=s+transition,from_shape=current,to_shape=chosen,reason='clearance_recovered'))
+                schedule.append(dict(start_m=s,end_m=s+transition,from_shape=current,to_shape=chosen,reason='clearance_recovered',
+                                     **(reason_detail or {})))
                 current=chosen;last=s;pending=None;streak=0
         s+=step
     if not schedule:
         plan.clearance_checks=checks
+        plan.layout_audit=dict(
+            intent=intent,preferred=preferred,
+            corridor_samples={key:dict(left_m=round(value[0],1),
+                                       right_m=round(value[1],1))
+                              for key,value in widths.items()},
+            rationale=('保持初始队形：全程可通行' if preferred==initial
+                       else '偏好队形未满足切换保持条件'))
         return plan
     def offsets_at(station):
         value=known[initial]
@@ -140,6 +218,12 @@ def adapt_plan(plan,agents,router,merge=None):
         paths[pid]=route;maps[pid]=(member,expanded_refs)
     plan.paths=paths;plan.station_maps=maps
     plan.shape_schedule=schedule;plan.clearance_checks=checks;plan.preferred_shape=preferred
+    plan.layout_audit=dict(
+        intent=intent,preferred=preferred,
+        corridor_samples={key:dict(left_m=round(value[0],1),
+                                   right_m=round(value[1],1))
+                          for key,value in widths.items()},
+        rationale='按走廊宽度与任务意图在纵列/展开队形间切换')
     plan.slot_presets=known
     plan.__post_init__()
     return plan

@@ -629,6 +629,19 @@ class PatrolBehavior(Behavior):
                           effective_spacing_m=round(trail, 2),
                           perimeter_m=round(perimeter, 2),
                           reason='环长不足，按整环均分保持最小可执行间隔')
+        # 每机巡逻扇区：按起始相位与探测半径折算的负责弧段，供审计
+        # 与覆盖核对（不是简单等分：弧长间隔由 trail 决定，扇区宽度
+        # 由各自传感器半径决定）。
+        sectors = {}
+        for pid in air:
+            sensor = float(self.sensor_radii.get(pid) or 0.0)
+            arc_start = phases.get(pid, 0.0)
+            sectors[pid] = dict(
+                start_m=round(arc_start, 2),
+                span_m=round(min(2.0 * sensor, perimeter), 2) if sensor > 0
+                else round(trail, 2),
+                sensor_radius_m=round(sensor, 2),
+                trail_spacing_m=round(trail, 2))
         self.metrics['air_patrol'] = dict(
             mode='boundary_follow',
             speed_mps=round(speed, 2),
@@ -639,6 +652,7 @@ class PatrolBehavior(Behavior):
             trail_spacing_m=round(trail, 2),
             trail_spacing_compressed=bool(spacing_warning),
             start_phases_m=dict(self.air_route_phases),
+            sectors=sectors,
             routes={
                 pid: [[round(point[0], 2), round(point[1], 2)]
                       for point in assigned]

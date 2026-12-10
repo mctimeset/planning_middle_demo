@@ -567,6 +567,7 @@ def to_v2_dict(scenario: Scenario, raw_message: Optional[Dict[str, Any]] = None,
                 "air_max_yaw_rate",
                 "air_max_yaw_accel",
                 "corner_lookahead_m",
+                "formation_intent",
             )
             if behavior is None and any(key in task.params for key in patrol_runtime_keys):
                 behavior = {}

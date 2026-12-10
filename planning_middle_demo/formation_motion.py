@@ -51,6 +51,7 @@ def plan_fields(plan):
                 members=list(plan.paths),shape=plan.shape,reference_path=plan.reference,
                 offsets=plan.offsets,main_searches=plan.searches,join_searches=plan.join_searches,
                 preferred_shape=plan.preferred_shape,shape_schedule=plan.shape_schedule,
+                layout_audit=plan.layout_audit,
                 clearance_checks=plan.clearance_checks)
 
 
@@ -153,6 +154,7 @@ class FormationPlan:
     clearance_checks: int = 0
     shape_events: list = field(default_factory=list)
     slot_presets: dict = field(default_factory=dict)
+    layout_audit: dict = field(default_factory=dict)
     _shape_cursor: int = 0
 
     def __post_init__(self):
@@ -336,7 +338,8 @@ def _at(path, arcs, station):
     return (a[0]+u*(b[0]-a[0]),a[1]+u*(b[1]-a[1]))
 
 
-def build_plan(agents, goals, router, formation_id, reference=None, release_m=0.0):
+def build_plan(agents, goals, router, formation_id, reference=None, release_m=0.0,
+               intent=None):
     """One trunk search, fixed slots, and bounded short assembly connectors.
 
     Ground columns use arc lag on the trunk, so an offset never cuts across
@@ -369,7 +372,7 @@ def build_plan(agents, goals, router, formation_id, reference=None, release_m=0.
         if fitted:
             fitted.searches=searches
             from adaptive_formation import adapt_plan
-            return adapt_plan(fitted,agents,router)
+            return adapt_plan(fitted,agents,router,intent=intent)
     cut=length(trunk)-max(0.0,release_m)
     radius=max(envelope(a)['footprint_radius_m'] for a in agents.values())
     decel=min(limits_for(a,a.speed).max_decel for a in agents.values())
@@ -441,7 +444,7 @@ def build_plan(agents, goals, router, formation_id, reference=None, release_m=0.
                          station_maps=maps,join_arcs=join_arcs,join_searches=join_searches,
                          assembled=not bool(join_arcs))
     from adaptive_formation import adapt_plan
-    return adapt_plan(plan,agents,router,merge)
+    return adapt_plan(plan,agents,router,merge,intent=intent)
 
 
 def _points(value):
@@ -501,10 +504,15 @@ class IngressFormation:
                 # A task look-ahead can point to the next short moving leg.
                 # The dispatched route ends at a stable ingress station.
                 goals={p:(self.planned[p][-1] if self.planned.get(p) else targets[p]) for p in crew}
+                # 任务意图透传（可选 params.formation_intent）：缺省不注入，
+                # 保持旧的几何偏好；显式 'search'/'transit' 才改变布局偏好。
+                intent = getattr(runner.behavior, 'params', {}).get(
+                    'formation_intent')
                 plan = build_plan(crew, goals, router,
                                   runner._job+':out:'+key,
                                   reference=self.planned.get(leader),
-                                  release_m=self.radius+margin)
+                                  release_m=self.radius+margin,
+                                  intent=intent)
                 if plan:
                     self.plans.append(plan)
                     plan.started_at=t
