@@ -110,23 +110,33 @@ class TacticalFormationTests(unittest.TestCase):
         info = behavior.metrics['air_patrol']
         sectors = info['sectors']
         self.assertEqual(set(sectors), {'w1', 'w2', 'w3'})
-        # 相位按真实弧长铺设：3 机 × 200 m 超过圆角环周长时按整环
-        # 均分收紧（带审计事件），仍不是 len(loop)//n 的点数均分。
+        # 硬下限由包络/制动/时距推导；空间不足时优先高度分层，禁止
+        # 压缩间隔，也不再按整环均分收紧。
         phases = info['start_phases_m']
         route = behavior.air_routes['w1']
         perimeter = sum(math.dist(a, b) for a, b in
                         zip(route, route[1:] + route[:1]))
-        if info['trail_spacing_compressed']:
-            expected = perimeter / 3.0
+        self.assertFalse(info['trail_spacing_compressed'])
+        self.assertGreaterEqual(info['trail_spacing_m'], 200.0)
+        if info['layout_strategy'] == 'spaced':
             self.assertAlmostEqual(
-                phases['w2'] - phases['w1'], expected, delta=0.5)
+                phases['w2'] - phases['w1'],
+                info['trail_spacing_m'], delta=0.5)
             self.assertAlmostEqual(
-                phases['w3'] - phases['w2'], expected, delta=0.5)
+                phases['w3'] - phases['w2'],
+                info['trail_spacing_m'], delta=0.5)
         else:
-            self.assertAlmostEqual(
-                phases['w2'] - phases['w1'], 200.0, delta=0.5)
-            self.assertAlmostEqual(
-                phases['w3'] - phases['w2'], 200.0, delta=0.5)
+            self.assertIn(info['layout_strategy'],
+                          ('altitude_layers', 'ring_expansion',
+                           'time_slot_entry'))
+            if info['layout_strategy'] == 'altitude_layers':
+                self.assertEqual(
+                    len(set(info['altitude_layers'].values())), 3)
+                self.assertEqual(
+                    len(set(info['layer_altitudes_m'])), 3)
+            elif info['layout_strategy'] == 'time_slot_entry':
+                self.assertGreater(
+                    info['time_slot_entry_delay_s']['w3'], 0.0)
         # 相位间隔必须显著区别于旧点数均分（len(route)//3 个点）。
         legacy_gap = perimeter * (len(route) // 3) / len(route)
         self.assertNotAlmostEqual(

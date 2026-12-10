@@ -520,8 +520,11 @@ def patrol_layout_key(task: Task):
                 inset=float(task.params.get('patrol_lane_inset_m', 0.0) or 0.0),
                 mix=copy.deepcopy(task.params.get('platform_mix')),
                 sensor=copy.deepcopy(task.params.get('sensor_radius_m')),
-                overlap=float(task.params.get(
-                    'patrol_coverage_overlap', 0.25) or 0.0),
+                overlap=task.params.get('patrol_coverage_overlap'),
+                localization_error=task.params.get(
+                    'patrol_localization_error_m'),
+                intruder_speed=task.params.get(
+                    'patrol_intruder_speed_mps'),
                 revisit_s=(float(task.params['patrol_revisit_s'])
                            if task.params.get('patrol_revisit_s') else None))
 
@@ -546,11 +549,12 @@ def derive_patrol_layout(task: Task, polygon: Sequence[Point]) -> Optional[Dict]
     """按探测半径/周长/重叠率/复查周期推导巡逻检查点数量与间距。
 
     几何依据：相邻检查点沿边界弧长间隔 d 时，两个半径 r 的探测盘
-    在边界弦上的重叠率 ≈ 1 - d/(2r)。给定目标重叠率 o，取
-    d = 2r(1-o)。复查周期约束：若给出 patrol_revisit_s 与巡航速度，
-    单圈时间上限对应的每平台覆盖弧长为 v*T/cycles，平台数摊分后
-    不得大于总周长——不满足时收紧间距（增加检查点）以提示复查缺口。
-    点数上界 512（性能上界），确定性、可复现。
+    在边界弦上的重叠率 ≈ 1 - d/(2r)。重叠率缺省由定位误差推导
+    （误差消耗扫描带边缘，内切半径 r-e，等价 o=e/r）；也可显式
+    patrol_coverage_overlap 覆盖。复查周期缺省取入侵目标穿越探测
+    直径的时间 2r/v_intruder，也可显式 patrol_revisit_s 覆盖；
+    显式复查周期保留旧的加密语义。点数上界 512（性能上界），
+    确定性、可复现。
     """
     radius = _patrol_sensor_radius(task)
     if radius is None or len(polygon) < 3:
@@ -560,7 +564,19 @@ def derive_patrol_layout(task: Task, polygon: Sequence[Point]) -> Optional[Dict]
         [[float(p[0]), float(p[1])] for p in polygon]))
     if perimeter <= 1e-6:
         return None
-    overlap = float(task.params.get('patrol_coverage_overlap', 0.25))
+    configured_overlap = task.params.get('patrol_coverage_overlap')
+    error = float(task.params.get('patrol_localization_error_m') or 0.0)
+    if error <= 0.0:
+        # 缺省定位误差取 1 m 与 10% 探测半径的较大者：它代表航点
+        # 实际可达位置相对标称位置的保守偏差。
+        error = max(1.0, 0.10 * radius)
+    if configured_overlap is None:
+        # 定位误差消耗扫描带边缘：保证内切半径为 r-e，等价重叠率 e/r。
+        overlap = min(0.8, max(0.0, error / radius))
+        overlap_source = 'localization_error'
+    else:
+        overlap = float(configured_overlap)
+        overlap_source = 'configured'
     if not 0.0 <= overlap < 1.0:
         raise PlanningError('%s.patrol_coverage_overlap 须在 [0,1) 内'
                             % task.task_id)
@@ -570,16 +586,30 @@ def derive_patrol_layout(task: Task, polygon: Sequence[Point]) -> Optional[Dict]
     count = int(math.ceil(perimeter / spacing))
     count = max(count, int(task.min_units), 3)
     revisit_s = task.params.get('patrol_revisit_s')
+    intruder_speed = max(0.1, float(
+        task.params.get('patrol_intruder_speed_mps') or 10.0))
+    if revisit_s:
+        revisit_source = 'configured'
+    else:
+        # 复查周期 = 入侵目标以最大速度穿越探测直径的时间。
+        revisit_s = 2.0 * radius / intruder_speed
+        revisit_source = 'intruder_crossing'
     speed = float(task.params.get('patrol_speed_mps')
                   or task.params.get('air_patrol_speed_mps') or 0.0)
     revisit_bound = None
-    if revisit_s and speed > 0:
+    if revisit_s and speed > 0 and revisit_source == 'configured':
+        # 显式复查周期保留旧的加密语义（兼容冻结输入）。
         cycles = max(1, int(task.params.get('cycles', 1)))
         # 每平台单圈可用弧长；n 台错相位共同覆盖时按周长/n 对比。
         per_platform = speed * float(revisit_s) / cycles
         crew = max(1, int(task.min_units))
         revisit_bound = perimeter / max(per_platform, 1e-6) * crew
         count = max(count, int(math.ceil(revisit_bound)))
+    revisit_feasible = None
+    if speed > 0.0:
+        crew = max(1, int(task.min_units))
+        loop_time = perimeter / max(speed * crew, 1e-6)
+        revisit_feasible = bool(loop_time <= float(revisit_s) + 1e-9)
     capped = count >= 512
     count = min(count, 512)
     # 6 位小数舍入的航点分辨率上界：间距小于 1e-4 m 时点位会撞重，
@@ -592,8 +622,13 @@ def derive_patrol_layout(task: Task, polygon: Sequence[Point]) -> Optional[Dict]
                 perimeter_m=round(perimeter, 3),
                 sensor_radius_m=round(radius, 3),
                 target_overlap=round(overlap, 3),
+                overlap_source=overlap_source,
+                localization_error_m=round(error, 3),
                 achieved_overlap=round(achieved_overlap, 3),
-                revisit_s=(float(revisit_s) if revisit_s else None),
+                revisit_s=round(float(revisit_s), 3) if revisit_s else None,
+                revisit_source=revisit_source,
+                intruder_speed_mps=round(intruder_speed, 3),
+                revisit_feasible=revisit_feasible,
                 capped=bool(capped))
 
 

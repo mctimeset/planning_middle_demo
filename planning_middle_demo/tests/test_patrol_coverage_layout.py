@@ -38,9 +38,11 @@ def _spacing(points):
 class PatrolCoverageLayoutTests(unittest.TestCase):
     def test_layout_scales_with_sensor_radius(self):
         small = derive_patrol_layout(
-            _task(SQUARE, sensor_radius_m=10.0), SQUARE)
+            _task(SQUARE, sensor_radius_m=10.0,
+                  patrol_coverage_overlap=0.25), SQUARE)
         large = derive_patrol_layout(
-            _task(SQUARE, sensor_radius_m=40.0), SQUARE)
+            _task(SQUARE, sensor_radius_m=40.0,
+                  patrol_coverage_overlap=0.25), SQUARE)
         self.assertIsNotNone(small)
         self.assertIsNotNone(large)
         self.assertGreater(small['count'], large['count'])
@@ -118,6 +120,51 @@ class PatrolCoverageLayoutTests(unittest.TestCase):
         task = _task(SQUARE, sensor_radius_m={'ground': 12.0, 'air': 50.0})
         layout = derive_patrol_layout(task, SQUARE)
         self.assertEqual(layout['sensor_radius_m'], 12.0)
+
+    def test_overlap_defaults_from_localization_error(self):
+        low = derive_patrol_layout(
+            _task(SQUARE, sensor_radius_m=20.0,
+                  patrol_localization_error_m=2.0), SQUARE)
+        high = derive_patrol_layout(
+            _task(SQUARE, sensor_radius_m=20.0,
+                  patrol_localization_error_m=6.0), SQUARE)
+        self.assertEqual(low['overlap_source'], 'localization_error')
+        self.assertAlmostEqual(low['target_overlap'], 0.1, places=3)
+        self.assertAlmostEqual(high['target_overlap'], 0.3, places=3)
+        self.assertEqual(low['localization_error_m'], 2.0)
+        self.assertGreater(high['count'], low['count'])
+        self.assertGreater(high['achieved_overlap'],
+                           low['achieved_overlap'])
+
+    def test_default_localization_error_scales_with_radius(self):
+        layout = derive_patrol_layout(
+            _task(SQUARE, sensor_radius_m=40.0), SQUARE)
+        self.assertEqual(layout['overlap_source'], 'localization_error')
+        self.assertAlmostEqual(layout['localization_error_m'], 4.0, places=3)
+        self.assertAlmostEqual(layout['target_overlap'], 0.1, places=3)
+
+    def test_revisit_defaults_to_intruder_crossing_time(self):
+        layout = derive_patrol_layout(
+            _task(SQUARE, sensor_radius_m=40.0,
+                  patrol_intruder_speed_mps=10.0,
+                  patrol_speed_mps=3.0), SQUARE)
+        self.assertEqual(layout['revisit_source'], 'intruder_crossing')
+        self.assertAlmostEqual(layout['revisit_s'], 8.0, places=3)
+        # 400 m 周长、3 台、3 m/s：单点复查间隔约 44 s，远超 8 s。
+        self.assertFalse(layout['revisit_feasible'])
+        faster = derive_patrol_layout(
+            _task(SQUARE, sensor_radius_m=40.0,
+                  patrol_intruder_speed_mps=100.0,
+                  patrol_speed_mps=3.0), SQUARE)
+        self.assertAlmostEqual(faster['revisit_s'], 0.8, places=3)
+        self.assertFalse(faster['revisit_feasible'])
+
+    def test_explicit_revisit_keeps_legacy_tightening_and_basis(self):
+        layout = derive_patrol_layout(
+            _task(SQUARE, sensor_radius_m=40.0,
+                  patrol_revisit_s=20.0, patrol_speed_mps=16.0), SQUARE)
+        self.assertEqual(layout['revisit_source'], 'configured')
+        self.assertTrue(layout['revisit_feasible'])
 
 
 if __name__ == '__main__':
