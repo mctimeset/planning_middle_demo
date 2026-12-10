@@ -781,25 +781,59 @@ class MockFleet:
         job["bh_odo"] = {pid: 0.0 for pid in pids}
         # 行为启动时把"结构几何"带出（巡逻环/封控岗/侦察区/突击点/坚守岗），
         # 供回放在主地图上画出五类任务的动作结构（不只画轨迹线）。
+        structure = self._behavior_structure(behavior)
         self.behavior_events.append(
-            dict(kind="behavior_structure", **self._behavior_structure(behavior)))
+            dict(kind="behavior_structure", **structure))
+        self.behavior_events.append(dict(
+            kind="sensor_radius_resolved",
+            job_id=behavior.job_id,
+            mode=structure.get('sensor_radius_mode'),
+            radii=dict(structure.get('sensor_radii') or {}),
+            missing=dict(structure.get('sensor_radius_missing') or {}),
+            source={pid: row.get('source')
+                    for pid, row in
+                    (structure.get('sensor_radius_resolution') or {}).items()}))
         return job["bh_runner"]
 
     def _behavior_structure(self, behavior):
         """提取行为层的静态结构几何（不随步变化的环/岗/区/点），供可视化。"""
         r = dict(job_id=behavior.job_id, type=behavior.kind,
                  site=[round(v, 2) for v in behavior.site])
-        if behavior.params.get('sensor_radius_by_class_m') or behavior.params.get('sensor_radius_mode'):
-            r['sensor_radius_mode'] = behavior.params.get('sensor_radius_mode', 'legacy')
-            r['sensor_radius_by_class_m'] = dict(behavior.params.get('sensor_radius_by_class_m') or {})
-            r['sensor_radii'] = {pid: behavior.sensor_radius_for(pid)
-                                 for pid in behavior.pids}
+        # Resolve the task-level sensor policy once for every dispatched
+        # platform.  The renderer must never guess a default radius: each
+        # platform record either carries a positive number or an explicit
+        # reason that can be shown next to the platform.
+        from sensor_ranges import resolve_platform_radii
+        resolution = resolve_platform_radii(
+            behavior.params, list(behavior.pids),
+            getattr(behavior, 'platform_caps', {}) or {})
+        explicit = getattr(behavior, 'sensor_radii', None)
+        if isinstance(explicit, dict):
+            for pid, value in explicit.items():
+                if isinstance(value, (int, float)) and value > 0:
+                    row = resolution.setdefault(
+                        pid, dict(kind=None, reason=None, source='expanded'))
+                    row.update(radius_m=float(value), reason=None,
+                               source='expanded')
+        r['pids'] = list(behavior.pids)
+        r['sensor_radius_mode'] = behavior.params.get(
+            'sensor_radius_mode', 'legacy')
+        r['sensor_radius_by_class_m'] = dict(
+            behavior.params.get('sensor_radius_by_class_m') or {})
+        r['sensor_radius_resolution'] = resolution
+        r['sensor_radii'] = {
+            pid: row['radius_m'] for pid, row in resolution.items()
+            if row.get('radius_m') is not None}
+        r['sensor_radius_missing'] = {
+            pid: row.get('reason') or '未解析感知半径'
+            for pid, row in resolution.items()
+            if row.get('radius_m') is None}
         try:
             if behavior.kind == 'patrol':
                 r['loop'] = [[round(p[0], 2), round(p[1], 2)]
                              for p in behavior.loop]
                 if behavior.sensor_radii:
-                    r['sensor_radii'] = dict(behavior.sensor_radii)
+                    r['sensor_radii'].update(dict(behavior.sensor_radii))
                     r['air_pids'] = list(behavior.patrol_groups['air'])
                     r['cell_size_m'] = behavior.cell_size_m
                 if behavior.params.get('observation_target'):
@@ -865,12 +899,12 @@ class MockFleet:
             elif behavior.kind == 'recon':
                 if isinstance(behavior, AreaReconBehavior):
                     r.update(area=behavior.area,
-                             sensor_radii=behavior.sensor_radii,
                              air_pids=sorted(behavior.air_pids),
                              cells=len(behavior.cells),
                              cell_size_m=float(behavior.params['cell']),
                              coverage_target=behavior.params['coverage_target'],
                              coverage_definition='可侦察室外网格覆盖')
+                    r['sensor_radii'].update(dict(behavior.sensor_radii))
                     if behavior.tracking_target:
                         r['tracking_target'] = behavior.tracking_target
                 else:

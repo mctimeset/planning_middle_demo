@@ -1380,7 +1380,7 @@ function draw(){
       const [cx,cy]=P(p);ctx.fillRect(cx-cell*scale/2,cy-cell*scale/2,cell*scale+0.3,cell*scale+0.3);
     }
     for(const w of state.run.replay.workers){
-      const radius=recon.sensor_radii[w.pid];
+      const radius=DisplayFormat.sensorRadiusFor(recon,w.pid).radius_m;
       if(!radius)continue;
       // 新录制按实际感知采样回放，旧录制沿已保存的反馈轨迹绘制。
       const points=sweep.length?sweep.flatMap(row=>(row.event.recon_sweep[w.pid]||[])
@@ -1396,11 +1396,20 @@ function draw(){
       }
     }
     ctx.restore();
-    if($('#show-sensor-range').checked)for(const w of state.run.replay.workers){
-      const radius=recon.sensor_radii[w.pid],p=workerAt(w);
-      if(!radius||p.lost)continue;
-      const air=recon.air_pids.includes(w.pid);
-      circle([p.x,p.y],radius*scale,air?'#2563eb66':'#28887566',air?'#2563eb14':'#28887514');
+    if($('#show-sensor-range').checked){
+      const missing=[];
+      for(const pid of (recon.pids||Object.keys(recon.sensor_radii||{}))){
+        const resolved=DisplayFormat.sensorRadiusFor(recon,pid);
+        const w=state.run.replay.workers.find(x=>x.pid===pid);
+        const p=w?workerAt(w):null;
+        if(!resolved.radius_m||!p||p.lost){missing.push(no(pid)+'：'+(resolved.reason||'平台未出动'));continue;}
+        const air=(recon.air_pids||[]).includes(pid);
+        circle([p.x,p.y],resolved.radius_m*scale,air?'#2563eb66':'#28887566',air?'#2563eb14':'#28887514');
+      }
+      if(missing.length&&state.taskWindow){
+        const a=P(recon.area[3]||recon.site);
+        annotationLabels.push({text:'无探测圈 · '+missing.slice(0,3).join('；')+(missing.length>3?' 等':''),x:a[0],y:a[1]+30,color:'#a8442f',priority:false});
+      }
     }
     const [x,y]=P(recon.area[3]);
     const trackingPhase=b.detail?.phase==='目标跟踪';
@@ -1442,14 +1451,20 @@ function draw(){
   const holdInfo=state.taskWindow&&state.run.report.jobs.find(j=>j.job_id===jid)?.jtype==='hold'?workbenchHold(jid):null;
   for(const patrol of (state.run.replay.behaviors||[])){
     if(patrol.type!=='patrol'||patrol.sim_s>state.t||(state.taskWindow&&jid!==patrol.job_id))continue;
-    if(patrol.sensor_radii&&$('#show-sensor-range').checked){
-      for(const w of state.run.replay.workers){
-        const radius=patrol.sensor_radii[w.pid];
-        if(!radius)continue;
+    if($('#show-sensor-range').checked){
+      const missing=[];
+      for(const pid of (patrol.pids||Object.keys(patrol.sensor_radii||{}))){
+        const resolved=DisplayFormat.sensorRadiusFor(patrol,pid);
+        const w=state.run.replay.workers.find(x=>x.pid===pid);
+        if(!resolved.radius_m||!w){missing.push(no(pid)+'：'+(resolved.reason||'平台未出动'));continue;}
         const p=workerAt(w);
         if(p.lost)continue;
-        const air=patrol.air_pids.includes(w.pid);
-        circle([p.x,p.y],radius*scale/(patrol.cell_size_m||1),air?'#2563eb66':'#28887566',air?'#2563eb14':'#28887514');
+        const air=(patrol.air_pids||[]).includes(pid);
+        circle([p.x,p.y],resolved.radius_m*scale/(patrol.cell_size_m||1),air?'#2563eb66':'#28887566',air?'#2563eb14':'#28887514');
+      }
+      if(missing.length&&state.taskWindow){
+        const a=P(patrol.site);
+        annotationLabels.push({text:'无探测圈 · '+missing.slice(0,3).join('；')+(missing.length>3?' 等':''),x:a[0],y:a[1]+30,color:'#a8442f',priority:false});
       }
     }
     if(relay)continue;
@@ -1494,21 +1509,24 @@ function draw(){
     if(b.area_radius){circle(b.site,b.area_radius*scale,c+'80',c+'07',[7,6]);if(state.taskWindow)for(const e of state.eventRows.filter(e=>e.job_id===b.job_id&&e.sim_s<=state.t&&e.event?.kind==='frontier_mapped'&&e.event.pos)){const center=P(e.event.pos),radius=(b.sensor_radius||2.6)*scale,gradient=ctx.createRadialGradient(center[0],center[1],1,center[0],center[1],radius);gradient.addColorStop(0,c+'1c');gradient.addColorStop(1,c+'02');ctx.fillStyle=gradient;ctx.beginPath();ctx.arc(center[0],center[1],radius,0,Math.PI*2);ctx.fill();}}
     for(const [i,p]of (b.type==='hold'?(b.posts||[]).slice(0,frame().jobs[jid].pids.length>2?undefined:1):(b.posts||[])).entries()){circle(p,state.taskWindow?9:5,c,c+'25');if(state.taskWindow){const a=P(p);ctx.fillStyle=c;ctx.font='12px "Microsoft YaHei"';ctx.fillText(b.type==='hold'?'交接岗位':'岗位 '+(i+1),a[0]+12,a[1]-12);}}for(const [i,p]of (b.standbys||[]).slice(0,1).entries()){circle(p,state.taskWindow?7:4,c,null,[2,3]);if(state.taskWindow){const a=P(p);ctx.fillStyle=c;ctx.font='11px "Microsoft YaHei"';ctx.fillText('待命位 '+(i+1),a[0]+10,a[1]-10);}}
     if(b.type==='assault'&&state.taskWindow){const m=taskDetailModel(jid),points=m.index<2?b.staging:b.objective,groups=new Map();
-      // 智能体探测范围：圆心跟实时位置走，半径取任务参数（缺省 35 m）
+      // 智能体探测范围：圆心跟实时位置走。半径只取运行记录里
+      // 解析出的数值；没有数值就显示原因，不再用 35 m 静默补圈。
       if($('#show-sensor-range').checked){
-        const sensorR=(Number(b.sensor_radius_m)||35)*scale;
-        if(sensorR>0){
-          for(const pid of b.pids||[]){
-            const platformSensorR=Number(b.sensor_radii?.[pid] ?? b.sensor_radius_m ?? 35)*scale;
-            const w=state.run.replay.workers.find(x=>x.pid===pid);
-            if(!w)continue;
-            const p=workerAt(w);
-            if(!p||!Number.isFinite(p.x))continue;
-            const role=String((b.roles||{})[pid]||'');
-            const air=w.kind==='QUAV';
-            const col=role.includes('侦察')?'#2563eb':role.includes('评估')?'#0d9488':(air?'#2563eb':c);
-            circle([p.x,p.y],platformSensorR,col+'55',col+'0a');
-          }
+        const missing=[];
+        for(const pid of b.pids||[]){
+          const resolved=DisplayFormat.sensorRadiusFor(b,pid);
+          const w=state.run.replay.workers.find(x=>x.pid===pid);
+          if(!resolved.radius_m||!w) {missing.push(no(pid)+'：'+(resolved.reason||'平台未出动'));continue;}
+          const p=workerAt(w);
+          if(!p||!Number.isFinite(p.x))continue;
+          const role=String((b.roles||{})[pid]||'');
+          const air=w.kind==='QUAV';
+          const col=role.includes('侦察')?'#2563eb':role.includes('评估')?'#0d9488':(air?'#2563eb':c);
+          circle([p.x,p.y],resolved.radius_m*scale,col+'55',col+'0a');
+        }
+        if(missing.length&&state.taskWindow){
+          const a=P(b.site);
+          annotationLabels.push({text:'无探测圈 · '+missing.slice(0,3).join('；')+(missing.length>3?' 等':''),x:a[0],y:a[1]+34,color:'#a8442f',priority:false});
         }
       }
       // 执行/集结点位只对应"突击组"，不能拿全员 pids 按下标硬套（会把侦察/评估平台
@@ -1533,17 +1551,19 @@ function draw(){
   if(ckStructure.sim_s!=null&&ckStructure.sim_s<=state.t&&$('#show-sensor-range').checked){
     const c=taskColor(ckStructure.job_id);
     // 探测半径：细实线，不再用虚线圈（一屏五六个虚线圈和轨迹线叠在一起太乱）
-    const sensorR=(ckStructure.sensor_radius_m||35)*scale;
-    if(sensorR>0){
-      for(const pid of Object.keys(ckStructure.roles||{})){
-        const platformSensorR=Number(ckStructure.sensor_radii?.[pid] ?? ckStructure.sensor_radius_m ?? 35)*scale;
-        const w=state.run.replay.workers.find(x=>x.pid===pid);
-        if(!w)continue;
-        const p=workerAt(w);
-        if(!p||!Number.isFinite(p.x))continue;
-        const air=String(ckStructure.roles[pid]).startsWith('air');
-        circle([p.x,p.y],platformSensorR,air?'#2563eb66':c+'66',air?'#2563eb14':c+'0c');
-      }
+    const missing=[];
+    for(const pid of (ckStructure.pids||Object.keys(ckStructure.roles||{}))){
+      const resolved=DisplayFormat.sensorRadiusFor(ckStructure,pid);
+      const w=state.run.replay.workers.find(x=>x.pid===pid);
+      if(!resolved.radius_m||!w){missing.push(no(pid)+'：'+(resolved.reason||'平台未出动'));continue;}
+      const p=workerAt(w);
+      if(!p||!Number.isFinite(p.x))continue;
+      const air=String((ckStructure.roles||{})[pid]||'').startsWith('air');
+      circle([p.x,p.y],resolved.radius_m*scale,air?'#2563eb66':c+'66',air?'#2563eb14':c+'0c');
+    }
+    if(missing.length&&state.taskWindow){
+      const a=P(ckStructure.center||ckStructure.site||[0,0]);
+      annotationLabels.push({text:'无探测圈 · '+missing.slice(0,3).join('；')+(missing.length>3?' 等':''),x:a[0],y:a[1]+30,color:'#a8442f',priority:false});
     }
   }
   if(ckStructure.area&&$('#show-behaviors').checked){
@@ -1694,10 +1714,14 @@ function draw(){
       ctx.beginPath();ctx.arc(tx,ty,obsR*scale,0,Math.PI*2);ctx.stroke();
       ctx.globalAlpha=1;ctx.setLineDash([]);
       if(assaultStruct.observation){const op=P(assaultStruct.observation);ctx.beginPath();ctx.arc(op[0],op[1],3.2,0,Math.PI*2);ctx.fillStyle='#4f7f8f';ctx.fill();}
+      const resolvedRadii=Object.values(assaultStruct.sensor_radii||{}).map(Number).filter(r=>r>0);
+      const missingRadii=Object.keys(assaultStruct.sensor_radius_missing||{});
+      const sensorText=resolvedRadii.length
+        ? Object.entries(assaultStruct.sensor_radii||{}).map(([pid,r])=>no(pid)+' '+num(r,1)+' m').join(' / ')
+        : '未解析数值半径';
       annotationLabels.push({text:'目标环 R='+num(ring/scale,0)+' · 观察环 R='+num(obsR,0)
-        +($('#show-sensor-range').checked?' · 探测 '+(assaultStruct.sensor_radius_by_class_m
-          ? Object.entries(assaultStruct.sensor_radius_by_class_m).map(([kind,r])=>kind+' '+num(r,1)+' m').join(' / ')
-          : 'R='+num(assaultStruct.sensor_radius_m||35,0)):'')
+        +($('#show-sensor-range').checked?' · 探测 '+sensorText
+          +(missingRadii.length?' · 缺失 '+missingRadii.length+' 台':''):'')
         +'（任务参数）',x:tx,y:ty+ring+16,color:'#7c6a55',priority:false});
     }
     const salvos=state.eventRows.filter(e=>e.job_id===assaultJobId&&e.event?.kind==='salvo_fired'&&e.sim_s<=state.t+1e-6);
