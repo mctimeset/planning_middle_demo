@@ -2748,6 +2748,9 @@ class ContainmentBehavior(Behavior):
         standoff_m=12.0,
         gate_standoff_m=6.0,
         sensor_radius_m=35.0,
+        # 火力半径：只参与核心层火力覆盖统计，不改变交战判定。
+        # None/0 表示未提供，指标明确标注"仅传感覆盖，火力覆盖未评估"。
+        fire_radius_m=None,
         warn_range_m=None,
         warning_response_s=2.0,
         retreat_clearance_m=10.0,
@@ -2826,6 +2829,11 @@ class ContainmentBehavior(Behavior):
         self.coverage_t = 0.0
         self.core_coverage_sum = 0.0
         self.outer_coverage_sum = 0.0
+        self.fire_radius_m = (float(p.get('fire_radius_m') or 0.0)
+                              if float(p.get('fire_radius_m') or 0.0) > 0.0
+                              else None)
+        self.core_fire_coverage_sum = 0.0
+        self._last_core_fire_coverage = None
         self.occupancy_sum = 0.0
         self.vacancy_started = {}
         self.interrupted_pids = set()
@@ -2909,7 +2917,9 @@ class ContainmentBehavior(Behavior):
                                 else 'hold_station'),
                           posts=len([pid for pid in self.roles
                                      if self.roles[pid].startswith(
-                                         ('boundary', 'gate'))])),
+                                         ('boundary', 'gate'))]),
+                          fire_radius_m=self.fire_radius_m,
+                          fire_coverage_evaluated=bool(self.fire_radius_m)),
                 outer=dict(mode=self.air_layer_mode,
                            envelope_radius_m=round(
                                self.area_envelope_radius_m, 2),
@@ -3654,8 +3664,15 @@ class ContainmentBehavior(Behavior):
             [self.sensor_radius_for(pid) for pid in air_active])
         self.core_coverage_sum += core_coverage * dt
         self.outer_coverage_sum += outer_coverage * dt
+        core_fire_coverage = None
+        if self.fire_radius_m is not None:
+            core_fire_coverage = geom.coverage_ratio(
+                self.samples, core_observers,
+                [self.fire_radius_m for _ in core_observers])
+            self.core_fire_coverage_sum += core_fire_coverage * dt
         self._last_core_coverage = core_coverage
         self._last_outer_coverage = outer_coverage
+        self._last_core_fire_coverage = core_fire_coverage
         post_count = max(1, len([pid for pid in tracked
                                  if pid not in self.lost_pids]))
         self.occupancy_sum += len(manned) / float(post_count) * dt
@@ -3713,6 +3730,20 @@ class ContainmentBehavior(Behavior):
                                 / max(self.coverage_t, 1e-9), 4),
             outer_coverage=round(self.outer_coverage_sum
                                  / max(self.coverage_t, 1e-9), 4),
+            fire_radius_m=self.fire_radius_m,
+            core_fire_coverage=(
+                round(self.core_fire_coverage_sum
+                      / max(self.coverage_t, 1e-9), 4)
+                if self.fire_radius_m is not None else None),
+            core_coverage_basis=('sensor_and_fire'
+                                 if self.fire_radius_m is not None
+                                 else 'sensor_only'),
+            fire_coverage_basis=('measured' if self.fire_radius_m is not None
+                                 else 'not_evaluated'),
+            core_coverage_note=(
+                '传感覆盖与火力覆盖分别统计'
+                if self.fire_radius_m is not None
+                else '仅传感覆盖，火力覆盖未评估'),
             outer_samples=len(self.outer_samples),
             air_layer_mode=getattr(self, 'air_layer_mode', None),
             air_units=len(getattr(self, 'air_pids', [])),

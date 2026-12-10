@@ -155,6 +155,42 @@ class ContainmentLayerTests(unittest.TestCase):
         self.assertIn('boundary_coverage', behavior.metrics)
         self.assertIn('occupancy_ratio', behavior.metrics)
 
+    def test_absent_fire_radius_marks_fire_coverage_not_evaluated(self):
+        behavior = _behavior(duration_s=10.0, intruders=[])
+        poses = {pid: (*behavior.posts[pid], 0.0) for pid in behavior.pids}
+        for t in range(14):
+            out = behavior.step(poses, float(t), 1.0)
+            if out['done']:
+                break
+        metrics = behavior.metrics
+        self.assertIsNone(metrics['fire_radius_m'])
+        self.assertIsNone(metrics['core_fire_coverage'])
+        self.assertEqual(metrics['core_coverage_basis'], 'sensor_only')
+        self.assertEqual(metrics['fire_coverage_basis'], 'not_evaluated')
+        self.assertIn('火力覆盖未评估', metrics['core_coverage_note'])
+        self.assertFalse(
+            metrics['containment_layers']['core']['fire_coverage_evaluated'])
+
+    def test_fire_radius_stats_are_separate_from_sensor_coverage(self):
+        behavior = _behavior(duration_s=10.0, intruders=[],
+                             fire_radius_m=12.0)
+        poses = {pid: (*behavior.posts[pid], 0.0) for pid in behavior.pids}
+        for t in range(14):
+            out = behavior.step(poses, float(t), 1.0)
+            if out['done']:
+                break
+        metrics = behavior.metrics
+        self.assertEqual(metrics['fire_radius_m'], 12.0)
+        self.assertEqual(metrics['core_coverage_basis'], 'sensor_and_fire')
+        self.assertEqual(metrics['fire_coverage_basis'], 'measured')
+        self.assertIsNotNone(metrics['core_fire_coverage'])
+        self.assertGreater(metrics['core_fire_coverage'], 0.0)
+        self.assertLess(metrics['core_fire_coverage'],
+                        metrics['core_coverage'],
+                        '火力半径小于探测半径时覆盖必须更低')
+        self.assertTrue(
+            metrics['containment_layers']['core']['fire_coverage_evaluated'])
+
 
 if __name__ == '__main__':
     unittest.main()
