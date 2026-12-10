@@ -69,6 +69,13 @@ BEHAVIOR_EVENT_NAME = {
     "intercepted": "拦阻到位", "breach": "未授权进入",
     "authorized_pass": "授权放行", "control_established": "控制建立",
     "control_interrupted": "控制中断", "control_restored": "控制恢复",
+    "gate_coverage_changed": "门哨覆盖方式变更",
+    "gate_sentry_rerouted": "门哨改位",
+    "outer_patrol_configured": "外围警戒层配置",
+    "outer_patrol_radius_adjusted": "外围警戒半径调整",
+    "outer_patrol_center_shifted": "外围警戒圈移心",
+    "outer_patrol_entry_authorized": "外围警戒进入威胁区（授权）",
+    "outer_patrol_threat_overlap_unresolved": "外围警戒与威胁区重叠",
     "containment_result": "封控结果",
     # 要点坚守（1028 §2.5）的占位/观察/轮换/增援/撤离事件
     "enemy_attack": "敌方进攻", "post_lost": "阵位失守",
@@ -102,7 +109,10 @@ CONTAINMENT_EVENTS = ("target_appeared", "target_detected", "target_authorized",
                       "warning_effective", "target_withdraw_started", "intercept_assigned",
                       "intercept_denied", "intercepted", "breach",
                       "authorized_pass", "control_established",
-                      "control_interrupted", "control_restored")
+                      "control_interrupted", "control_restored",
+                      "gate_coverage_changed", "gate_sentry_rerouted",
+                      "outer_patrol_radius_adjusted",
+                      "outer_patrol_center_shifted")
 
 # 要点坚守页要按时间轴逐条播放的事件（占位/观察/轮换/增援/撤离/桩判定）
 HOLD_EVENTS = ("control_established", "control_interrupted", "control_restored",

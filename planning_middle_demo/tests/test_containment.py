@@ -450,6 +450,135 @@ class ContainmentBehaviorTests(unittest.TestCase):
         self.assertIn("member_lost", _kinds(behavior))
         self.assertGreaterEqual(behavior.metrics.get("our_losses", 0), 1)
 
+    def test_layered_gate_and_mobile_motion_without_core_patrol(self):
+        roles = {"p1": "boundary:1/1", "p2": "gate:G1",
+                 "p3": "intercept:standby", "p4": "reserve:standby"}
+        behavior = ContainmentBehavior(
+            dict(job_id="T1", pos=[50, 50]), _Nav(), list(roles),
+            _params(roles=roles, duration_s=120.0, patrol_enabled=False,
+                    gate_patrol_enabled=True, mobile_standby_motion=True))
+        behavior.speeds = {pid: 8.0 for pid in roles}
+        poses = {pid: (*behavior.posts[pid], 0.0) for pid in roles}
+        gate_seen, mobile_seen, boundary_seen = set(), set(), set()
+        out = None
+        for t in range(24):
+            out = behavior.step(poses, float(t), 1.0)
+            boundary_seen.add(tuple(round(v, 2) for v in poses["p1"][:2]))
+            if t >= 2:
+                gate_seen.add(tuple(round(v, 2) for v in poses["p2"][:2]))
+                mobile_seen.add(tuple(round(v, 2) for v in poses["p3"][:2]))
+                mobile_seen.add(tuple(round(v, 2) for v in poses["p4"][:2]))
+            for pid, target in out["targets"].items():
+                poses[pid] = (float(target[0]), float(target[1]), 0.0)
+        # Core boundary remains parked, but gate sentry and mobile elements
+        # visibly sweep/loiter rather than freezing with the core layer.
+        self.assertEqual(len(boundary_seen), 1)
+        self.assertGreater(len(gate_seen), 4)
+        self.assertGreater(len(mobile_seen), 6)
+        self.assertLess(out["speed_scale"]["p2"], 1.0)
+        self.assertLess(out["speed_scale"]["p3"], 1.0)
+        self.assertLess(out["speed_scale"]["p4"], 1.0)
+        self.assertNotIn("p1", out["speed_scale"])
+
+    def test_gate_coverage_establishes_degraded_control(self):
+        roles = {"p1": "gate:G1", "p2": "gate:G1",
+                 "p3": "boundary:1/1", "p4": "intercept:standby"}
+        behavior = ContainmentBehavior(
+            dict(job_id="T1", pos=[50, 50]), _Nav(), list(roles),
+            _params(roles=roles, duration_s=20.0))
+        poses = {pid: (*behavior.posts[pid], 0.0) for pid in roles}
+        poses["p2"] = (-200.0, -200.0, 0.0)
+        behavior.step(poses, 0.0, 1.0)
+        established = next(e for e in behavior.history
+                           if e["kind"] == "control_established")
+        self.assertTrue(established["degraded"])
+        coverage = established["covered_gates"]
+        self.assertEqual(coverage["p2"]["mode"], "covered")
+        self.assertEqual(coverage["p2"]["covered_by"], "p1")
+        self.assertAlmostEqual(behavior.control_established_at, 0.0)
+        self.assertIn("gate_coverage_changed", _kinds(behavior))
+
+    def test_gate_coverage_rejects_an_uncovered_sentry(self):
+        roles = {"p1": "gate:G1", "p2": "gate:G1",
+                 "p3": "boundary:1/1", "p4": "intercept:standby"}
+        behavior = ContainmentBehavior(
+            dict(job_id="T1", pos=[50, 50]), _Nav(), list(roles),
+            _params(roles=roles, duration_s=20.0))
+        poses = {pid: (*behavior.posts[pid], 0.0) for pid in roles}
+        poses["p1"] = (-200.0, -200.0, 0.0)
+        poses["p2"] = (-200.0, -200.0, 0.0)
+        behavior.step(poses, 0.0, 1.0)
+        self.assertIsNone(behavior.control_established_at)
+        self.assertNotIn("control_established", _kinds(behavior))
+
+    def test_stalled_gate_sentry_reanchors_to_the_other_flank(self):
+        roles = {"p1": "gate:G1", "p2": "boundary:1/1",
+                 "p3": "intercept:standby"}
+        behavior = ContainmentBehavior(
+            dict(job_id="T1", pos=[50, 50]), _Nav(), list(roles),
+            _params(roles=roles, duration_s=60.0, gate_sentry_stall_s=5.0))
+        poses = {pid: (*behavior.posts[pid], 0.0) for pid in roles}
+        poses["p1"] = (-200.0, -200.0, 0.0)
+        old_target = list(behavior.posts["p1"])
+        for t in range(12):
+            behavior.step(poses, float(t), 1.0)
+        self.assertIn("gate_sentry_rerouted", _kinds(behavior))
+        self.assertNotEqual(behavior.posts["p1"], old_target)
+        self.assertTrue(behavior._is_on_post(
+            "p1", (*behavior.posts["p1"], 0.0)))
+
+    def test_outer_layer_is_forced_outside_the_containment_envelope(self):
+        roles = {"p1": "boundary:1/1", "p2": "gate:G1",
+                 "p3": "intercept:standby", "p4": "air:watch"}
+        behavior = ContainmentBehavior(
+            dict(job_id="T1", pos=[50, 50]), _Nav(), list(roles),
+            _params(roles=roles, duration_s=20.0, air_altitude_m=60,
+                    air_orbit_radius_m=40, enforce_outer_layer=True))
+        envelope = behavior.area_envelope_radius_m
+        self.assertGreater(behavior.air_orbit_radius_m, envelope)
+        self.assertEqual(behavior.air_layer_mode, "outer_ring")
+        self.assertIn("outer_patrol_radius_adjusted", _kinds(behavior))
+        for sample in behavior.outer_samples:
+            self.assertGreater(
+                math.dist(sample["point"], behavior.air_orbit_center),
+                envelope)
+
+    def test_layered_runner_moves_ground_elements_and_releases_target(self):
+        from behavior_runtime import BehaviorRunner
+        from city_nav import NavMap
+
+        nav = NavMap((-120, -120, 220, 220), [], resolution=1)
+        roles = {"p1": "boundary:1/1", "p2": "gate:G1",
+                 "p3": "intercept:standby", "p4": "reserve:standby"}
+        target = dict(target_id="X2", start=[78, -20], goal=[50, 50],
+                      speed_mps=2.0, t_start_s=2, authorized=False,
+                      compliance=True)
+        behavior = ContainmentBehavior(
+            dict(job_id="T1", pos=[50, 50]), nav, list(roles),
+            _params(roles=roles, duration_s=40.0, patrol_enabled=False,
+                    gate_patrol_enabled=True, mobile_standby_motion=True,
+                    target_start_mode="after_control", intruders=[target],
+                    max_steps=80))
+        starts = {pid: (*behavior.posts[pid], 0.0) for pid in roles}
+        runner = BehaviorRunner(nav, behavior, starts,
+                                speeds={pid: 8.0 for pid in roles})
+        for _ in range(80):
+            if runner.step():
+                break
+        positions = {
+            pid: [(row["agents"][pid][0], row["agents"][pid][1])
+                  for row in runner.samples]
+            for pid in roles}
+        for pid in ("p2", "p3", "p4"):
+            travelled = sum(
+                math.dist(a, b) for a, b in zip(positions[pid],
+                                                positions[pid][1:]))
+            self.assertGreater(travelled, 2.0, pid)
+        x2 = next(x for x in behavior.targets if x.id == "X2")
+        self.assertTrue(x2.appeared)
+        self.assertTrue(any(e["kind"] == "target_appeared"
+                            for e in behavior.history))
+
 
 class ContainmentReplayTests(unittest.TestCase):
     def test_unstarted_containment_keeps_its_configured_area_and_waiting_target(self):

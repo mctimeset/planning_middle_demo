@@ -868,6 +868,20 @@ class MockFleet:
                     r['duration_s'] = behavior.params.get('duration_s')
                     r['target_start_mode'] = behavior.params.get(
                         'target_start_mode', 'task_clock')
+                    r['air_layer_mode'] = getattr(
+                        behavior, 'air_layer_mode', None)
+                    r['air_orbit_radius_configured_m'] = getattr(
+                        behavior, 'air_orbit_radius_configured_m', None) or None
+                    r['air_orbit_radius_m'] = getattr(
+                        behavior, 'air_orbit_radius_m', None)
+                    r['area_envelope_radius_m'] = round(
+                        getattr(behavior, 'area_envelope_radius_m', 0.0), 2)
+                    r['gate_patrol_enabled'] = bool(behavior.params.get(
+                        'gate_patrol_enabled', True))
+                    r['mobile_standby_motion'] = bool(behavior.params.get(
+                        'mobile_standby_motion', True))
+                    r['containment_layers'] = behavior.metrics.get(
+                        'containment_layers')
                     r['center'] = [round(v, 2) for v in behavior.center]
                     r['perimeter_m'] = round(behavior.perimeter_m, 1)
                     # 每段边界的折线：画图/覆盖核对都以这条线为准，前端不再

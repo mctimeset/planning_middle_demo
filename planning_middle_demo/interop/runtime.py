@@ -238,12 +238,20 @@ def _sec_behavior_params(task: Task) -> Optional[Dict[str, Any]]:
                 "air_speed_mps", "air_capabilities", "air_unit", "max_steps",
                 "patrol_enabled", "patrol_speed_mps", "patrol_period_s",
                 "gate_patrol_period_s", "standby_loop_radius_m",
+                "gate_patrol_enabled", "mobile_standby_motion",
+                "gate_cover_radius_m", "gate_sentry_stall_s",
                 "outer_patrol_radius_m", "outer_patrol_margin_m",
                 "fire_radius_m", "outer_allow_threat_entry",
                 "outer_patrol_max_shift_m",
-                "outer_orbit_threat_clearance_m"):
+                "outer_orbit_threat_clearance_m", "enforce_outer_layer"):
         if key in params:
             out[key] = params[key]
+    # The outer ring is an identification layer outside the containment
+    # envelope.  Older authored inputs kept a 55 m orbit inside a 63.6 m
+    # envelope; the runtime therefore defaults to lifting that radius unless
+    # the caller explicitly opts out.  Direct behavior construction keeps its
+    # legacy default so frozen tests and callers are unaffected.
+    out.setdefault("enforce_outer_layer", True)
     out["roles"] = params.get("roles") or {}
     out["duration_s"] = float(params.get(
         "hold_duration_s", params.get("duration_s", 600.0)))
