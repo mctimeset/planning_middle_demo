@@ -300,7 +300,7 @@ WING 身份只保留在冻结的运行记录中，不按当前编成追改历史
 | `agent_tasks.md` / `.csv` / `.json` | 优先审阅的单平台任务清单：出任务的平台在前，组内按机器人编号排序；每台平台的子任务按开始时间编号，保留机动起点、作业起止、窗口、前置依赖、协同编码和同组成员；未分配槽位及冲突在 Markdown/JSON 中另列 |
 | `commands.csv` | 每条 cmd_vel，含 `command_id`/`attempt`/`action`、六分量、`at_s`、`duration_s`、阶段 |
 | `ros2_commands.txt` | 4.2 执行层 → 可直接粘贴的 `ros2 topic pub -r 20 /container_00/robot_XXX/cmd_vel ...`（含 at/duration 注释） |
-| `ros2_plan_node.py` | 独立 ROS 2 发布节点：同目录读取 `plan.json`，默认 20 Hz 发布 Twist；`--dry-run` 无需 ROS |
+| `ros2_plan_node.py` | 独立 ROS 2 发布节点：同目录读取 `plan.json`，默认 2 Hz 发布 Twist；`--dry-run` 无需 ROS |
 | `report.md` | 单平台任务清单优先；随后为指标、分配、执行层、未分配/冲突、解释、口径边界 |
 | `manifest.json` | 输入/输出 SHA256、后端、目标、Python 平台、命令 |
 

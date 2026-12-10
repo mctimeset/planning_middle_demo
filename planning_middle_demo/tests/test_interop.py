@@ -627,7 +627,7 @@ class OutputTests(unittest.TestCase):
             self.assertIn("ros2_commands", manifest["outputs"])
             with open(paths["ros2_commands"], encoding="utf-8") as stream:
                 ros2_text = stream.read()
-            self.assertIn("ros2 topic pub -r 20 /container_00/robot_", ros2_text)
+            self.assertIn("ros2 topic pub -r 2 /container_00/robot_", ros2_text)
             self.assertIn("angular: {x:", ros2_text)
             self.assertIn("geometry_msgs/msg/Twist", ros2_text)
             self.assertNotIn(" Z:", ros2_text)

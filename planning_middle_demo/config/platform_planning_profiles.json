@@ -1,36 +1,36 @@
 {
-  "schema_version": "2.1.0",
+  "schema_version": "3.0.0",
   "reference_file": "platform_parameter_reference.json",
   "reference_sha256": "a574c1568dc716e87bcb08edc11d2ca77c1883cf1d4088c37e0a5e228d9a5eea",
   "planning_summary_file": "platform_planning_summary.json",
   "notes": [
-    "基准实物参数、任务选定参数和碰撞代理参数分项登记。",
-    "包络长宽高为物理尺寸，安全余量为单侧值；圆包络由尺寸实时计算。"
+    "融合版平台参数；里程统一计费，时间字段保留为兼容占位。",
+    "长宽高为唯一碰撞尺寸；内部外接界限由三维尺寸派生。"
   ],
-  "turning_formula": "R(v) = max(radius_floor_m, min_turn_radius_ref_m * pow(v / planning_speed_mps, speed_exponent))",
+  "turning_formula": "max(radius_floor_m, v/max_yaw_rate_rad_s, v*v/max_lateral_acceleration_mps2)",
   "platforms": [
     {
       "platform_id": "UGV",
       "platform_name": "无人履带战车",
       "platform_type": "tracked_ugv",
       "planning": {
-        "planning_speed_mps": 5.56,
-        "max_acceleration_mps2": 1.2,
-        "max_deceleration_mps2": 2,
-        "mission_time_budget_s": 28800,
-        "mission_path_budget_m": 80000,
+        "planning_speed_mps": 5.555555556,
+        "max_acceleration_mps2": 1.8,
+        "max_deceleration_mps2": 3,
+        "mission_time_budget_s": 1e+30,
+        "mission_path_budget_m": 400000,
         "min_turn_radius_ref_m": 5.73,
         "can_stop_on_route": true,
         "min_altitude_agl_m": 0,
-        "max_altitude_agl_m": 0,
+        "max_altitude_agl_m": 1e+30,
         "max_climb_mps": 0,
         "max_descent_mps": 0,
-        "max_speed_mps": 5.56,
+        "max_speed_mps": 16.666666666666668,
         "max_reverse_speed_mps": 2.78,
-        "max_yaw_rate_rad_s": 0.97,
+        "max_yaw_rate_rad_s": 0.6283185307179586,
         "max_yaw_acceleration_rad_s2": 1.4,
-        "max_lateral_acceleration_mps2": 5.39,
-        "pivot_yaw_rate_rad_s": 0.7,
+        "max_lateral_acceleration_mps2": 5.3864219085170095,
+        "pivot_yaw_rate_rad_s": 0.6283185307179586,
         "can_pivot": true
       },
       "turning_rule": {
@@ -44,18 +44,52 @@
         "length_m": 2.5,
         "width_m": 2.1,
         "height_m": 1.16,
-        "horizontal_margin_m": 0.5,
-        "vertical_margin_m": 0.15,
-        "footprint_radius_m": 2.13
+        "horizontal_margin_m": 0,
+        "vertical_margin_m": 0,
+        "footprint_radius_m": 1.6324827717314507
       },
-      "model": "THeMIS",
-      "manufacturer": "Milrem Robotics",
-      "model_configuration_note": "沿用项目已配置的加减速、预算、安全余量和未公开参数的运动代理值。",
+      "model": "ZRY222",
+      "manufacturer": "",
+      "model_configuration_note": "融合版平台参数；原型仅作类别与尺度参考。",
       "terrain": {
-        "max_grade_deg": 30.96,
-        "max_side_slope_deg": 16.7,
+        "max_grade_deg": 30.96375653207352,
+        "max_side_slope_deg": 16.69924423399362,
         "max_obstacle_height_m": 0.35,
         "max_trench_width_m": 0.9
+      },
+      "parameter_revision": "fusion-20261210",
+      "physical": {
+        "mass_kg": 2000
+      },
+      "range": {
+        "max_range_m": 400000,
+        "hover_range_factor": 0
+      },
+      "task_function": {
+        "radar_range_m": 3500,
+        "upper_min_pitch_deg": -10,
+        "upper_max_pitch_deg": 70,
+        "upper_yaw_rate_rad_s": 0.5235987755982988,
+        "front_fov_h_deg": 90,
+        "front_fov_v_deg": 50.6,
+        "rear_fov_h_deg": 40,
+        "rear_fov_v_deg": 24,
+        "left_fov_h_deg": 40,
+        "left_fov_v_deg": 24,
+        "right_fov_h_deg": 40,
+        "right_fov_v_deg": 24,
+        "commander_fov_h_deg": 90,
+        "commander_fov_v_deg": 50.6,
+        "upper_missile_count": 5,
+        "upper_missile_speed_mps": 300,
+        "lower_missile_count": 5,
+        "lower_missile_speed_mps": 300,
+        "right_rocket_count": 5,
+        "right_rocket_speed_mps": 850,
+        "left_rocket_count": 5,
+        "left_rocket_speed_mps": 850,
+        "machine_gun_count": 250,
+        "machine_gun_speed_mps": 1150
       }
     },
     {
@@ -64,21 +98,21 @@
       "platform_type": "tracked_manned",
       "planning": {
         "planning_speed_mps": 15,
-        "max_acceleration_mps2": 1.2,
-        "max_deceleration_mps2": 2,
-        "mission_time_budget_s": 23040,
-        "mission_path_budget_m": 230400,
-        "min_turn_radius_ref_m": 38.2,
+        "max_acceleration_mps2": 0.8,
+        "max_deceleration_mps2": 1.5,
+        "mission_time_budget_s": 1e+30,
+        "mission_path_budget_m": 400000,
+        "min_turn_radius_ref_m": 38.198,
         "can_stop_on_route": true,
         "min_altitude_agl_m": 0,
-        "max_altitude_agl_m": 0,
+        "max_altitude_agl_m": 1e+30,
         "max_climb_mps": 0,
         "max_descent_mps": 0,
-        "max_speed_mps": 18.78,
+        "max_speed_mps": 19.444444444444443,
         "max_reverse_speed_mps": 6.94,
-        "max_yaw_rate_rad_s": 0.39,
+        "max_yaw_rate_rad_s": 0.6283185307179586,
         "max_yaw_acceleration_rad_s2": 1.2,
-        "max_lateral_acceleration_mps2": 5.89,
+        "max_lateral_acceleration_mps2": 5.8903607518718255,
         "pivot_yaw_rate_rad_s": 0.6,
         "can_pivot": true
       },
@@ -86,25 +120,58 @@
         "radius_floor_m": 10,
         "speed_exponent": 1,
         "min_continuous_speed_mps": 0,
-        "turn_diameter_ref_m": 76.4,
+        "turn_diameter_ref_m": 76.396,
         "pivot_center_radius_m": 0
       },
       "envelope": {
         "length_m": 9.7,
         "width_m": 3.7,
         "height_m": 3.09,
-        "horizontal_margin_m": 1,
-        "vertical_margin_m": 0.25,
-        "footprint_radius_m": 6.19
+        "horizontal_margin_m": 0,
+        "vertical_margin_m": 0,
+        "footprint_radius_m": 5.190857347298228
       },
-      "model": "M1A2 SEPv3",
-      "manufacturer": "General Dynamics Land Systems",
-      "model_configuration_note": "沿用项目已配置的加减速、预算、安全余量和未公开参数的运动代理值。",
+      "model": "99A",
+      "manufacturer": "",
+      "model_configuration_note": "融合版平台参数；原型仅作类别与尺度参考。",
       "terrain": {
-        "max_grade_deg": 30.96,
+        "max_grade_deg": 30.96375653207352,
         "max_side_slope_deg": 20,
-        "max_obstacle_height_m": 1.07,
-        "max_trench_width_m": 2.74
+        "max_obstacle_height_m": 1.0668,
+        "max_trench_width_m": 2.7432
+      },
+      "parameter_revision": "fusion-20261210",
+      "physical": {
+        "mass_kg": 55000
+      },
+      "range": {
+        "max_range_m": 400000,
+        "hover_range_factor": 0
+      },
+      "task_function": {
+        "radar_range_m": 3500,
+        "upper_min_pitch_deg": -10,
+        "upper_max_pitch_deg": 20,
+        "upper_yaw_rate_rad_s": 0.3490658503988659,
+        "front_fov_h_deg": 90,
+        "front_fov_v_deg": 50.6,
+        "commander_fov_h_deg": 90,
+        "commander_fov_v_deg": 50.6,
+        "missile_count": 10,
+        "missile_speed_mps": 350,
+        "assault_shell_count": 10,
+        "assault_shell_speed_mps": 850,
+        "machine_gun_count": 300,
+        "machine_gun_speed_mps": 1150,
+        "grenade_count": 10,
+        "grenade_speed_mps": 850,
+        "heat_shell_count": 10,
+        "heat_shell_speed_mps": 900,
+        "ap_shell_count": 10,
+        "ap_shell_speed_mps": 1700,
+        "smoke_left_count": 4,
+        "smoke_right_count": 4,
+        "smoke_effect": "坦克周围"
       }
     },
     {
@@ -113,46 +180,46 @@
       "platform_type": "fixed_wing_uav",
       "planning": {
         "planning_speed_mps": 28.3,
-        "max_acceleration_mps2": 1,
-        "max_deceleration_mps2": 1,
-        "mission_time_budget_s": 57600,
-        "mission_path_budget_m": 2800000,
-        "min_turn_radius_ref_m": 175.14,
+        "max_acceleration_mps2": 3,
+        "max_deceleration_mps2": 2,
+        "mission_time_budget_s": 1e+30,
+        "mission_path_budget_m": 200000,
+        "min_turn_radius_ref_m": 175.137702229,
         "can_stop_on_route": false,
-        "min_altitude_agl_m": 300,
-        "max_altitude_agl_m": 5000,
-        "max_climb_mps": 4,
+        "min_altitude_agl_m": 0,
+        "max_altitude_agl_m": 1e+30,
+        "max_climb_mps": 10,
         "max_descent_mps": 3,
-        "max_speed_mps": 46.3,
+        "max_speed_mps": 58.33333333333333,
         "max_reverse_speed_mps": 0,
         "max_yaw_rate_rad_s": 0.16,
         "max_yaw_acceleration_rad_s2": 0.5,
-        "max_lateral_acceleration_mps2": 4.57,
+        "max_lateral_acceleration_mps2": 4.5729159958533785,
         "pivot_yaw_rate_rad_s": 0,
         "can_pivot": false
       },
       "turning_rule": {
-        "radius_floor_m": 175.14,
+        "radius_floor_m": 175.137702229,
         "speed_exponent": 2,
         "min_continuous_speed_mps": 28.3,
-        "turn_diameter_ref_m": 350.28
+        "turn_diameter_ref_m": 350.275404458
       },
       "envelope": {
         "length_m": 2.5,
         "width_m": 4.8,
         "height_m": 4.1,
-        "horizontal_margin_m": 15,
-        "vertical_margin_m": 5,
-        "footprint_radius_m": 17.71
+        "horizontal_margin_m": 0,
+        "vertical_margin_m": 0,
+        "footprint_radius_m": 2.7060118255469616
       },
-      "model": "Integrator",
-      "manufacturer": "Insitu（Boeing）",
-      "model_configuration_note": "巡航与半径取基准资料；模型连续飞行下限采用巡航速度；模型最高速度保守取资料公布下界46.3米/秒；未公布的高度采用原项目4.1米碰撞代理；加减速、任务预算、升降率与安全余量沿用现有配置。",
+      "model": "CW-25E",
+      "manufacturer": "",
+      "model_configuration_note": "融合版平台参数；原型仅作类别与尺度参考。",
       "flight": {
         "can_hover": false,
         "can_vtol": false,
-        "max_climb_angle_deg": 8.05,
-        "max_descent_angle_deg": 6.05
+        "max_climb_angle_deg": 90,
+        "max_descent_angle_deg": 90
       },
       "launch_recovery": {
         "launch_method": "轨道发射",
@@ -165,6 +232,22 @@
         "recovery_approach_distance_m": 350,
         "launch_site_length_m": 30,
         "recovery_site_length_m": 20
+      },
+      "parameter_revision": "fusion-20261210",
+      "physical": {
+        "mass_kg": 32
+      },
+      "range": {
+        "max_range_m": 200000,
+        "hover_range_factor": 0
+      },
+      "task_function": {
+        "radar_range_m": 10000,
+        "camera_fov_h_deg": 90,
+        "camera_fov_v_deg": 50.6,
+        "tracking_left_count": 2,
+        "tracking_right_count": 2,
+        "tracking_speed_mps": 200
       }
     },
     {
@@ -172,49 +255,49 @@
       "platform_name": "小型四旋翼无人机",
       "platform_type": "quadrotor_uav",
       "planning": {
-        "planning_speed_mps": 20,
-        "max_acceleration_mps2": 3,
-        "max_deceleration_mps2": 4,
-        "mission_time_budget_s": 1800,
-        "mission_path_budget_m": 14400,
-        "min_turn_radius_ref_m": 32,
+        "planning_speed_mps": 19.888888888888886,
+        "max_acceleration_mps2": 6,
+        "max_deceleration_mps2": 6,
+        "mission_time_budget_s": 1e+30,
+        "mission_path_budget_m": 30000,
+        "min_turn_radius_ref_m": 5,
         "can_stop_on_route": true,
-        "min_altitude_agl_m": 10,
-        "max_altitude_agl_m": 120,
-        "max_climb_mps": 6,
-        "max_descent_mps": 4,
-        "max_speed_mps": 20,
+        "min_altitude_agl_m": 0,
+        "max_altitude_agl_m": 1e+30,
+        "max_climb_mps": 4.833333333333333,
+        "max_descent_mps": 4.833333333333333,
+        "max_speed_mps": 19.888888888888886,
         "max_reverse_speed_mps": 10,
-        "max_yaw_rate_rad_s": 0.63,
+        "max_yaw_rate_rad_s": 2.0943951023931953,
         "max_yaw_acceleration_rad_s2": 0.8,
-        "max_lateral_acceleration_mps2": 12.5,
+        "max_lateral_acceleration_mps2": 6,
         "pivot_yaw_rate_rad_s": 0.35,
         "can_pivot": true
       },
       "turning_rule": {
-        "radius_floor_m": 0,
+        "radius_floor_m": 5,
         "speed_exponent": 2,
         "min_continuous_speed_mps": 0,
-        "turn_diameter_ref_m": 64,
+        "turn_diameter_ref_m": 10,
         "pivot_center_radius_m": 0
       },
       "envelope": {
         "length_m": 0.79,
         "width_m": 0.65,
         "height_m": 0.15,
-        "horizontal_margin_m": 2,
-        "vertical_margin_m": 0.25,
-        "footprint_radius_m": 2.51
+        "horizontal_margin_m": 0,
+        "vertical_margin_m": 0,
+        "footprint_radius_m": 0.5115173506343651
       },
-      "model": "Skydio X10D",
-      "manufacturer": "Skydio",
-      "model_configuration_note": "沿用项目已配置的加减速、预算、安全余量和未公开参数的运动代理值。",
+      "model": "精灵4",
+      "manufacturer": "",
+      "model_configuration_note": "融合版平台参数；原型仅作类别与尺度参考。",
       "flight": {
         "can_hover": true,
         "can_vtol": true,
-        "max_climb_angle_deg": 16.7,
-        "max_descent_angle_deg": 11.31,
-        "max_speed_avoidance_mps": 16
+        "max_climb_angle_deg": 90,
+        "max_descent_angle_deg": 90,
+        "max_speed_avoidance_mps": 19.888888888888886
       },
       "launch_recovery": {
         "launch_method": "垂直起飞",
@@ -225,41 +308,21 @@
         "landing_ground_roll_m": 0,
         "takeoff_landing_area_length_m": 4,
         "takeoff_landing_area_width_m": 4
+      },
+      "parameter_revision": "fusion-20261210",
+      "physical": {
+        "mass_kg": 1.38
+      },
+      "range": {
+        "max_range_m": 30000,
+        "hover_range_factor": 0.9
+      },
+      "task_function": {
+        "radar_range_m": 10000,
+        "camera_fov_h_deg": 87,
+        "camera_fov_v_deg": 58,
+        "point_cloud_range_m": 70
       }
     }
-  ],
-  "numeric_precision": {
-    "display_decimal_places": 2,
-    "internal_values": {
-      "platforms/0/planning/planning_speed_mps": "5.555555556",
-      "platforms/0/planning/max_speed_mps": "5.555555556",
-      "platforms/0/planning/max_yaw_rate_rad_s": "0.9695559434554972",
-      "platforms/0/planning/max_lateral_acceleration_mps2": "5.3864219085170095",
-      "platforms/0/envelope/footprint_radius_m": "2.1324827717314507",
-      "platforms/0/terrain/max_grade_deg": "30.96375653207352",
-      "platforms/0/terrain/max_side_slope_deg": "16.69924423399362",
-      "platforms/1/planning/min_turn_radius_ref_m": "38.198",
-      "platforms/1/planning/max_speed_mps": "18.77568",
-      "platforms/1/planning/max_yaw_rate_rad_s": "0.39269071679145506",
-      "platforms/1/planning/max_lateral_acceleration_mps2": "5.8903607518718255",
-      "platforms/1/turning_rule/turn_diameter_ref_m": "76.396",
-      "platforms/1/envelope/footprint_radius_m": "6.190857347298228",
-      "platforms/1/terrain/max_grade_deg": "30.96375653207352",
-      "platforms/1/terrain/max_obstacle_height_m": "1.0668",
-      "platforms/1/terrain/max_trench_width_m": "2.7432",
-      "platforms/2/planning/min_turn_radius_ref_m": "175.137702229",
-      "platforms/2/planning/max_yaw_rate_rad_s": "0.16158713766266355",
-      "platforms/2/planning/max_lateral_acceleration_mps2": "4.5729159958533785",
-      "platforms/2/turning_rule/radius_floor_m": "175.137702229",
-      "platforms/2/turning_rule/turn_diameter_ref_m": "350.275404458",
-      "platforms/2/envelope/footprint_radius_m": "17.706011825546963",
-      "platforms/2/flight/max_climb_angle_deg": "8.045051779050048",
-      "platforms/2/flight/max_descent_angle_deg": "6.051158445392918",
-      "platforms/3/planning/max_yaw_rate_rad_s": "0.625",
-      "platforms/3/envelope/height_m": "0.145",
-      "platforms/3/envelope/footprint_radius_m": "2.511517350634365",
-      "platforms/3/flight/max_climb_angle_deg": "16.69924423399362",
-      "platforms/3/flight/max_descent_angle_deg": "11.309932474020213"
-    }
-  }
+  ]
 }

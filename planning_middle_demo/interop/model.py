@@ -335,7 +335,7 @@ class Plan:
             "execution_note": (
                 "commands 覆盖到达任务点的路径跟随与任务时段的零速度保持；"
                 "地面平台原地转向后直行，四旋翼按最小转弯半径转向；"
-                "任务段动作、20 Hz 续发、超时停车由导航/控制模块负责。"
+                "任务段动作、2 Hz 续发、超时停车由导航/控制模块负责。"
             ),
             "unassigned": list(self.unassigned),
             "conflicts": [c.to_dict() for c in self.conflicts],

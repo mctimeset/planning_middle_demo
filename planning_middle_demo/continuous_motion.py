@@ -65,18 +65,8 @@ def segment_checker(router, platform, peers=(), allow_departure=False):
                 if router._segment_hits_threat(a, b, threats):
                     return False
         if peers:
-            from traffic_contract import (peer_corridor_clearance,
-                                          _segment_point_distance)
-            for other in peers:
-                if getattr(other, 'pid', None) == platform.pid:
-                    continue
-                required = peer_corridor_clearance(
-                    platform, other, a, b, allow_departure=allow_departure)
-                if required is None:
-                    continue
-                if _segment_point_distance(
-                        (other.x, other.y), a, b) < required - 1e-8:
-                    return False
+            from traffic_contract import _peer_segment_free
+            if not _peer_segment_free(platform,a,b,peers):return False
         return True
     from motion_contract import flight_bounds
     free.flight_bounds = flight_bounds(router, platform) if air else None

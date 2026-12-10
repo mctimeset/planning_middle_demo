@@ -272,13 +272,14 @@ class Router(object):
         existing=float(existing)
         if existing<0 or not math.isfinite(existing):
             raise ValueError('obstacle_inflation_m 必须是非负有限米数')
-        return max(0.0,float(envelope(self._subject(platform))['footprint_radius_m'])-existing)
+        shape=envelope(self._subject(platform))
+        return max(0.0,min(shape['length_m'],shape['width_m'])/2-existing)
 
     def profile_segment_free(self, start, end, platform, start_z=0.0, end_z=0.0):
         """Memoize exact static queries; moving peers are checked separately."""
         from motion_contract import envelope
         kind = getattr(platform,'platform_class',None) or getattr(platform,'kind',None) or str(platform)
-        key = (tuple(start),tuple(end),kind,float(start_z),float(end_z),
+        key = (tuple(start),tuple(end),kind,float(start_z),float(end_z),float(getattr(platform,'heading_rad',getattr(platform,'yaw',0.))),
                self._profile_margin(platform),tuple(envelope(self._subject(platform)).values()))
         if key in self._sweep_cache:
             return self._sweep_cache[key]
@@ -288,8 +289,18 @@ class Router(object):
         self._sweep_cache[key] = result
         return result
 
-    def _profile_segment_free_uncached(self, start, end, platform, start_z=0.0, end_z=0.0):
-        """Swept circle/vertical clearance; spatial query avoids per-height grids."""
+    def profile_pose_free(self, before, after, platform):
+        from body_geometry import swept_pose
+        from motion_contract import envelope
+        shape=envelope(platform)
+        key=('pose',tuple(before),tuple(after),tuple(shape.values()))
+        if key not in self._sweep_cache:
+            if len(self._sweep_cache)>=8192:self._sweep_cache.popitem(last=False)
+            self._sweep_cache[key]=self._profile_segment_free_uncached(before[:2],after[:2],platform,before[2],after[2],swept_pose(before,after,shape))
+        return self._sweep_cache[key]
+
+    def _profile_segment_free_uncached(self, start, end, platform, start_z=0.0, end_z=0.0, body=None):
+        """Swept body box and vertical clearance using the existing spatial buckets."""
         from motion_contract import envelope, altitude_clearance
         from .native_navigation import segment_clear
         kind = getattr(platform,'platform_class',None) or getattr(platform,'kind',None) or str(platform)
@@ -300,9 +311,9 @@ class Router(object):
                 return False
         footprint = float(envelope(self._subject(platform))['footprint_radius_m'])
         radius = self._profile_margin(platform)
-        if any(not (self.x0+footprint <= p[0] <= self.x1-footprint and
-                    self.y0+footprint <= p[1] <= self.y1-footprint) for p in (start,end)):
-            return False
+        from body_geometry import swept_box, overlap
+        if body is None:body=swept_box(start,end,envelope(self._subject(platform)),getattr(platform,'heading_rad',getattr(platform,'yaw',0.)))
+        if any(not(self.x0<=p[0]<=self.x1 and self.y0<=p[1]<=self.y1) for p in body):return False
         if self._swept_buckets is None:
             self._swept_buckets = {}
             self._coarse_swept_buckets = {}
@@ -319,8 +330,7 @@ class Router(object):
                     for ix in range(math.floor(box[0]/cell),math.floor(box[2]/cell)+1):
                         for iy in range(math.floor(box[1]/cell),math.floor(box[3]/cell)+1):
                             buckets.setdefault((ix,iy),[]).append(entry)
-        box=(min(start[0],end[0])-radius,min(start[1],end[1])-radius,
-             max(start[0],end[0])+radius,max(start[1],end[1])+radius)
+        box=(min(p[0] for p in body),min(p[1] for p in body),max(p[0] for p in body),max(p[1] for p in body))
         seen=set()
         # Sub-metre controls and local escape grids dominate these calls.
         # Fine buckets avoid rechecking distant buildings; long certificates
@@ -338,8 +348,7 @@ class Router(object):
                     if (air and scope=='ground' and not ground_contact) or (not air and scope=='air'): continue
                     if air and scope=='all' and height is not None and altitude_clearance(self._subject(platform),min(start_z,end_z)) > float(height): continue
                     if b[2]<box[0] or b[0]>box[2] or b[3]<box[1] or b[1]>box[3]: continue
-                    if segment_clear(start,end,polygon,radius+1e-9,self._native_polygon_buffers): continue
-                    if segment_polygon_distance(start,end,polygon) <= radius+1e-9: return False
+                    if overlap(body,polygon):return False
         return True
 
     # ------------------------------------------------------------------

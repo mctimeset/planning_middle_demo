@@ -722,7 +722,16 @@ def _parse_platform(raw: Any, index: int, profiles=None) -> Platform:
     if "payload_kg" in raw and "payload" not in raw:
         payload = payload_kg / 100.0
     sensor_spec = _parse_sensor(raw.get("sensor", profile["sensor"]), physical["sensor_spec"], unit_id)
-    sensor = sensor_spec["type"]
+    sensor_spec['channels']=dict(resolved.get('task_function',{}))
+    camera=resolved.get('task_function',{})
+    sensor_spec['fov_deg']=camera.get('front_fov_h_deg',camera.get('camera_fov_h_deg',sensor_spec['fov_deg']))
+    channel_limit=camera.get('point_cloud_range_m') if sensor_spec['type']=='lidar' else camera.get('radar_range_m') if sensor_spec['type']=='sar' else None
+    if channel_limit is not None:
+        supplied=raw.get('sensor')
+        if not isinstance(supplied,dict) or 'range_m' not in supplied:sensor_spec['range_m']=channel_limit
+        if sensor_spec['range_m']>channel_limit:raise WireError('传感器距离超过对应雷达或点云能力上限')
+    if sensor_spec['type']=='lidar' and channel_limit is None:raise WireError('平台未配置点云距离')
+    sensor = sensor_spec['type']
     motion_spec = _parse_motion(
         raw.get("motion", {}), motion_spec_for(platform_class,resolved), speed, unit_id)
     for field, limit in (("remaining_time_s", "mission_time_budget_s"),
@@ -731,6 +740,10 @@ def _parse_platform(raw: Any, index: int, profiles=None) -> Platform:
         if not 0 <= value <= motion_spec[limit]:
             raise WireError('%s.%s 超出平台预算范围' % (unit_id, field))
         motion_spec[field] = value
+    if motion_spec.get('range_based'):
+        endurance=1e30
+        speed=max(motion_spec['min_speed_mps'],min(speed,motion_spec['max_speed_mps']))
+        motion_spec['remaining_time_s']=1e30
     motion_spec['home_position'] = list(position)
     battery = _number(raw.get("battery", profile["battery"]), "%s.battery" % unit_id)
     if battery < 0:
@@ -740,6 +753,10 @@ def _parse_platform(raw: Any, index: int, profiles=None) -> Platform:
         ammo = _integer(ammo, "%s.ammo" % unit_id)
         if ammo < 0:
             raise WireError("%s.ammo 不能为负" % unit_id)
+    if ammo is None and motion_spec.get('range_based'):
+        from .fused_parameters import inventory
+        stocks=inventory(resolved['task_function'])
+        ammo=stocks.get({'UGV':'upper_missile','TANK':'missile','PLANE':'tracking_left'}.get(platform_class,''),0)
     work_rate = _positive(raw.get("work_rate", profile["work_rate"]),
                           "%s.work_rate" % unit_id)
     move_cost = _number(raw.get("move_cost", profile["move_cost"]),
@@ -747,6 +764,9 @@ def _parse_platform(raw: Any, index: int, profiles=None) -> Platform:
     work_cost = _number(raw.get("work_cost", profile["work_cost"]),
                         "%s.work_cost" % unit_id)
 
+    if motion_spec.get('range_based'):
+        move_cost=battery*speed/motion_spec['max_range_m']
+        work_cost=0.0
     if not capabilities:
         capabilities = dict(CLASS_CAPABILITIES[platform_class])
 

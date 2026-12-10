@@ -87,6 +87,7 @@ ARTIFACTS.add('gazebo_motion_replay.zip')
 ARTIFACTS.update({'gazebo_poses.jsonl', 'gazebo_pose_sessions.jsonl', 'gazebo_pose_status.json'})
 ARTIFACTS.update({'gazebo_command_timing.jsonl', 'gazebo_pose_timing.jsonl', 'gazebo_timing_summary.json'})
 ARTIFACTS.update({'motion_commands.json', 'motion_commands.csv','planning-preview.html','progress.json'})
+ARTIFACTS.add('ue5_motion_commands.json')
 ARTIFACTS.update({
     'chain_viewer.html', 'chain_summary.json', 'chain_verification.json',
     'chain_raw.json', 'initial_config.json', 'final_config.json', 'run_meta.json'})
@@ -628,6 +629,15 @@ def run_worker(out):
             passed=chain_summary['passed'],
             failed_checks=list(chain_summary['failed_checks']),
             stats=deepcopy(chain_summary['stats']))
+        if chain_recorder.motion is not None:
+            from interop.ue5_commands import UE5CommandSchedule,read_formation,FILENAME
+            try:
+                motion_plan=read_json(out/'motion_commands.json')
+                report['ue5_commands']=UE5CommandSchedule(motion_plan,read_formation(out),
+                    motion_plan['summary'].get('recommended_time_scale',1.)).export(out)
+                plan_files.append(FILENAME)
+            except (ValueError,KeyError,TypeError) as error:
+                report['ue5_commands']=dict(status='error',error=str(error))
     (out / 'run_meta.json').write_text(json.dumps(dict(
         workbench_version=WORKBENCH_VERSION, run_id=out.name, edit_mode='resume' if replay_seed else ('live' if config.get('live') else 'new_run'),
         scenario=config['scenario'], map_id=config['map_id'],
@@ -1102,6 +1112,7 @@ def desktop_run(run_id, at_s=None):
             z=sample.get('z', worker.get('start_z', 0.0)),
             yaw=sample.get('yaw', 0.0),
             battery=battery,
+            range_status=next((e.get('mission_budget') for e in reversed(events) if e.get('pid')==pid and float(e.get('sim_s') or 0)<=at_s and e.get('mission_budget')),None),
             alive=alive,
             job=job,
             phase=sample.get('phase'),
@@ -1177,6 +1188,8 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
         self.feedback=PlatformFeedbackStore(OUTPUTS / "_feedback")
         from interop.gazebo_publish import GazeboPublisher
         self.gazebo = GazeboPublisher(OUTPUTS / '_gazebo_publish' / 'config.json')
+        from interop.ue5_motion import UE5Publisher
+        self.ue5 = UE5Publisher(OUTPUTS / '_ue5_publish' / 'config.json')
 
     def _gazebo_finished(self, process):
         with self.lock:
@@ -1234,6 +1247,7 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
             self.stop_requested = False
             self.process_error = None
             self.gazebo.watch(self.process, out, lambda process=self.process: self._gazebo_finished(process))
+            self.ue5.watch(self.process, out, lambda process=self.process: self._gazebo_finished(process))
             return self.status()
 
     @staticmethod
@@ -1364,6 +1378,8 @@ def make_handler(app):
                     return self.send(body, mime)
                 if path == '/api/catalog':
                     return self.send(app.catalog())
+                if path == '/api/ue5':
+                    return self.send(app.ue5.snapshot())
                 if path == '/api/gazebo':
                     return self.send(app.gazebo.snapshot())
                 if path == '/api/scene3d/map':
@@ -1466,7 +1482,7 @@ def make_handler(app):
                 elif path in ('/', '/index.html', '/app.js', '/containment.js',
                               '/hold.js', '/task_details.js', '/styles.css', '/display_format.js',
                               '/workbench_ui.js', '/workbench_ui.css', '/map_import.js',
-                              '/desktop_bridge.js', '/scene_navigation.js', '/replay_pose.js', '/config_editor.js', '/live_map_adapter.js', '/browser_integration.js', '/platform_identity.js', '/platform_execution.js', '/gazebo_publish.js', '/favicon.svg'):
+                              '/desktop_bridge.js', '/scene_navigation.js', '/replay_pose.js', '/config_editor.js', '/live_map_adapter.js', '/browser_integration.js', '/platform_identity.js', '/platform_execution.js', '/gazebo_publish.js', '/ue5_publish.js', '/favicon.svg'):
                     file = STATIC / ('index.html' if path == '/' else path[1:])
                 else:
                     raise FileNotFoundError()
@@ -1510,13 +1526,27 @@ def make_handler(app):
                                  '/api/desktop/editor-targets',
                                  '/api/desktop/editor-preview',
                                  '/api/desktop/runs', '/api/desktop/refresh-preset',
-                                 '/api/desktop/delete', '/api/desktop/restore', '/api/gazebo'):
+                                 '/api/desktop/delete', '/api/desktop/restore', '/api/gazebo', '/api/ue5'):
                 return self.send({'error': '接口不存在'}, code=404)
             try:
                 limit = (256 << 20) if self.path.startswith(('/api/desktop/', '/api/editor/', '/api/live/', '/api/zkk/', '/api/platform/')) or self.path in ('/api/runs','/api/compare') else 4096
                 if length < 1 or length > limit:
                     raise ValueError('请求大小无效')
                 data = json.loads(body)
+                if self.path == '/api/ue5':
+                    if self.client_address[0] not in ('127.0.0.1', '::1'):
+                        return self.send({'error':'请在本机操作 UE5 发布'}, code=403)
+                    if not isinstance(data, dict):
+                        raise ValueError('发布请求必须是对象')
+                    action = data.get('action')
+                    if action == 'config' and set(data) == {'action', 'config'}:
+                        return self.send(app.ue5.save(data['config']))
+                    if action == 'publish' and {'action', 'run_id'} <= set(data) <= {'action', 'run_id', 'allow_pose_mismatch'}:
+                        return self.send(app.ue5.start(run_path(data['run_id']),
+                            allow_pose_mismatch=data.get('allow_pose_mismatch', False)))
+                    if action == 'stop' and set(data) == {'action'}:
+                        return self.send(app.ue5.stop())
+                    raise ValueError('发布操作或字段无效')
                 if self.path == '/api/gazebo':
                     if self.client_address[0] not in ('127.0.0.1', '::1'):
                         return self.send({'error':'请在项目运行电脑本机操作Gazebo发布'},code=403)
@@ -1663,6 +1693,7 @@ def main():
         pass
     finally:
         app.gazebo.close()
+        app.ue5.close()
         if gateway_service is not None:
             gateway_service.stop()
         server.server_close()

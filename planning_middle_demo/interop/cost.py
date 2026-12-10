@@ -289,6 +289,10 @@ class CostModel(object):
     # ---------------- 基础目标 ----------------
     def energy(self, platform, path_length_m: float,
                duration_s: float) -> float:
+        if platform.motion_spec.get('range_based'):
+            from .fused_parameters import hover_rate
+            equivalent=max(0.,path_length_m)+max(0.,duration_s)*hover_rate(platform.motion_spec)
+            return 100.*equivalent/platform.motion_spec['max_range_m']
         per_km, per_min = CLASS_ENERGY_RATES.get(
             platform.platform_class, (1.0, 0.3))
         return (max(0.0, path_length_m) / 1000.0 * per_km

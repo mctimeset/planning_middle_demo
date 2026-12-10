@@ -184,11 +184,9 @@ def _calculate_limits(kind,speed,planning_values,turning_values):
     radius_floor = float(rule['radius_floor_m'])
     min_continuous = float(rule.get('min_continuous_speed_mps') or 0.0)
     radius_speed = max(speed, min_continuous)
-    radius = max(
-        radius_floor,
-        reference_radius
-        * pow(radius_speed / planning_speed, float(rule['speed_exponent'])),
-    )
+    radius = max(radius_floor,
+                 radius_speed / float(planning['max_yaw_rate_rad_s']),
+                 radius_speed**2 / float(planning['max_lateral_acceleration_mps2']))
     yaw_rate = (
         radius_speed / radius
         if radius_speed > 1e-6 and radius > 1e-6

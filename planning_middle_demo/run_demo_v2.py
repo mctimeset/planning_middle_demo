@@ -217,8 +217,11 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
             reserved.update(reserve_unplanned(unplanned) if reserve_unplanned else core.platforms)
         fleet.step_returns(now, reserved)
         for pid,st in fleet.platforms.items():
+            from interop.fused_parameters import sync_range_status
+            sync_range_status(st)
             if st.get('_mission_budget') is not None and pid in core.platforms:
                 budget=st['_mission_budget']
+                core.platforms[pid].battery=st['battery']
                 core.platforms[pid].mission_used_time_s=budget.used_time
                 core.platforms[pid].mission_used_path_m=budget.used_path
         for ev in fleet.drain_behavior_events():
@@ -253,6 +256,8 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
     for platform in report["platforms"]:
         pid = platform["pid"]
         st = fleet.platforms.get(pid, {})
+        if st.get('_mission_budget'):platform['range_status']=st['_mission_budget'].snapshot()
+        if st.get('_ammo_inventory') is not None:platform['ammo_inventory']=dict(st['_ammo_inventory'])
         return_state = fleet.return_state.get(pid, {})
         platform.update(z=st.get("z", 0.0), home=list(fleet.home[pid]),
                         return_status=return_state.get("status", "not_started"),

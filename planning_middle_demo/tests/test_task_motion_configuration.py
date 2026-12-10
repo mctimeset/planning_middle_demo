@@ -33,7 +33,7 @@ class ParameterConfigurationTests(unittest.TestCase):
                 self.assertEqual(result['formation']['units'][0]['battery'],73)
                 saved=json.loads(json.dumps(result));again=editor_profiles(saved['meta']['platform_parameter_overrides'])[kind]
                 self.assertEqual(again['envelope']['width_m'],3.4)
-                self.assertEqual(next(row['value'] for row in again['parameters'] if row['key']=='basic_parameters.'+mass),2000)
+                self.assertEqual(next(row['value'] for row in again['parameters'] if row['key']=='physical.mass_kg'),2000)
                 self.assertEqual(frm['formation']['units'][0]['battery'],73)
                 self.assertEqual(resolved_profile(kind)['envelope'],profile['envelope'])
 
@@ -50,8 +50,8 @@ class ParameterConfigurationTests(unittest.TestCase):
         self.assertIs(runtime_profile(agent),runtime_profile(same))
 
     def test_invalid_ranges_are_rejected_and_aliases_update_together(self):
-        for changes in ({'envelope.width_m':-1},{'planning.max_speed_mps':1},
-                        {'planning.min_altitude_agl_m':999999}):
+        for changes in ({'envelope.width_m':-1},{'planning.max_speed_mps':0},
+                        {'range.max_range_m':0}):
             with self.assertRaises(ValueError):resolved_profile('QUAV',{'QUAV':changes})
         p=resolved_profile('UGV',{'UGV':{'basic_parameters.width':3.5}})
         self.assertEqual(p['envelope']['width_m'],3.5)

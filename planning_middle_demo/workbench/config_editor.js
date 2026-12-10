@@ -1843,7 +1843,7 @@
     return details;
   }
 
-  const sensorNames = {eo: '光电（EO）', ir: '红外（IR）', sar: '合成孔径雷达（SAR）'};
+  const sensorNames = {eo: '光电（EO）', ir: '红外（IR）', sar: '合成孔径雷达（SAR）', lidar: '点云'};
   let classProfiles = {};
   const classDescriptions = {
     UGV: '地面机动，转弯半径较小',
@@ -1853,6 +1853,7 @@
   };
 
   function loadPlatformGroups(platforms) {
+    window.WorkbenchPlatforms.register(platforms,config.formation.formation.team_id||1);
     classProfiles=config.platform_profiles || state.catalog?.platform_profiles || classProfiles;
     if (!classProfiles.UGV) throw Error('缺少统一平台参数，请重新启动工作台服务');
     units.replaceChildren();
@@ -1896,19 +1897,20 @@
       const head=document.createElement('tr');
       for(const name of ['参数','数值','单位']){const cell=document.createElement('th');cell.textContent=name;head.append(cell);}
       table.append(head);
-      const entries=[...(classProfiles[cls].parameters||[]),
-        ...Object.entries(classProfiles[cls].envelope).map(([key,value])=>({edit_key:'envelope.'+key,name:({'length_m':'碰撞体长度','width_m':'碰撞体宽度','height_m':'碰撞体高度','horizontal_margin_m':'单侧水平安全余量','vertical_margin_m':'单侧垂直安全余量','footprint_radius_m':'含余量圆包络半径'})[key]||key,value,unit:'m'}))];
+      const entries=classProfiles[cls].parameters||[];
       const linked=new Map();
       config.formation.meta||={};config.formation.meta.platform_parameter_overrides||={};
       const overrides=config.formation.meta.platform_parameter_overrides;
+      let parameterGroup='';
       for(const entry of entries){
+        if(entry.group&&entry.group!==parameterGroup){const row=document.createElement('tr'),cell=document.createElement('th');cell.colSpan=3;cell.textContent=entry.group;row.append(cell);table.append(row);parameterGroup=entry.group;}
         const tr=document.createElement('tr'),label=document.createElement('td'),value=document.createElement('td'),unit=document.createElement('td');
         label.textContent=entry.name;unit.textContent=entry.unit||'—';
         const boolean=typeof entry.value==='boolean'||entry.value_type==='boolean';
         const numeric=typeof entry.value==='number'||entry.value_type==='number'||(entry.value==null&&entry.unit&&entry.unit!=='—');
         const input=document.createElement(boolean?'select':'input');
         if(boolean){if(entry.value==null)input.add(new Option('待配置',''));input.add(new Option('是','true'));input.add(new Option('否','false'));input.value=entry.value==null?'':String(entry.value);}
-        else{input.type=numeric?'number':'text';if(numeric){input.step='any';input.min='0';}input.value=entry.value==null?'':typeof entry.value==='number'?displayNumber(entry.value):String(entry.value);input.placeholder=entry.status==='not_applicable'?'不适用':'待配置';}
+        else{input.type=numeric?'number':'text';if(numeric){input.step=entry.edit_key.endsWith('_count')?'1':'any';if(!entry.edit_key.endsWith('upper_min_pitch_deg'))input.min='0';}input.value=entry.value==null?'':typeof entry.value==='number'?displayNumber(entry.value):String(entry.value);input.placeholder=entry.status==='not_applicable'?'不适用':'待配置';}
         input.setAttribute('aria-label',names[cls]+' '+entry.name);input.dataset.profileKey=entry.edit_key;
         input.disabled=!config.editable||entry.status==='not_applicable'||entry.edit_key==='envelope.footprint_radius_m';
         if(!linked.has(entry.edit_key))linked.set(entry.edit_key,[]);linked.get(entry.edit_key).push(input);
@@ -1925,7 +1927,7 @@
         value.append(input);tr.append(label,value,unit);table.append(tr);
       }
       const explanation=document.createElement('p');explanation.className='editor-hint';
-      explanation.textContent='参数随本次配置保存，保存或开始运行时统一校验并应用。碰撞圆包络随尺寸与安全余量更新。';
+      explanation.textContent='保存或开始运行时统一应用。碰撞使用长宽高；续航按里程累计，多旋翼悬停扣减等效里程。';
       reference.append(heading,table,explanation);body.prepend(reference);
       details.append(summary, body);
       units.append(details);
@@ -2012,6 +2014,7 @@
     sensorRange.input.min = '0';
     sensorRange.input.title = '跟随设备保存；任务默认继承此值，手动覆盖不能超过此上限。';
     const sensorFov = numberRow('视场（度）', sensorValue.fov_deg ?? profile.sensor.fov_deg);
+    sensorType.input.addEventListener('change',()=>{const channels=classProfiles[platform.get()].sensor.channels||{};const mode=sensorType.get();const limit=mode==='sar'?channels.radar_range_m:mode==='lidar'?channels.point_cloud_range_m:classProfiles[platform.get()].sensor.range_m;if(limit!=null)sensorRange.input.value=displayNumber(limit);});
     const sensorResolution = numberRow('分辨率（米）', sensorValue.resolution_m ?? profile.sensor.resolution_m);
     const maxSpeed = numberRow('最大速度（米/秒）', motionValue.max_speed_mps ?? profile.motion.max_speed_mps);
     const maxAccel = numberRow('最大加速度（米/秒²）', motionValue.max_accel_mps2 ?? profile.motion.max_accel_mps2);
@@ -2027,7 +2030,7 @@
       yaw.el, speed.el, endurance.el, payloadKg.el, sensorType.el, sensorRange.el,
       sensorFov.el, sensorResolution.el, maxSpeed.el, maxAccel.el, maxYaw.el,
       turnRadius.el, climbRate.el, ceiling.el, ...[...extras.values()].map(node => node.el));
-    for(const control of [sensorFov,sensorResolution,maxSpeed,maxAccel,maxYaw,turnRadius,climbRate,ceiling]) control.el.hidden=true;
+    for(const control of [endurance,sensorFov,sensorResolution,maxSpeed,maxAccel,maxYaw,turnRadius,climbRate,ceiling]) control.el.hidden=true;
     fields.append(Object.assign(document.createElement('p'), {className: 'editor-hint wide',
       textContent: '平台感知能力上限同时用于能力筛选及任务默认感知范围；任务可设置不超过此上限的有效半径。'}));
     row.unitId = id.input;
@@ -2051,7 +2054,7 @@
     let dirty = false;
     const updateTitle = () => {
       const unitId = window.WorkbenchPlatforms.label({unit_id: id.input.value.trim(),
-        robot_id: robot.input.value, platform_class: platform.get()});
+        robot_id: robot.input.value, platform_class: platform.get(),team_id:unit.team_id??config.formation.formation.team_id??1});
       displayId.input.value = unitId;
       details.querySelector('summary').textContent =
         unitId + ' · ' + (row.pendingDelete ? '待删除' : statuses[status.get()]);

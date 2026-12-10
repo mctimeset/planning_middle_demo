@@ -202,8 +202,8 @@ def main(argv=None):
     parser.add_argument("--plan", type=Path, help="指定完整运动或静态计划 JSON")
     parser.add_argument("--time-scale", type=finite_number,
                         help="时间倍率。完整运动默认使用场景速度上限推算的倍率")
-    parser.add_argument("--rate", type=finite_number, default=20.0,
-                        help="速度发布频率 Hz，默认 20")
+    parser.add_argument("--rate", type=finite_number, default=2.0,
+                        help="速度发布频率 Hz，默认 2")
     parser.add_argument("--start-delay", type=finite_number, default=1.0,
                         help="发布器建立后等待的秒数，默认 1")
     parser.add_argument("--dry-run", action="store_true",
