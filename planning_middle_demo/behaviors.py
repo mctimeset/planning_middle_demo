@@ -371,7 +371,8 @@ class PatrolBehavior(Behavior):
                     air_route_point_spacing_m=5.0,
                     air_patrol_radius_m=0.0,
                     air_orbit_period_s=35.0,
-                    air_orbit_entry_margin_m=4.0)
+                    air_orbit_entry_margin_m=4.0,
+                    air_trail_spacing_m=0.0)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -406,6 +407,11 @@ class PatrolBehavior(Behavior):
         self.air_boundary_stations = {}
         self.air_routes = {}
         self.air_route_insets = {}
+        self.air_route_phases = {}
+        self.air_route_arcs = {}
+        self.air_route_perimeters = {}
+        self._air_spacing_active = set()
+        self._air_arc_prev = {}
         # 地面平台各自的可执行巡逻环。原始区域顶点是给"任务区"用的几何
         # 角点，直接当作 TANK 的航点会让 6.77 m 包络在拐角处擦楼：
         # 单点自由但扫掠段不自由，运动层只能整任务判定
@@ -570,8 +576,35 @@ class PatrolBehavior(Behavior):
         if not route:
             route = [tuple(self.site)]
         altitudes = self.params.get('air_altitude') or {}
-        for index, pid in enumerate(air):
-            offset = (index * len(route) // max(1, len(air))) % len(route)
+        # 同任务固定翼共用同一旋向的闭环，但起始相位必须保持真实的
+        # 纵向弧长间隔：按点数整除错开在航路点数不足时会重合，且间距
+        # 与速度/转弯半径无关，后机会追越前机。这里按弧长铺设相位，
+        # 空间不足时收紧张贴段并显式记录，绝不反向。
+        trail = self._air_trail_spacing(air, speed, turn_radius)
+        route_arcs = [0.0]
+        for start, end in zip(route, route[1:] + route[:1]):
+            route_arcs.append(route_arcs[-1] + distance(start, end))
+        perimeter = route_arcs[-1]
+        phases = {}
+        spacing_warning = False
+        if len(air) > 1 and perimeter > 1e-6:
+            if trail * len(air) > perimeter:
+                trail = perimeter / float(len(air))
+                spacing_warning = True
+            for index, pid in enumerate(air):
+                arc = (index * trail) % perimeter
+                phases[pid] = arc
+        else:
+            phases = {pid: 0.0 for pid in air}
+        self.air_route_phases = {pid: round(arc, 2)
+                                 for pid, arc in phases.items()}
+        for pid in air:
+            arc = phases.get(pid, 0.0)
+            offset = 0
+            for index in range(len(route)):
+                if route_arcs[index + 1] >= arc - 1e-9:
+                    offset = index
+                    break
             base_route = route[offset:] + route[:offset]
             altitude = float(
                 altitudes.get(pid)
@@ -587,12 +620,25 @@ class PatrolBehavior(Behavior):
                 [round(point[0], 2), round(point[1], 2)]
                 for point in assigned
             ]
+        if spacing_warning:
+            for pid in air:
+                self.emit('air_patrol_spacing_compressed', pid=pid,
+                          requested_spacing_m=round(
+                              self._air_trail_spacing(
+                                  air, speed, turn_radius), 2),
+                          effective_spacing_m=round(trail, 2),
+                          perimeter_m=round(perimeter, 2),
+                          reason='环长不足，按整环均分保持最小可执行间隔')
         self.metrics['air_patrol'] = dict(
             mode='boundary_follow',
             speed_mps=round(speed, 2),
             inset_m=round(inset, 2),
             turn_radius_m=round(turn_radius, 2),
             corner_radius_m=round(corner_radius, 2),
+            direction='ccw',
+            trail_spacing_m=round(trail, 2),
+            trail_spacing_compressed=bool(spacing_warning),
+            start_phases_m=dict(self.air_route_phases),
             routes={
                 pid: [[round(point[0], 2), round(point[1], 2)]
                       for point in assigned]
@@ -605,6 +651,18 @@ class PatrolBehavior(Behavior):
                 for pid in self.air_routes
             },
         )
+
+    def _air_trail_spacing(self, air, speed, turn_radius):
+        """固定翼最小纵向间隔：显式配置优先，缺省按可执行量推导。
+
+        默认取 2×转弯半径 与 3 s 巡航行程的较大者：前者保证后机在前机
+        转弯尾流之外有整段直线缓冲，后者是"反应+限速生效"的时间余量。
+        不修改任何平台速度参数；间隔只用于相位铺设与追赶限速。
+        """
+        configured = float(self.params.get('air_trail_spacing_m') or 0.0)
+        if configured > 0.0:
+            return configured
+        return max(2.0 * float(turn_radius), 3.0 * float(speed), 12.0)
 
     def _configure_ground_routes(self):
         """Generate a per-platform executable ground patrol loop.
@@ -1158,6 +1216,131 @@ class PatrolBehavior(Behavior):
                     (self.platform_caps.get(pid) or {}).get('kind', 'QUAV'),
                     cruise).min_continuous_speed)
             scales[pid] = max(0.05, min(1.0, desired / cruise))
+        return scales
+
+    def _air_arc_state(self, poses):
+        """各固定翼在自身闭环上的前向弧长位置（含跨圈累计）。
+
+        所有同任务固定翼的航路是同一闭环的旋转/绕障变体，旋向一致。
+        直接用"沿环前向弧长"比较前后关系；投影允许小幅回退（让行横偏）
+        但不允许跳到反向半环。
+        """
+        state = {}
+        for pid, route in self.air_routes.items():
+            if len(route) < 3 or pid not in poses:
+                continue
+            arc = self.air_route_arcs.get(pid)
+            if arc is None or len(arc) != len(route):
+                arc = [0.0]
+                for start, end in zip(route, route[1:] + route[:1]):
+                    arc.append(arc[-1] + distance(start, end))
+                self.air_route_arcs[pid] = arc
+            perimeter = arc[-1]
+            if perimeter <= 1e-6:
+                continue
+            self.air_route_perimeters[pid] = perimeter
+            pose = poses[pid]
+            best = None
+            previous = self._air_arc_prev.get(pid)
+            for index in range(len(route)):
+                start = route[index]
+                end = route[(index + 1) % len(route)]
+                dx, dy = end[0] - start[0], end[1] - start[1]
+                length2 = dx * dx + dy * dy
+                fraction = (0.0 if length2 <= 1e-12 else
+                            max(0.0, min(1.0,
+                                         ((pose[0] - start[0]) * dx
+                                          + (pose[1] - start[1]) * dy)
+                                         / length2)))
+                px = start[0] + fraction * dx
+                py = start[1] + fraction * dy
+                gap = math.hypot(pose[0] - px, pose[1] - py)
+                s_now = arc[index] + fraction * math.sqrt(length2)
+                if previous is not None:
+                    delta = s_now - (previous % perimeter)
+                    if delta > perimeter * 0.5:
+                        delta -= perimeter
+                    elif delta < -perimeter * 0.5:
+                        delta += perimeter
+                    # 前向连续：投影回跳超过一段缓冲就丢弃该候选，
+                    # 防止让行横偏把飞机吸到反向半环。
+                    if delta < -12.0 or delta > perimeter * 0.5:
+                        continue
+                candidate = (gap, s_now)
+                if best is None or candidate[0] < best[0]:
+                    best = candidate
+            if best is None:
+                continue
+            gap, s_now = best
+            if gap > max(30.0, self.air_route_insets.get(pid, 0.0) * 2.0):
+                continue
+            self._air_arc_prev[pid] = s_now
+            # 各机航路是同一闭环的旋转变体：把自身弧长加回起始相位，
+            # 归一到共享参考系后再比较前后关系（绕障变体周长按自身环
+            # 近似，误差由间隔余量吸收）。
+            phase = float(self.air_route_phases.get(pid, 0.0))
+            state[pid] = ((s_now + phase) % perimeter, perimeter)
+        return state
+
+    def _air_spacing_speed(self, poses, scales):
+        """后机接近前机时按比例限速；不加速前机、不改平台速度参数。
+
+        与地面 ``_spacing_speed`` 同一思想，但比较的是同一旋向闭环上的
+        真实前向弧长差。间隔小于配置/推导的 ``air_trail_spacing_m`` 时
+        开始收油门，收到 0.6 倍时仍保持最小连续速度（由下限钳制），
+        固定翼不会失速悬停。
+        """
+        wings = [pid for pid in self.air_routes
+                 if (self.platform_caps.get(pid) or {}).get('kind') != 'QUAV']
+        if len(wings) < 2 or self.phase != '巡逻':
+            self._air_spacing_active = set()
+            return scales
+        state = self._air_arc_state(poses)
+        if len(state) < 2:
+            return scales
+        trail = float(self.metrics.get('air_patrol', {}).get(
+            'trail_spacing_m') or 0.0)
+        if trail <= 0.0:
+            return scales
+        active = set()
+        ordered = sorted(state, key=lambda pid: -state[pid][0])
+        for rank, pid in enumerate(ordered):
+            leader = ordered[rank - 1] if rank else ordered[-1]
+            if leader == pid:
+                continue
+            own_s, perimeter = state[pid]
+            lead_s, lead_perimeter = state[leader]
+            gap = (lead_s - own_s) % perimeter
+            if gap >= trail:
+                continue
+            # 线性收油门：gap=trail 时 1.0，gap=0.5*trail 时 0.6。
+            factor = max(0.6, min(1.0, 0.6 + 0.4 * (gap - 0.5 * trail)
+                                  / max(0.5 * trail, 1e-6)))
+            base = scales.get(pid, 1.0)
+            floor = 0.05
+            if (getattr(self.nav, 'enforce_platform_profiles', False)
+                    or self.params.get('enforce_platform_profiles')):
+                from vehicle_kinematics import limits_for
+                cap = self.platform_caps.get(pid) or {}
+                cruise = max(0.1, float(
+                    (getattr(self, 'speeds', None) or {}).get(pid)
+                    or cap.get('speed') or 1.0))
+                minimum = limits_for(
+                    cap.get('kind', 'PLANE'), cruise).min_continuous_speed
+                if minimum > 0.0:
+                    floor = min(1.0, minimum / cruise)
+            scaled = max(floor, base * factor)
+            if scaled < base - 1e-9:
+                scales[pid] = scaled
+                active.add(pid)
+                if pid not in self._air_spacing_active:
+                    self.emit('air_patrol_spacing_throttle', pid=pid,
+                              leader=leader, gap_m=round(gap, 2),
+                              trail_spacing_m=round(trail, 2),
+                              speed_scale=round(scaled, 3))
+        for pid in self._air_spacing_active - active:
+            self.emit('air_patrol_spacing_released', pid=pid)
+        self._air_spacing_active = active
         return scales
 
     def _build_loop(self):
@@ -1774,6 +1957,8 @@ class PatrolBehavior(Behavior):
             ground_scale, _ = self._spacing_speed(poses)
         air_scale = self._air_speed_scales() if explicit_loop and (
             self.phase == '巡逻' or not getattr(self.nav,'enforce_platform_profiles',False)) else {}
+        if air_scale and self.phase == '巡逻':
+            air_scale = self._air_spacing_speed(poses, air_scale)
         if explicit_loop:
             self._observe_target(poses)
         cycles_done = all(
@@ -1801,6 +1986,19 @@ class PatrolBehavior(Behavior):
         """
         route = self.air_routes[pid]
         nearest = None
+        fallback = None
+        arc = self.air_route_arcs.get(pid)
+        if arc is None or len(arc) != len(route) + 1:
+            arc = [0.0]
+            for start, end in zip(route, route[1:] + route[:1]):
+                arc.append(arc[-1] + distance(start, end))
+            self.air_route_arcs[pid] = arc
+        perimeter = arc[-1]
+        previous = self._air_arc_prev.get(pid)
+        if previous is None:
+            # 巡逻刚起步时用检查点索引锚定前向位置，避免第一拍把
+            # 转向目标吸到闭环另一侧。
+            previous = arc[self.idx.get(pid, 0) % max(1, len(route))]
         for index, (start, end) in enumerate(zip(route, route[1:]+route[:1])):
             dx, dy = end[0]-start[0], end[1]-start[1]
             length2 = dx*dx+dy*dy
@@ -1810,8 +2008,23 @@ class PatrolBehavior(Behavior):
                            +(pose[1]-start[1])*dy)/length2))
             point = (start[0]+fraction*dx,start[1]+fraction*dy)
             candidate = (distance(pose,point),index,point)
+            if fallback is None or candidate[:2] < fallback[:2]:
+                fallback = candidate
+            if previous is not None and perimeter > 1e-6:
+                s_now = arc[index] + fraction * math.sqrt(length2)
+                delta = s_now - previous
+                if delta > perimeter * 0.5:
+                    delta -= perimeter
+                elif delta < -perimeter * 0.5:
+                    delta += perimeter
+                # 让行横偏不得把转向目标吸到反向半环：只接受沿环前向
+                # （或小幅回退）的投影段，否则保留最近段兜底。
+                if delta < -12.0:
+                    continue
             if nearest is None or candidate[:2] < nearest[:2]:
                 nearest = candidate
+        if nearest is None:
+            nearest = fallback
         if nearest is None:
             return route[0]
         offset,index,start = nearest
@@ -2017,6 +2230,13 @@ class PatrolBehavior(Behavior):
                        self._ground_route_blocked):
             if old_pid in routes:
                 routes[new_pid] = routes.pop(old_pid)
+        for table in (self.air_route_phases, self.air_route_arcs,
+                      self.air_route_perimeters, self._air_arc_prev):
+            if old_pid in table:
+                table[new_pid] = table.pop(old_pid)
+        if old_pid in self._air_spacing_active:
+            self._air_spacing_active.discard(old_pid)
+            self._air_spacing_active.add(new_pid)
         for group in self.patrol_groups.values():
             if old_pid in group:
                 group.remove(old_pid)
