@@ -34,6 +34,9 @@ TRIGGER_LABELS = {
     "config_updated": "配置更新",
     "subtask_fail": "子任务改派",
     "timing": "时序冲突修复",
+    "wave": "波次放行",
+    "wave_retry": "波次门禁重试",
+    "wave_blocked": "波次门禁阻塞",
 }
 _EPS = 1e-6
 
@@ -521,6 +524,21 @@ class CoordinatorV2:
                         phase=phase, repaired=repaired)
         return tracker.has_open()
 
+    def _wave_observe(self, now):
+        """让可插拔规划器按执行终态推进波次门禁。
+
+        门禁由规划器持有（需要任务依赖与平台能力），协调器只负责在每个
+        仿真步、以及收到终态反馈时调用它，并把放行/重试/阻塞转成重规划
+        触发源。这样下一波不会因为固定 K 周期或静态窗口而迟滞。
+        """
+        hook = getattr(self.custom_planner, "observe_waves", None)
+        if hook is None:
+            return
+        for source, detail in hook(self, now) or []:
+            key = (source, detail)
+            if key not in self.pending:
+                self.pending.append(key)
+
     def record(self, kind, **fields):
         self.audit.append(dict(kind=kind, sim_s=self.now, **fields))
 
@@ -669,6 +687,8 @@ class CoordinatorV2:
         else:
             if job.status not in ("succeeded", "failed", "cancelling"):
                 job.status = "running"
+        if status in ("succeeded", "failed", "cancelled"):
+            self._wave_observe(now)
         return True
 
     # ---------------- 指令生命周期 ----------------
@@ -907,6 +927,14 @@ class CoordinatorV2:
                         role=meta.get('role') or "",
                         subtask_target=[point[0], point[1]],
                     )
+                    if meta.get("wave") is not None:
+                        task["wave"] = meta["wave"]
+                    if meta.get("transfer_from_wave") is not None:
+                        task["transfer_from_wave"] = meta["transfer_from_wave"]
+                        task["transfer_formation_id"] = meta.get(
+                            "transfer_formation_id")
+                        task["transfer_from_tasks"] = list(
+                            meta.get("transfer_from_tasks") or [])
                     # A behavior runner cannot recover the coordinator's
                     # private ``job._interop_paths`` object after the command
                     # has crossed the JSON boundary.  Carry only this
@@ -962,12 +990,16 @@ class CoordinatorV2:
                                   and c.attempt == job.attempts and c.action == "start"],
                         attempt=job.attempts, pids=members,
                         planned_start=a.start, planned_end=a.end)
+            hook = getattr(self.custom_planner, "on_job_dispatched", None)
+            if hook is not None:
+                hook(self, job, members, now)
         return commands
 
     def step(self, now):
         """一个仿真步：子任务监控→偏差→超时→时序冲突→重规划→下发。"""
         self.advance(now)
         plan_before = self.plan_id
+        self._wave_observe(now)
         self._subtask_monitor(now)
         self._deviation(now)
         self._timeout_cancels(now)
@@ -1042,6 +1074,9 @@ class CoordinatorV2:
             for r in tr.get("rejected", []):
                 key = r["reason"].split("(")[0]
                 rej_reasons[key] = rej_reasons.get(key, 0) + 1
+        wave_hook = getattr(self.custom_planner, "wave_report", None)
+        wave_report = (wave_hook(self) if wave_hook is not None
+                       else dict(waves=[], transfers=[], released=[]))
         return dict(
             protocol=PROTOCOL_V2, run_id=self.run_id,
             simulated_until_s=self.now,
@@ -1088,6 +1123,8 @@ class CoordinatorV2:
                 if event['kind'] == 'subtask_timeout'
                 or (event['kind'] == 'subtask_deviation'
                     and event.get('reason') in ('arrival_timeout', 'not_started', 'feedback_stalled'))),
+            waves=wave_report.get("waves", []),
+            wave_transfers=wave_report.get("transfers", []),
             scheduler_timing_resolution=(self.timing_tracker.result(self.now)
                                          if self.timing_tracker is not None else None),
             limitation=("规则规划消息闭环演示；平台能力参数为我方暂定，"

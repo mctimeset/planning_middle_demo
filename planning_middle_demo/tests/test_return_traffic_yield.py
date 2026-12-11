@@ -15,7 +15,8 @@ from city_nav import NavMap
 from mock_fleet import MockFleet
 from motion_contract import MissionBudget
 from profile_return import (SAFE_RECOVERY_SEPARATION_M,
-                            _allocate_recovery_altitude, step_return)
+                            _allocate_recovery_altitude,
+                            _request_return_yield, step_return)
 from traffic_contract import Traffic, TrafficConflict, separated
 from vehicle_kinematics import limits_for
 
@@ -198,6 +199,105 @@ class ReturnTrafficYieldTests(unittest.TestCase):
                 break
         self.assertGreaterEqual(state['rejections'], 10)
         self.assertEqual(fleet.return_state['plane-a']['status'], 'recovered')
+
+    def test_parking_cluster_only_probes_a_body_on_the_remaining_route(self):
+        # A recovered ground peer that is merely nearby must not trigger an
+        # evacuation search: dense recovery clusters put a dozen returned
+        # bodies within 40 m, and routing 64 candidates for each of them every
+        # retry stalled the return phase at roughly one simulated second per
+        # minute.
+        from unittest.mock import patch
+        routes = []
+
+        class Router:
+            def route(self, start, goal, *args, **kwargs):
+                routes.append((tuple(start), tuple(goal)))
+                return NS(path=[start, goal])
+
+            def profile_segment_free(self, start, end, platform, z0, z1):
+                return True
+
+        router = Router()
+
+        def peer(pid, x, y):
+            return NS(pid=pid, kind='UGV', x=x, y=y, z=0.0, yaw=0.0,
+                      speed=2.0, ground_v=0.0, air_v=0.0, target=(x, y),
+                      arrive_tol=0.5)
+
+        off_route = [peer(f'off-{index}', 30.0, 10.0 + index * 2.0)
+                     for index in range(8)]
+        on_route = peer('on-route', 30.0, 0.0)
+        profiles = {item.pid: dict(kind='UGV', speed=2.0, motion={},
+                                   can_climb=False, move_cost=0)
+                    for item in off_route + [on_route]}
+        fleet = NS(return_state={item.pid: dict(status='returned')
+                                 for item in off_route + [on_route]},
+                   platforms={pid: dict(return_profile=profile)
+                              for pid, profile in profiles.items()},
+                   home={item.pid: (item.x, item.y)
+                         for item in off_route + [on_route]},
+                   behavior_events=[])
+        agent = NS(pid='waiter', kind='UGV', x=0.0, y=0.0, z=0.0, yaw=0.0,
+                   speed=2.0, ground_v=0.0, air_v=0.0, target=(100.0, 0.0),
+                   path=[[0.0, 0.0], [100.0, 0.0]],
+                   follow=NS(index=1))
+
+        self.assertFalse(_request_return_yield(
+            fleet, agent, off_route, router, 10.0))
+        self.assertEqual(routes, [])
+
+        with patch('traffic_contract._bounded_peer_grid', return_value=None):
+            self.assertTrue(_request_return_yield(
+                fleet, agent, [on_route], router, 20.0))
+        self.assertGreater(len(routes), 0)
+        self.assertEqual(fleet.return_state['on-route']['yield_for'], 'waiter')
+        self.assertTrue(any(event['kind'] == 'return_yield_started'
+                            and event['pid'] == 'on-route'
+                            for event in fleet.behavior_events))
+
+    def test_returning_holder_yields_only_to_a_lower_pid(self):
+        # Two returning ground bodies can meet nose-to-nose while one is
+        # already holding a bay for a third.  The lower pid claims right of
+        # way; the reverse request is refused, so they cannot yield forever.
+        from unittest.mock import patch
+
+        class Router:
+            def route(self, start, goal, *args, **kwargs):
+                return NS(path=[start, goal])
+
+            def profile_segment_free(self, start, end, platform, z0, z1):
+                return True
+
+        def scenario(agent_pid, blocker_pid):
+            blocker = NS(pid=blocker_pid, kind='UGV', x=30.0, y=0.0, z=0.0,
+                         yaw=0.0, speed=2.0, ground_v=0.0, air_v=0.0,
+                         target=(30.0, 0.0), arrive_tol=0.5)
+            fleet = NS(return_state={blocker_pid: dict(
+                           status='returning', stage='yield_hold')},
+                       platforms={blocker_pid: dict(return_profile=dict(
+                           kind='UGV', speed=2.0, motion={},
+                           can_climb=False, move_cost=0))},
+                       home={blocker_pid: (30.0, 0.0)},
+                       behavior_events=[])
+            agent = NS(pid=agent_pid, kind='UGV', x=0.0, y=0.0, z=0.0,
+                       yaw=0.0, speed=2.0, ground_v=0.0, air_v=0.0,
+                       target=(100.0, 0.0),
+                       path=[[0.0, 0.0], [100.0, 0.0]],
+                       follow=NS(index=1))
+            return fleet, agent, blocker
+
+        with patch('traffic_contract._bounded_peer_grid', return_value=None):
+            fleet, agent, blocker = scenario('a-requester', 'b-holder')
+            self.assertTrue(_request_return_yield(
+                fleet, agent, [blocker], Router(), 10.0))
+            self.assertEqual(fleet.return_state['b-holder']['yield_for'],
+                             'a-requester')
+
+            fleet, agent, blocker = scenario('z-requester', 'a-holder')
+            self.assertFalse(_request_return_yield(
+                fleet, agent, [blocker], Router(), 10.0))
+            self.assertEqual(fleet.return_state['a-holder']['stage'],
+                             'yield_hold')
 
     def test_task_fixed_wing_yields_to_returning_peer_without_task_failure(self):
         nav = NavMap((-2000, -2000, 2000, 2000), [])

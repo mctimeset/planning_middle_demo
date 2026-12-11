@@ -11,6 +11,65 @@ from tests.test_interop import formation, message, point_task
 
 
 class SensorRangeTests(unittest.TestCase):
+    def test_resolution_expands_scalar_dict_and_default_inputs(self):
+        from sensor_ranges import resolve_platform_radii
+        caps = {
+            'u1': dict(kind='UGV', sensor='eo', sensor_range_m=100.0),
+            'p1': dict(kind='PLANE', sensor='sar', sensor_range_m=500.0),
+        }
+        scalar = resolve_platform_radii(
+            {'sensor_radius_m': 35.0}, list(caps), caps)
+        self.assertEqual({pid: row['radius_m'] for pid, row in scalar.items()},
+                         {'u1': 35.0, 'p1': 35.0})
+        self.assertTrue(all(row['source'] == 'scalar'
+                            for row in scalar.values()))
+        grouped = resolve_platform_radii(
+            {'sensor_radius_m': {'ground': 16.0, 'air': 23.0}},
+            list(caps), caps)
+        self.assertEqual({pid: row['radius_m'] for pid, row in grouped.items()},
+                         {'u1': 16.0, 'p1': 23.0})
+        default = resolve_platform_radii({}, list(caps), caps)
+        self.assertEqual({pid: row['radius_m']
+                          for pid, row in default.items()},
+                         {'u1': 100.0, 'p1': 500.0})
+        self.assertTrue(all(row['source'] == 'capability_default'
+                            for row in default.values()))
+
+    def test_resolution_marks_missing_sensor_and_bad_override(self):
+        from sensor_ranges import resolve_platform_radii
+        caps = {
+            'blind': dict(kind='UGV', sensor='none', sensor_range_m=0.0),
+            'unknown': dict(kind='WING'),
+        }
+        rows = resolve_platform_radii(
+            {'sensor_radius_mode': 'override',
+             'sensor_radius_by_class_m': {'UGV': 50.0}},
+            list(caps), caps)
+        self.assertIsNone(rows['blind']['radius_m'])
+        self.assertEqual(rows['blind']['reason'], '平台无传感器能力')
+        self.assertIsNone(rows['unknown']['radius_m'])
+        self.assertIn('平台感知能力上限', rows['unknown']['reason'])
+
+    def test_every_dispatched_platform_has_radius_or_reason(self):
+        from tests.test_formation_phases import task_runner
+        from mock_fleet import MockFleet
+        for kind in ('patrol', 'recon', 'blockade', 'hold', 'assault'):
+            with self.subTest(kind=kind):
+                runner, _ = task_runner(kind)
+                behavior = runner.behavior
+                behavior.params['sensor_radius_mode'] = 'override'
+                behavior.params['sensor_radius_by_class_m'] = {
+                    'UGV': 12.0, 'TANK': 18.0, 'PLANE': 30.0, 'QUAV': 24.0}
+                behavior.set_platform_caps(behavior.platform_caps)
+                structure = MockFleet(
+                    motion='real', nav=runner.nav)._behavior_structure(behavior)
+                self.assertEqual(set(structure['pids']), set(behavior.pids))
+                for pid in behavior.pids:
+                    has_radius = pid in structure['sensor_radii']
+                    has_reason = pid in structure['sensor_radius_missing']
+                    self.assertNotEqual(has_radius, has_reason,
+                                        '每个平台必须有半径或明确原因')
+
     def test_four_class_overrides_survive_all_five_runtime_conversions(self):
         from workbench_task_editor import editor_task_types
         radii = dict(UGV=10.5, TANK=20.25, PLANE=80.5, QUAV=40.75)

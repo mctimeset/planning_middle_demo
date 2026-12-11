@@ -371,7 +371,8 @@ class PatrolBehavior(Behavior):
                     air_route_point_spacing_m=5.0,
                     air_patrol_radius_m=0.0,
                     air_orbit_period_s=35.0,
-                    air_orbit_entry_margin_m=4.0)
+                    air_orbit_entry_margin_m=4.0,
+                    air_trail_spacing_m=0.0)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -405,7 +406,15 @@ class PatrolBehavior(Behavior):
         self.air_orbit_radii = {}
         self.air_boundary_stations = {}
         self.air_routes = {}
+        self.air_route_expansion_m = 0.0
         self.air_route_insets = {}
+        self.air_route_phases = {}
+        self.air_route_arcs = {}
+        self.air_route_perimeters = {}
+        self.air_layers = {}
+        self.air_entry_delay_s = {}
+        self._air_spacing_active = set()
+        self._air_arc_prev = {}
         # 地面平台各自的可执行巡逻环。原始区域顶点是给"任务区"用的几何
         # 角点，直接当作 TANK 的航点会让 6.77 m 包络在拐角处擦楼：
         # 单点自由但扫掠段不自由，运动层只能整任务判定
@@ -481,6 +490,21 @@ class PatrolBehavior(Behavior):
         yaw_rate = max(0.15, float(
             self.params.get('air_max_yaw_rate', 0.35)))
         turn_radius = max(4.0, speed / yaw_rate)
+        # The route corner must respect the platform's kinematic radius even
+        # when the scene is not running the strict profile gate.  Using only
+        # the soft ``air_max_yaw_rate`` produced 86 m corners for a PLANE
+        # whose certified radius is 171 m, so the aircraft cut wide outside
+        # the loop and its track crossed the other wing's.
+        from vehicle_kinematics import limits_for as _limits_for
+        for pid in air:
+            kind = str((self.platform_caps.get(pid) or {}).get('kind')
+                       or 'PLANE')
+            try:
+                turn_radius = max(
+                    turn_radius,
+                    float(_limits_for(kind, speed).min_turn_radius))
+            except (ValueError, KeyError):
+                continue
         strict = bool(getattr(self.nav, 'enforce_platform_profiles', False)
                       or self.params.get('enforce_platform_profiles'))
         if strict:
@@ -500,6 +524,13 @@ class PatrolBehavior(Behavior):
                  else max(6.0, min(0.28 * span, 1.35 * turn_radius + 2.0)))
         if strict and configured_inset <= 0.0:
             inset = max(6.0, min(.08*span, .45*turn_radius))
+        if configured_inset <= 0.0:
+            # A fixed-wing cannot fly a rectangular corner tighter than its
+            # minimum turn radius.  Pull the loop in until the remaining
+            # half-span can carry that radius; if the task area is too small
+            # the loop is expanded outwards below instead of being flown as a
+            # string of impossible corners.
+            inset = min(inset, max(1.0, 0.5 * span - turn_radius - 2.0))
         inset = min(inset, max(1.0, 0.34 * span))
         x0, x1 = min_x + inset, max_x - inset
         y0, y1 = min_y + inset, max_y - inset
@@ -507,6 +538,30 @@ class PatrolBehavior(Behavior):
             x0 = x1 = (min_x + max_x) * 0.5
         if y0 > y1:
             y0 = y1 = (min_y + max_y) * 0.5
+        self.air_route_expansion_m = 0.0
+        min_span = 2.0 * (turn_radius + 1.0)
+        if (strict and min(x1 - x0, y1 - y0) + 1e-6 < min_span):
+            # A certified fixed wing cannot fly a loop whose corners are
+            # tighter than its radius.  A 120 x 90 m patrol box, for example,
+            # needs the orbit to extend outside the box.  Keep the task area
+            # unchanged, expand only the observation loop and report it.
+            max_expand = max(0.0, float(
+                self.params.get('air_route_expand_max_m', 400.0) or 0.0))
+            cx, cy = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+            half_w = max((x1 - x0) * 0.5, min_span * 0.5)
+            half_h = max((y1 - y0) * 0.5, min_span * 0.5)
+            expansion = max(half_w - (x1 - x0) * 0.5,
+                            half_h - (y1 - y0) * 0.5)
+            if expansion > max_expand + 1e-6:
+                self.result = dict(
+                    success=False, overall='failed',
+                    constraint_failure=True,
+                    termination='air_patrol_turn_infeasible')
+                self._finish('air_patrol_turn_infeasible')
+                return
+            x0, x1 = cx - half_w, cx + half_w
+            y0, y1 = cy - half_h, cy + half_h
+            self.air_route_expansion_m = expansion
         spacing = max(2.5, float(
             self.params.get('air_route_point_spacing_m', 5.0)))
         # 空中平台不能在矩形尖角瞬时转向。按尖角航点飞时，平台会为了回到
@@ -570,8 +625,53 @@ class PatrolBehavior(Behavior):
         if not route:
             route = [tuple(self.site)]
         altitudes = self.params.get('air_altitude') or {}
-        for index, pid in enumerate(air):
-            offset = (index * len(route) // max(1, len(air))) % len(route)
+        # 同任务固定翼共用同一旋向的闭环，但起始相位必须保持真实的
+        # 纵向弧长间隔：按点数整除错开在航路点数不足时会重合，且间距
+        # 与速度/转弯半径无关，后机会追越前机。这里按弧长铺设相位，
+        # 空间不足时收紧张贴段并显式记录，绝不反向。
+        trail_info = self._air_trail_spacing_info(air, speed, turn_radius)
+        trail = trail_info['effective_m']
+        route_arcs = [0.0]
+        for start, end in zip(route, route[1:] + route[:1]):
+            route_arcs.append(route_arcs[-1] + distance(start, end))
+        perimeter = route_arcs[-1]
+        layout = self._air_layout_plan(air, trail, perimeter, speed)
+        if layout['strategy'] == 'ring_expansion':
+            # 扩环：以闭环质心为基准等比放大，周长随比例线性增长。
+            # 这是最后一道空间兜底，绝不通过压缩间隔换取"排得下"。
+            cx = sum(point[0] for point in route) / float(len(route))
+            cy = sum(point[1] for point in route) / float(len(route))
+            base_radius = max(distance((cx, cy), point) for point in route)
+            scale = float(layout['scale'])
+            route = [(cx + (point[0] - cx) * scale,
+                      cy + (point[1] - cy) * scale)
+                     for point in route]
+            route_arcs = [0.0]
+            for start, end in zip(route, route[1:] + route[:1]):
+                route_arcs.append(route_arcs[-1] + distance(start, end))
+            perimeter = route_arcs[-1]
+            layout['ring_expansion_m'] = round(
+                max(distance((cx, cy), point) for point in route)
+                - base_radius, 2)
+        phases = layout['phases']
+        entry_delays = layout.get('entry_delay_s') or {}
+        if entry_delays:
+            self.air_entry_delay_s = dict(entry_delays)
+        self.air_layers = dict(layout.get('altitude_layers') or {})
+        if self.air_layers:
+            altitudes_params = self.params.setdefault('air_altitude', {})
+            for pid, layer in self.air_layers.items():
+                altitude = float(layout['layer_altitudes_m'][layer])
+                altitudes_params[pid] = altitude
+        self.air_route_phases = {pid: round(arc, 2)
+                                 for pid, arc in phases.items()}
+        for pid in air:
+            arc = phases.get(pid, 0.0)
+            offset = 0
+            for index in range(len(route)):
+                if route_arcs[index + 1] >= arc - 1e-9:
+                    offset = index
+                    break
             base_route = route[offset:] + route[:offset]
             altitude = float(
                 altitudes.get(pid)
@@ -587,12 +687,63 @@ class PatrolBehavior(Behavior):
                 [round(point[0], 2), round(point[1], 2)]
                 for point in assigned
             ]
+        strategy = layout['strategy']
+        if strategy == 'altitude_layers':
+            self.emit('air_patrol_altitude_layers',
+                      layers=len(layout['layer_altitudes_m']),
+                      altitudes_m=[round(value, 2) for value in
+                                   layout['layer_altitudes_m']],
+                      perimeter_m=round(perimeter, 2),
+                      trail_spacing_m=round(trail, 2))
+        elif strategy == 'ring_expansion':
+            self.emit('air_patrol_ring_expanded',
+                      scale=round(layout['scale'], 3),
+                      expansion_m=layout.get('ring_expansion_m'),
+                      perimeter_m=round(perimeter, 2),
+                      requested_perimeter_m=round(
+                          layout['required_perimeter_m'], 2))
+        elif strategy == 'time_slot_entry':
+            for pid, delay in entry_delays.items():
+                if delay > 0.0:
+                    self.emit('air_patrol_time_slot_entry', pid=pid,
+                              entry_delay_s=round(delay, 2),
+                              slot=int(layout['slots'][pid]),
+                              trail_spacing_m=round(trail, 2))
+        # 每机巡逻扇区：按起始相位与探测半径折算的负责弧段，供审计
+        # 与覆盖核对（不是简单等分：弧长间隔由 trail 决定，扇区宽度
+        # 由各自传感器半径决定）。
+        sectors = {}
+        for pid in air:
+            sensor = float(self.sensor_radii.get(pid) or 0.0)
+            arc_start = phases.get(pid, 0.0)
+            sectors[pid] = dict(
+                start_m=round(arc_start, 2),
+                span_m=round(min(2.0 * sensor, perimeter), 2) if sensor > 0
+                else round(trail, 2),
+                sensor_radius_m=round(sensor, 2),
+                trail_spacing_m=round(trail, 2))
         self.metrics['air_patrol'] = dict(
             mode='boundary_follow',
             speed_mps=round(speed, 2),
             inset_m=round(inset, 2),
             turn_radius_m=round(turn_radius, 2),
             corner_radius_m=round(corner_radius, 2),
+            route_expansion_m=getattr(self, 'air_route_expansion_m', 0.0),
+            direction='ccw',
+            trail_spacing_m=round(trail, 2),
+            # 兼容字段：新语义禁止压缩间隔，该值恒为 False。
+            trail_spacing_compressed=False,
+            layout_strategy=strategy,
+            spacing_basis=trail_info,
+            altitude_layers=dict(layout.get('altitude_layers') or {}),
+            layer_altitudes_m=[round(value, 2) for value in
+                               (layout.get('layer_altitudes_m') or [])],
+            ring_expansion_m=layout.get('ring_expansion_m'),
+            ring_expansion_scale=layout.get('scale'),
+            lateral_phase_offset_m=layout.get('lateral_phase_offset_m'),
+            time_slot_entry_delay_s=dict(entry_delays),
+            start_phases_m=dict(self.air_route_phases),
+            sectors=sectors,
             routes={
                 pid: [[round(point[0], 2), round(point[1], 2)]
                       for point in assigned]
@@ -605,6 +756,193 @@ class PatrolBehavior(Behavior):
                 for pid in self.air_routes
             },
         )
+
+    def _air_trail_spacing_info(self, air, speed, turn_radius):
+        """固定翼纵向硬下限：包络长度 + 时距行程 + 制动距离。
+
+        硬下限不允许被显式 ``air_trail_spacing_m`` 调低；该参数只能
+        作为更严格的附加下限。空间不足时由高度分层、扩环或时分进入
+        解决，禁止压缩间隔。制动距离按任务巡逻速度与平台减速度计算，
+        不改平台速度参数。
+        """
+        configured = float(self.params.get('air_trail_spacing_m') or 0.0)
+        headway = max(0.0, float(
+            self.params.get('trailing_headway_s', 3.0) or 0.0))
+        braking_margin = max(0.0, min(1.0, float(
+            self.params.get('trailing_braking_margin', 1.0) or 0.0)))
+        from vehicle_kinematics import limits_for
+        from motion_contract import envelope
+        basis = {}
+        hard = 0.0
+        for pid in air:
+            kind = str((self.platform_caps.get(pid) or {}).get('kind')
+                       or 'PLANE')
+            cruise = max(0.1, float(speed))
+            try:
+                limits = limits_for(kind, cruise)
+                decel = max(0.05, float(limits.max_decel))
+                length = float(envelope(kind)['length_m'])
+            except (ValueError, KeyError):
+                decel, length = 1.0, 2.5
+            reaction = cruise * headway
+            braking = braking_margin * cruise * cruise / (2.0 * decel)
+            floor = length + reaction + braking
+            if floor > hard:
+                hard = floor
+                basis = dict(
+                    pid=pid,
+                    platform_kind=kind,
+                    cruise_speed_mps=round(cruise, 2),
+                    trailing_headway_s=round(headway, 2),
+                    braking_margin=round(braking_margin, 2),
+                    max_decel_mps2=round(decel, 3),
+                    envelope_length_m=round(length, 2),
+                    reaction_m=round(reaction, 2),
+                    braking_m=round(braking, 2),
+                    derived_floor_m=round(floor, 2))
+        # 转弯半径仍是可执行性下限：后机需要在前机转弯尾流之外。
+        hard = max(hard, 2.0 * float(turn_radius))
+        effective = max(configured, hard)
+        basis.update(configured_floor_m=round(configured, 2),
+                     turn_radius_floor_m=round(2.0 * float(turn_radius), 2),
+                     hard_floor_m=round(hard, 2),
+                     effective_m=round(effective, 2))
+        return basis
+
+    def _air_trail_spacing(self, air, speed, turn_radius):
+        return float(self._air_trail_spacing_info(
+            air, speed, turn_radius)['effective_m'])
+
+    def _air_layout_plan(self, air, trail, perimeter, speed):
+        """按容量选择兜底顺序：高度分层 → 扩环 → 时分进入。
+
+        任何分支都不压缩 ``trail``。返回显式相位、层号和进入延迟，
+        供指标与事件审计。
+        """
+        count = len(air)
+        if count <= 1 or perimeter <= 1e-6:
+            return dict(strategy='spaced',
+                        phases={pid: 0.0 for pid in air},
+                        altitude_layers={},
+                        layer_altitudes_m=[],
+                        entry_delay_s={},
+                        slots={})
+        if trail * count <= perimeter + 1e-9:
+            return dict(strategy='spaced',
+                        phases={pid: (index * trail) % perimeter
+                                for index, pid in enumerate(air)},
+                        altitude_layers={},
+                        layer_altitudes_m=[],
+                        entry_delay_s={},
+                        slots={pid: index for index, pid in enumerate(air)})
+        layers = self._air_altitude_layers(air, perimeter, trail)
+        if layers is not None:
+            per_layer = max(1, int(perimeter // trail))
+            assignments = {}
+            phases = {}
+            slots = {}
+            # Vertical layers are a collision safeguard, not a substitute for
+            # a usable horizontal picture.  Giving every layer phase zero made
+            # two fixed-wing aircraft fly the exact same 2-D track and stack
+            # their icons on top of each other.  Keep the same-layer arc
+            # spacing, but rotate each layer so the tracks stay separated in
+            # plan view as well.
+            layer_count = max(1, len(layers))
+            for index, pid in enumerate(air):
+                layer = index // per_layer
+                slot = index % per_layer
+                assignments[pid] = layer
+                layer_phase = layer * perimeter / float(layer_count)
+                phases[pid] = (slot * trail + layer_phase) % perimeter
+                slots[pid] = index
+            return dict(strategy='altitude_layers',
+                        phases=phases,
+                        altitude_layers=assignments,
+                        layer_altitudes_m=layers,
+                        entry_delay_s={},
+                        slots=slots,
+                        lateral_phase_offset_m=round(
+                            perimeter / float(layer_count), 2))
+        scale = (trail * count) / perimeter
+        max_expand = max(0.0, float(
+            self.params.get('air_ring_expand_max_m', 400.0) or 0.0))
+        half_span = max(
+            distance(tuple(self.site), tuple(point)) for point in self.loop)
+        max_scale = 1.0 + max_expand / max(half_span, 1e-6)
+        if scale <= max_scale + 1e-9:
+            required = trail * count
+            return dict(strategy='ring_expansion',
+                        phases={pid: (index * trail) % (perimeter * scale)
+                                for index, pid in enumerate(air)},
+                        altitude_layers={},
+                        layer_altitudes_m=[],
+                        entry_delay_s={},
+                        slots={pid: index for index, pid in enumerate(air)},
+                        scale=scale,
+                        required_perimeter_m=required)
+        slots_count = max(1, int(perimeter // trail))
+        lap_time = perimeter / max(speed, 0.1)
+        phases = {}
+        delays = {}
+        slots = {}
+        for index, pid in enumerate(air):
+            slot = index % slots_count
+            phases[pid] = (slot * trail) % perimeter
+            delays[pid] = (index // slots_count) * lap_time
+            slots[pid] = slot
+        return dict(strategy='time_slot_entry',
+                    phases=phases,
+                    altitude_layers={},
+                    layer_altitudes_m=[],
+                    entry_delay_s=delays,
+                    slots=slots)
+
+    def _air_altitude_layers(self, air, perimeter, trail):
+        """可用的高度层：按包络垂直间隔向上排布；不可爬升则分层不可用。"""
+        if not air:
+            return None
+        from vehicle_kinematics import limits_for
+        from motion_contract import envelope
+        if not all(bool((self.platform_caps.get(pid) or {}).get(
+                'can_climb', True)) for pid in air):
+            return None
+        max_layers = max(1, int(self.params.get(
+            'air_max_altitude_layers', 6) or 1))
+        per_layer = max(1, int(perimeter // trail))
+        needed = int(math.ceil(len(air) / float(per_layer)))
+        if needed > max_layers:
+            return None
+        separation = 0.0
+        min_altitude = 0.0
+        max_altitude = math.inf
+        for pid in air:
+            kind = str((self.platform_caps.get(pid) or {}).get('kind')
+                       or 'PLANE')
+            env = envelope(kind)
+            separation = max(separation,
+                             float(env['height_m'])
+                             + float(env['vertical_margin_m']))
+            limits = limits_for(kind)
+            min_altitude = max(min_altitude,
+                               float(limits.min_altitude_agl or 0.0))
+            if limits.max_altitude_agl:
+                max_altitude = min(max_altitude,
+                                   float(limits.max_altitude_agl))
+        separation = max(separation + 10.0, float(
+            self.params.get('air_layer_separation_m', 0.0) or 0.0))
+        known = []
+        altitudes = self.params.get('air_altitude') or {}
+        for pid in air:
+            altitude = altitudes.get(pid)
+            if altitude is None:
+                altitude = (self.platform_caps.get(pid) or {}).get('start_z')
+            if altitude is not None:
+                known.append(float(altitude))
+        base = max(min_altitude, min(known) if known else min_altitude)
+        if base + separation * (needed - 1) > max_altitude + 1e-6:
+            return None
+        return [round(base + separation * index, 2)
+                for index in range(needed)]
 
     def _configure_ground_routes(self):
         """Generate a per-platform executable ground patrol loop.
@@ -1160,6 +1498,138 @@ class PatrolBehavior(Behavior):
             scales[pid] = max(0.05, min(1.0, desired / cruise))
         return scales
 
+    def _air_arc_state(self, poses):
+        """各固定翼在自身闭环上的前向弧长位置（含跨圈累计）。
+
+        所有同任务固定翼的航路是同一闭环的旋转/绕障变体，旋向一致。
+        直接用"沿环前向弧长"比较前后关系；投影允许小幅回退（让行横偏）
+        但不允许跳到反向半环。
+        """
+        state = {}
+        for pid, route in self.air_routes.items():
+            if len(route) < 3 or pid not in poses:
+                continue
+            arc = self.air_route_arcs.get(pid)
+            if arc is None or len(arc) != len(route):
+                arc = [0.0]
+                for start, end in zip(route, route[1:] + route[:1]):
+                    arc.append(arc[-1] + distance(start, end))
+                self.air_route_arcs[pid] = arc
+            perimeter = arc[-1]
+            if perimeter <= 1e-6:
+                continue
+            self.air_route_perimeters[pid] = perimeter
+            pose = poses[pid]
+            best = None
+            previous = self._air_arc_prev.get(pid)
+            for index in range(len(route)):
+                start = route[index]
+                end = route[(index + 1) % len(route)]
+                dx, dy = end[0] - start[0], end[1] - start[1]
+                length2 = dx * dx + dy * dy
+                fraction = (0.0 if length2 <= 1e-12 else
+                            max(0.0, min(1.0,
+                                         ((pose[0] - start[0]) * dx
+                                          + (pose[1] - start[1]) * dy)
+                                         / length2)))
+                px = start[0] + fraction * dx
+                py = start[1] + fraction * dy
+                gap = math.hypot(pose[0] - px, pose[1] - py)
+                s_now = arc[index] + fraction * math.sqrt(length2)
+                if previous is not None:
+                    delta = s_now - (previous % perimeter)
+                    if delta > perimeter * 0.5:
+                        delta -= perimeter
+                    elif delta < -perimeter * 0.5:
+                        delta += perimeter
+                    # 前向连续：投影回跳超过一段缓冲就丢弃该候选，
+                    # 防止让行横偏把飞机吸到反向半环。
+                    if delta < -12.0 or delta > perimeter * 0.5:
+                        continue
+                candidate = (gap, s_now)
+                if best is None or candidate[0] < best[0]:
+                    best = candidate
+            if best is None:
+                continue
+            gap, s_now = best
+            if gap > max(30.0, self.air_route_insets.get(pid, 0.0) * 2.0):
+                continue
+            self._air_arc_prev[pid] = s_now
+            # 各机航路是同一闭环的旋转变体：把自身弧长加回起始相位，
+            # 归一到共享参考系后再比较前后关系（绕障变体周长按自身环
+            # 近似，误差由间隔余量吸收）。
+            phase = float(self.air_route_phases.get(pid, 0.0))
+            state[pid] = ((s_now + phase) % perimeter, perimeter)
+        return state
+
+    def _air_spacing_speed(self, poses, scales):
+        """后机接近前机时按比例限速；不加速前机、不改平台速度参数。
+
+        与地面 ``_spacing_speed`` 同一思想，但比较的是同一旋向闭环上的
+        真实前向弧长差。间隔小于配置/推导的 ``air_trail_spacing_m`` 时
+        开始收油门，收到 0.6 倍时仍保持最小连续速度（由下限钳制），
+        固定翼不会失速悬停。
+        """
+        wings = [pid for pid in self.air_routes
+                 if (self.platform_caps.get(pid) or {}).get('kind') != 'QUAV']
+        if len(wings) < 2 or self.phase != '巡逻':
+            self._air_spacing_active = set()
+            return scales
+        state = self._air_arc_state(poses)
+        if len(state) < 2:
+            return scales
+        trail = float(self.metrics.get('air_patrol', {}).get(
+            'trail_spacing_m') or 0.0)
+        if trail <= 0.0:
+            return scales
+        active = set()
+        pairs = []
+        by_layer = {}
+        for pid in state:
+            by_layer.setdefault(self.air_layers.get(pid, 0), []).append(pid)
+        for members in by_layer.values():
+            if len(members) < 2:
+                continue
+            ordered = sorted(members, key=lambda pid: -state[pid][0])
+            for rank, pid in enumerate(ordered):
+                pairs.append((pid, ordered[rank - 1] if rank
+                              else ordered[-1]))
+        for pid, leader in pairs:
+            own_s, perimeter = state[pid]
+            lead_s, lead_perimeter = state[leader]
+            gap = (lead_s - own_s) % perimeter
+            if gap >= trail:
+                continue
+            # 线性收油门：gap=trail 时 1.0，gap=0.5*trail 时 0.6。
+            factor = max(0.6, min(1.0, 0.6 + 0.4 * (gap - 0.5 * trail)
+                                  / max(0.5 * trail, 1e-6)))
+            base = scales.get(pid, 1.0)
+            floor = 0.05
+            if (getattr(self.nav, 'enforce_platform_profiles', False)
+                    or self.params.get('enforce_platform_profiles')):
+                from vehicle_kinematics import limits_for
+                cap = self.platform_caps.get(pid) or {}
+                cruise = max(0.1, float(
+                    (getattr(self, 'speeds', None) or {}).get(pid)
+                    or cap.get('speed') or 1.0))
+                minimum = limits_for(
+                    cap.get('kind', 'PLANE'), cruise).min_continuous_speed
+                if minimum > 0.0:
+                    floor = min(1.0, minimum / cruise)
+            scaled = max(floor, base * factor)
+            if scaled < base - 1e-9:
+                scales[pid] = scaled
+                active.add(pid)
+                if pid not in self._air_spacing_active:
+                    self.emit('air_patrol_spacing_throttle', pid=pid,
+                              leader=leader, gap_m=round(gap, 2),
+                              trail_spacing_m=round(trail, 2),
+                              speed_scale=round(scaled, 3))
+        for pid in self._air_spacing_active - active:
+            self.emit('air_patrol_spacing_released', pid=pid)
+        self._air_spacing_active = active
+        return scales
+
     def _build_loop(self):
         p = self.params
         n = max(3, int(p['checkpoints']))
@@ -1381,6 +1851,31 @@ class PatrolBehavior(Behavior):
                         for index, point in enumerate(route)),
                        key=lambda item: (item[0], item[1]))
         gap, index, _point = best
+        if is_air:
+            # Re-anchor forward along the shared loop.  Choosing the globally
+            # nearest vertex can put the aircraft just behind its current
+            # position, after which the steering controller turns back into
+            # the opposite direction and carves repeated crossing loops.
+            arc = self.air_route_arcs.get(pid)
+            if arc is None or len(arc) != len(route) + 1:
+                arc = [0.0]
+                for start, end in zip(route, route[1:] + route[:1]):
+                    arc.append(arc[-1] + distance(start, end))
+                self.air_route_arcs[pid] = arc
+            perimeter = arc[-1]
+            previous = self._air_arc_prev.get(pid)
+            if previous is not None and perimeter > 1e-6:
+                forward = []
+                for vertex, station in enumerate(arc[:-1]):
+                    delta = station - (previous % perimeter)
+                    if delta < -perimeter * 0.5:
+                        delta += perimeter
+                    if delta >= -12.0:
+                        forward.append((delta, vertex, route[vertex]))
+                if forward:
+                    _delta, index, _point = min(
+                        forward, key=lambda item: (item[0], item[1]))
+                    gap = distance(pose, _point)
         # ``idx`` means "last visited point", so aim at the nearest point
         # next instead of skipping it.
         self.idx[pid] = (index - 1) % len(route)
@@ -1631,6 +2126,18 @@ class PatrolBehavior(Behavior):
         if explicit_loop and self.phase == '机动':
             self._update_patrol_arrival(poses, t)
         for pid in self.pids:
+            delay = float(self.air_entry_delay_s.get(pid, 0.0) or 0.0)
+            if (explicit_loop and self.phase == '巡逻' and delay > 0.0
+                    and pid in self.air_routes
+                    and t - float(self.patrol_started_at or t) < delay):
+                # 时分进入：环长不足且高度层/扩环都不可行时，后机先在
+                # 当前点做有界等待，等前机拉开一个时距再入环。
+                center = self.cooperative_hold_targets.setdefault(
+                    pid, tuple(poses[pid][:2]))
+                targets[pid] = center
+                loiter_radius[pid] = 0.0
+                self.cooperative_waiting_pids.add(pid)
+                continue
             # Hold fast members at their first station until slower ground
             # members arrive. Circling during this synchronization wait made
             # quadrotors fly extra laps and exhaust their mission budget
@@ -1774,6 +2281,8 @@ class PatrolBehavior(Behavior):
             ground_scale, _ = self._spacing_speed(poses)
         air_scale = self._air_speed_scales() if explicit_loop and (
             self.phase == '巡逻' or not getattr(self.nav,'enforce_platform_profiles',False)) else {}
+        if air_scale and self.phase == '巡逻':
+            air_scale = self._air_spacing_speed(poses, air_scale)
         if explicit_loop:
             self._observe_target(poses)
         cycles_done = all(
@@ -1801,6 +2310,20 @@ class PatrolBehavior(Behavior):
         """
         route = self.air_routes[pid]
         nearest = None
+        fallback = None
+        forward_fallback = None
+        arc = self.air_route_arcs.get(pid)
+        if arc is None or len(arc) != len(route) + 1:
+            arc = [0.0]
+            for start, end in zip(route, route[1:] + route[:1]):
+                arc.append(arc[-1] + distance(start, end))
+            self.air_route_arcs[pid] = arc
+        perimeter = arc[-1]
+        previous = self._air_arc_prev.get(pid)
+        if previous is None:
+            # 巡逻刚起步时用检查点索引锚定前向位置，避免第一拍把
+            # 转向目标吸到闭环另一侧。
+            previous = arc[self.idx.get(pid, 0) % max(1, len(route))]
         for index, (start, end) in enumerate(zip(route, route[1:]+route[:1])):
             dx, dy = end[0]-start[0], end[1]-start[1]
             length2 = dx*dx+dy*dy
@@ -1810,8 +2333,28 @@ class PatrolBehavior(Behavior):
                            +(pose[1]-start[1])*dy)/length2))
             point = (start[0]+fraction*dx,start[1]+fraction*dy)
             candidate = (distance(pose,point),index,point)
+            if fallback is None or candidate[:2] < fallback[:2]:
+                fallback = candidate
+            if previous is not None and perimeter > 1e-6:
+                s_now = arc[index] + fraction * math.sqrt(length2)
+                delta = s_now - previous
+                if delta > perimeter * 0.5:
+                    delta -= perimeter
+                elif delta < -perimeter * 0.5:
+                    delta += perimeter
+                # 让行横偏不得把转向目标吸到反向半环：只接受沿环前向
+                # （或小幅回退）的投影段，否则保留最近段兜底。
+                if delta < -12.0:
+                    continue
+                if forward_fallback is None or candidate[:2] < forward_fallback[:2]:
+                    forward_fallback = candidate
             if nearest is None or candidate[:2] < nearest[:2]:
                 nearest = candidate
+        if nearest is None:
+            # If every candidate behind the current station was regressed,
+            # still choose a forward projection rather than the global
+            # nearest point on the opposite half of the loop.
+            nearest = forward_fallback or fallback
         if nearest is None:
             return route[0]
         offset,index,start = nearest
@@ -2017,6 +2560,13 @@ class PatrolBehavior(Behavior):
                        self._ground_route_blocked):
             if old_pid in routes:
                 routes[new_pid] = routes.pop(old_pid)
+        for table in (self.air_route_phases, self.air_route_arcs,
+                      self.air_route_perimeters, self._air_arc_prev):
+            if old_pid in table:
+                table[new_pid] = table.pop(old_pid)
+        if old_pid in self._air_spacing_active:
+            self._air_spacing_active.discard(old_pid)
+            self._air_spacing_active.add(new_pid)
         for group in self.patrol_groups.values():
             if old_pid in group:
                 group.remove(old_pid)
@@ -2288,6 +2838,9 @@ class ContainmentBehavior(Behavior):
         standoff_m=12.0,
         gate_standoff_m=6.0,
         sensor_radius_m=35.0,
+        # 火力半径：只参与核心层火力覆盖统计，不改变交战判定。
+        # None/0 表示未提供，指标明确标注"仅传感覆盖，火力覆盖未评估"。
+        fire_radius_m=None,
         warn_range_m=None,
         warning_response_s=2.0,
         retreat_clearance_m=10.0,
@@ -2307,16 +2860,40 @@ class ContainmentBehavior(Behavior):
         occupy_tol=3.0,
         intercept_tol=4.0,
         occupancy_tolerance_s=5.0,
-        # 在岗不等于钉在原地：占位组沿负责的边界段巡视、门哨在通道口横向
-        # 游走、机动组在待机点小圈待机。周期给慢一点，看起来是"踱步"不是冲锋。
-        patrol_enabled=True,
+        # 分层封控（新默认）：核心层无人车在边界/门哨位停车坚守，
+        # 靠火力/探测半径覆盖；显式 patrol_enabled=True 恢复旧的
+        # "沿段踱步"演示语义，False 与缺省都是定点坚守。
+        patrol_enabled=False,
         patrol_speed_mps=2.0,
         patrol_period_s=120.0,
         gate_patrol_period_s=45.0,
+        # 分层姿态：核心边界可停车，但门哨必须横向扫视、机动组必须待机
+        # 游动/前出。两个开关独立于 patrol_enabled，避免“核心停车”把门哨
+        # 和机动组一起钉死。
+        gate_patrol_enabled=True,
+        mobile_standby_motion=True,
+        # 门哨持续无位移时，只允许一次“改位到通道另一翼”的自救，避免
+        # 永久卡在友邻停车席位后。无可行新位时保留覆盖降级与事件留痕。
+        gate_sentry_stall_s=25.0,
+        # 门哨未物理到位时，邻近在位平台对该通道口的覆盖半径。None 时按
+        # 通道宽度/2 + 25 m 计算；覆盖成立会显式记 degraded 控制。
+        gate_cover_radius_m=None,
         standby_loop_radius_m=8.0,
-        # 空中监视：绕封控区上方盘旋，按高度层提供覆盖（2D 画面按投影绘制）
+        # 外围层（新默认）：无人机绕封控区包络**外**的更大半径扫掠警戒，
+        # 形成外围识别/发现层。0=按包络+探测半径自动推导；显式正值保留
+        # 旧"绕中心定半径盘旋"语义（兼容冻结输入）。
         air_altitude_m=60.0,
-        air_orbit_radius_m=55.0,
+        air_orbit_radius_m=0.0,
+        outer_patrol_radius_m=0.0,
+        outer_patrol_margin_m=20.0,
+        # 外围层威胁策略：默认不进入对空威胁区，优先整体移心（必要时
+        # 绕弧），不做整圈收缩；显式 True 才授权按原航线进入。
+        outer_allow_threat_entry=False,
+        outer_patrol_max_shift_m=0.0,
+        outer_orbit_threat_clearance_m=2.0,
+        # 外围层强制包络：显式 air_orbit_radius_m 若小于封控区包络，提升到
+        # 包络 + 余量，而不是让“外围警戒”落在区内。
+        enforce_outer_layer=False,
         air_orbit_period_s=90.0,
         air_speed_mps=14.0,
         max_steps=600,
@@ -2359,19 +2936,127 @@ class ContainmentBehavior(Behavior):
         self.control_released_at = None
         self.coverage_sum = 0.0
         self.coverage_t = 0.0
+        self.core_coverage_sum = 0.0
+        self.outer_coverage_sum = 0.0
+        self.fire_radius_m = (float(p.get('fire_radius_m') or 0.0)
+                              if float(p.get('fire_radius_m') or 0.0) > 0.0
+                              else None)
+        self.core_fire_coverage_sum = 0.0
+        self._last_core_fire_coverage = None
         self.occupancy_sum = 0.0
         self.vacancy_started = {}
         self.interrupted_pids = set()
         self.interruptions = []
+        self.gate_coverage = {}
+        self._gate_occupancy_modes = {}
+        self._gate_progress = {}
+        self._gate_reanchored = set()
         self.intercept_tasks = {}     # pid -> target_id
         self.timeline = []
         # 空中监视的盘旋圈如果切进对空威胁区，先收缩再生成航点：否则运动层
         # 会把圈上航点逐拍投影到威胁区两侧，飞机在威胁区/建筑角来回折返。
-        self.air_orbit_radius_m = float(p['air_orbit_radius_m'])
-        self.air_orbit_radius_effective_m = self.air_orbit_radius(
-            tuple(self.center), self.air_orbit_radius_m)
-        if (self.air_pids and abs(self.air_orbit_radius_effective_m
-                                  - self.air_orbit_radius_m) > 1e-6):
+        self.area_envelope_radius_m = max(
+            (distance(tuple(self.center), tuple(vertex))
+             for vertex in self.polygon), default=0.0)
+        configured_orbit = float(p['air_orbit_radius_m'] or 0.0)
+        self.air_orbit_radius_configured_m = configured_orbit
+        self.air_layer_mode = ('legacy_center_orbit'
+                               if configured_orbit > 0.0 else 'outer_ring')
+        if configured_orbit > 0.0:
+            self.air_orbit_radius_m = configured_orbit
+        else:
+            explicit_outer = float(p.get('outer_patrol_radius_m') or 0.0)
+            sensor = max(
+                (float(self.sensor_radius_for(pid, True,
+                                              default=p['sensor_radius_m'])
+                       or p['sensor_radius_m'])
+                 for pid in self.air_pids),
+                default=float(p['sensor_radius_m']))
+            self.air_orbit_radius_m = explicit_outer or (
+                self.area_envelope_radius_m
+                + float(p.get('outer_patrol_margin_m') or 20.0)
+                + 0.5 * sensor)
+            for post in self.post_list:
+                if post.get('air'):
+                    post['orbit_radius_m'] = self.air_orbit_radius_m
+                    post['layer'] = 'outer'
+            if self.air_pids:
+                self.emit('outer_patrol_configured',
+                          envelope_radius_m=round(
+                              self.area_envelope_radius_m, 2),
+                          orbit_radius_m=round(self.air_orbit_radius_m, 2),
+                          sensor_radius_m=round(sensor, 2),
+                          reason='外围识别层：盘旋半径大于封控区包络')
+        if (configured_orbit > 0.0 and p.get('enforce_outer_layer')
+                and configured_orbit <= self.area_envelope_radius_m + 1e-6):
+            # Explicit legacy radius can still be smaller than the containment
+            # footprint.  The outer layer is defined as *outside* the area, so
+            # lift the radius and keep the configured value for audit.
+            margin = max(1.0, float(p.get('outer_patrol_margin_m') or 20.0))
+            self.air_orbit_radius_m = (
+                self.area_envelope_radius_m + margin)
+            self.air_layer_mode = 'outer_ring'
+            for post in self.post_list:
+                if post.get('air'):
+                    post['orbit_radius_configured_m'] = configured_orbit
+                    post['orbit_radius_m'] = self.air_orbit_radius_m
+                    post['layer'] = 'outer'
+            if self.air_pids:
+                self.emit('outer_patrol_radius_adjusted',
+                          configured_radius_m=round(configured_orbit, 2),
+                          effective_radius_m=round(
+                              self.air_orbit_radius_m, 2),
+                          envelope_radius_m=round(
+                              self.area_envelope_radius_m, 2),
+                          reason=('显式盘旋半径小于封控区包络，'
+                                  '外围层提升到包络外'))
+        self.air_orbit_center = [float(v) for v in self.center]
+        self.outer_orbit_center_shift_m = 0.0
+        self.outer_orbit_threat_overlap = False
+        self.outer_orbit_threat_policy = (
+            'legacy_center_orbit' if self.air_layer_mode == 'legacy_center_orbit'
+            else 'avoid')
+        if (self.air_pids and self.air_layer_mode == 'outer_ring'
+                and bool(p.get('outer_allow_threat_entry'))):
+            self.outer_orbit_threat_policy = 'entry_authorized'
+            self.air_orbit_radius_effective_m = self.air_orbit_radius_m
+            self.emit('outer_patrol_entry_authorized',
+                      orbit_radius_m=round(self.air_orbit_radius_m, 2),
+                      reason='显式授权外围层按原航线进入对空威胁区')
+        elif (self.air_pids and self.air_layer_mode == 'outer_ring'):
+            shifted = self._outer_orbit_center_for_threats(
+                tuple(self.center), self.air_orbit_radius_m)
+            if shifted is not None:
+                center, shift = shifted
+                self.air_orbit_center = [round(float(center[0]), 3),
+                                         round(float(center[1]), 3)]
+                self.outer_orbit_center_shift_m = round(float(shift), 2)
+                self.air_orbit_radius_effective_m = self.air_orbit_radius_m
+                for post in self.post_list:
+                    if post.get('air'):
+                        post['point'] = list(self.air_orbit_center)
+                        post['mid'] = list(self.air_orbit_center)
+                        post['orbit_center_m'] = list(self.air_orbit_center)
+                for pid in self.air_pids:
+                    self.posts[pid] = list(self.air_orbit_center)
+                self.emit('outer_patrol_center_shifted',
+                          shift_m=self.outer_orbit_center_shift_m,
+                          center_m=list(self.air_orbit_center),
+                          orbit_radius_m=round(self.air_orbit_radius_m, 2),
+                          reason='对空威胁区与外围圈相交，整体移心而非收缩')
+            else:
+                self.outer_orbit_threat_overlap = True
+                self.air_orbit_radius_effective_m = self.air_orbit_radius_m
+                self.emit('outer_patrol_threat_overlap_unresolved',
+                          orbit_radius_m=round(self.air_orbit_radius_m, 2),
+                          reason='移心范围内无法避开对空威胁区，保留外圈'
+                                 '半径并交由运动层安全投影')
+        else:
+            self.air_orbit_radius_effective_m = self.air_orbit_radius(
+                tuple(self.center), self.air_orbit_radius_m)
+        if (self.air_pids and self.air_layer_mode == 'legacy_center_orbit'
+                and abs(self.air_orbit_radius_effective_m
+                        - self.air_orbit_radius_m) > 1e-6):
             for post in self.post_list:
                 if post.get('air'):
                     post['orbit_radius_configured_m'] = self.air_orbit_radius_m
@@ -2387,6 +3072,7 @@ class ContainmentBehavior(Behavior):
             self._log(0.0, 'air_orbit_adjusted',
                       configured_radius_m=self.air_orbit_radius_m,
                       effective_radius_m=self.air_orbit_radius_effective_m)
+        self.outer_samples = self._outer_samples()
         self.counts = dict(unauthorized=0, authorized=0, warned=0,
                            warning_effective=0, intercept_attempts=0,
                            intercepted=0, breach=0, passed=0, false_intercept=0)
@@ -2404,8 +3090,34 @@ class ContainmentBehavior(Behavior):
             sensor_radius_m=p['sensor_radius_m'],
             air_units=len(self.air_pids),
             air_altitude_m=(float(p['air_altitude_m']) if self.air_pids else None),
+            air_orbit_radius_configured_m=(
+                self.air_orbit_radius_configured_m or None),
             air_orbit_radius_m=self.air_orbit_radius_m,
             air_orbit_radius_effective_m=self.air_orbit_radius_effective_m,
+            air_orbit_center_m=list(self.air_orbit_center),
+            outer_orbit_center_shift_m=self.outer_orbit_center_shift_m,
+            outer_orbit_threat_policy=self.outer_orbit_threat_policy,
+            outer_orbit_threat_overlap=self.outer_orbit_threat_overlap,
+            outer_allow_threat_entry=bool(
+                p.get('outer_allow_threat_entry')),
+            containment_layers=dict(
+                core=dict(mode=('patrol' if p.get('patrol_enabled')
+                                else 'hold_station'),
+                          posts=len([pid for pid in self.roles
+                                     if self.roles[pid].startswith(
+                                         ('boundary', 'gate'))]),
+                          gate_patrol=bool(
+                              p.get('gate_patrol_enabled', True)),
+                          mobile_standby=bool(
+                              p.get('mobile_standby_motion', True)),
+                          fire_radius_m=self.fire_radius_m,
+                          fire_coverage_evaluated=bool(self.fire_radius_m)),
+                outer=dict(mode=self.air_layer_mode,
+                           envelope_radius_m=round(
+                               self.area_envelope_radius_m, 2),
+                           orbit_radius_m=round(self.air_orbit_radius_m, 2),
+                           units=len(self.air_pids)),
+            ),
             policy=dict(area=[[round(x, 2), round(y, 2)] for x, y in self.polygon],
                         gates=[dict(g) for g in self.gates],
                         posts=[dict(p) for p in self.post_list],
@@ -2655,36 +3367,43 @@ class ContainmentBehavior(Behavior):
         # 巡视/待机时把平台限速到巡逻速度：跟随器按"距离越近越慢"走，
         # 全速追一个 2 m/s 的慢移目标会一顿一顿地超调，看起来像抽搐。
         speed_scale = {}
-        if p.get('patrol_enabled', True):
-            patrol_speed = max(0.2, float(p['patrol_speed_mps']))
-            for pid in self.posts:
-                if pid in self.intercept_tasks:
-                    continue                  # 前出拦阻按全速，不按巡逻速度
-                kind = str(self.roles.get(pid, '')).split(':')[0]
-                if kind in ('intercept', 'reserve'):
-                    # A standby role does not mean the platform has arrived.
-                    # Apply the slow loop speed only inside its local station
-                    # footprint; long approaches and returns to that station
-                    # must retain the platform's normal transit speed.
-                    station_radius = (max(0.0, float(p['standby_loop_radius_m']))
-                                      * (0.75 if kind == 'reserve' else 1.0))
-                    on_station = distance(
-                        tuple(poses[pid])[:2], self.posts[pid]) <= (
-                            station_radius + float(p['occupy_tol']))
-                elif kind == 'air':
-                    # 空中盘旋按自己的巡航速度，不受地面巡视限速影响
-                    speed_scale[pid] = min(
-                        1.0, max(0.1, float(p['air_speed_mps']))
-                        / max(self._speed_of(pid), 0.1))
+        patrol_speed = max(0.2, float(p['patrol_speed_mps']))
+        for pid in self.posts:
+            if pid in self.intercept_tasks:
+                continue                  # 前出拦阻按全速，不按巡逻速度
+            kind = str(self.roles.get(pid, '')).split(':')[0]
+            if kind == 'air':
+                # 空中盘旋按自己的巡航速度，不受地面巡视限速影响
+                speed_scale[pid] = min(
+                    1.0, max(0.1, float(p['air_speed_mps']))
+                    / max(self._speed_of(pid), 0.1))
+                continue
+            if kind in ('intercept', 'reserve'):
+                if not (p.get('patrol_enabled', False)
+                        or p.get('mobile_standby_motion', True)):
                     continue
-                elif kind in ('boundary', 'gate'):
-                    # 只有已经进入自己那段/口才开始踱步；否则先全速到位。
-                    on_station = bool(self._on_post.get(pid))
-                else:
+                # A standby role does not mean the platform has arrived.
+                # Apply the slow loop speed only inside its local station
+                # footprint; long approaches and returns to that station
+                # must retain the platform's normal transit speed.
+                station_radius = (max(0.0, float(p['standby_loop_radius_m']))
+                                  * (0.75 if kind == 'reserve' else 1.0))
+                on_station = distance(
+                    tuple(poses[pid])[:2], self.posts[pid]) <= (
+                        station_radius + float(p['occupy_tol']))
+            elif kind in ('boundary', 'gate'):
+                allowed = p.get('patrol_enabled', False)
+                if kind == 'gate':
+                    allowed = allowed or p.get('gate_patrol_enabled', True)
+                if not allowed:
                     continue
-                if on_station:
-                    speed_scale[pid] = min(
-                        1.0, patrol_speed / max(self._speed_of(pid), 0.1))
+                # 只有已经进入自己那段/口才开始踱步；否则先全速到位。
+                on_station = bool(self._on_post.get(pid))
+            else:
+                continue
+            if on_station:
+                speed_scale[pid] = min(
+                    1.0, patrol_speed / max(self._speed_of(pid), 0.1))
         return dict(targets=targets_out, loiter_radius=loiter_radius,
                     phase=self.phase, done=self.done,
                     speed_scale=speed_scale,
@@ -2695,6 +3414,84 @@ class ContainmentBehavior(Behavior):
     def _speed_of(self, pid):
         return float((getattr(self, 'speeds', None) or {}).get(pid, 8.0) or 8.0)
 
+    def _outer_samples(self):
+        """外围警戒环采样：封控包络外的空中识别层覆盖统计基准。"""
+        radius = max(
+            float(getattr(self, 'air_orbit_radius_m', 0.0) or 0.0),
+            float(getattr(self, 'area_envelope_radius_m', 0.0) or 0.0) * 1.2)
+        if radius <= 1e-6:
+            return []
+        center = getattr(self, 'air_orbit_center', None) or self.center
+        count = max(16, int(math.ceil(
+            2.0 * math.pi * radius / max(1.0, float(
+                self.params['boundary_sample_m'])))))
+        count = min(count, 512)
+        samples = []
+        for index in range(count):
+            angle = 2.0 * math.pi * index / count
+            samples.append(dict(
+                s=round(radius * angle, 2),
+                point=(center[0] + radius * math.cos(angle),
+                       center[1] + radius * math.sin(angle))))
+        return samples
+
+    def _outer_ring_clear(self, center, radius, coarse=False):
+        """整圈是否都在对空威胁区外（含安全余量）。"""
+        threat_map = getattr(self.nav, 'air_threat_map', None)
+        if threat_map is None:
+            return True
+        cache = getattr(self, '_outer_orbit_clear_cache', None)
+        if cache is None:
+            cache = self._outer_orbit_clear_cache = {}
+        key = (round(float(center[0]), 3), round(float(center[1]), 3),
+               round(float(radius), 3), bool(coarse))
+        if key in cache:
+            return cache[key]
+        clearance = max(
+            2.0, float(getattr(threat_map, 'radius', 0.0) or 0.0)
+        ) + float(self.params.get('outer_orbit_threat_clearance_m', 2.0)
+                  or 0.0)
+        step = max(3.0, radius * (0.10 if coarse else 0.03))
+        count = max(24, int(math.ceil(2.0 * math.pi * radius / step)))
+        count = min(count, 512)
+        for index in range(count):
+            angle = 2.0 * math.pi * index / count
+            point = (float(center[0]) + radius * math.cos(angle),
+                     float(center[1]) + radius * math.sin(angle))
+            if not threat_map.free(point, radius=clearance):
+                cache[key] = False
+                return False
+        cache[key] = True
+        return True
+
+    def _outer_orbit_center_for_threats(self, center, radius):
+        """为外围整圈寻找无威胁的移心位置；不做半径收缩。
+
+        先以粗采样搜索最近可行位移，再用细采样复核；找不到时返回
+        None，由调用方保留半径并显式标注未解决的重叠。
+        """
+        if self._outer_ring_clear(center, radius):
+            return (center, 0.0)
+        if getattr(self.nav, 'air_threat_map', None) is None:
+            return (center, 0.0)
+        max_shift = float(
+            self.params.get('outer_patrol_max_shift_m') or 0.0)
+        if max_shift <= 0.0:
+            max_shift = 4.0 * float(radius)
+        step = max(10.0, 0.1 * float(radius))
+        directions = 24
+        distance = step
+        while distance <= max_shift + 1e-9:
+            for index in range(directions):
+                angle = 2.0 * math.pi * index / float(directions)
+                candidate = (float(center[0]) + distance * math.cos(angle),
+                             float(center[1]) + distance * math.sin(angle))
+                if (self._outer_ring_clear(candidate, radius, coarse=True)
+                        and self._outer_ring_clear(candidate, radius)):
+                    return (candidate, distance)
+            distance += step
+        return None
+
     def _gate_of(self, pid):
         role = str(self.roles.get(pid, ''))
         if not role.startswith('gate:'):
@@ -2703,6 +3500,97 @@ class ContainmentBehavior(Behavior):
         return next((g for g in self.gates
                      if str(g.get('gate_id')) == gate_id),
                     self.gates[0] if self.gates else None)
+
+    def _audit_gate_sentry_progress(self, pid, point, t):
+        """Detect a gate sentry that is not moving toward its channel.
+
+        The reported multitask run parked rover_30 eight metres behind a
+        stationary boundary seat and never reached the NORTH gate.  Gate
+        coverage alone would hide that stall, so the sentry gets one explicit
+        lateral re-anchor attempt and an audit event.  If the alternate seat
+        is still unreachable, the existing gate-coverage degradation remains
+        visible instead of silently accepting an empty post.
+        """
+        if pid in self._gate_reanchored:
+            return
+        gate = self._gate_of(pid)
+        if gate is None:
+            return
+        progress = self._gate_progress.get(pid)
+        if progress is None:
+            self._gate_progress[pid] = dict(
+                last=(float(point[0]), float(point[1])),
+                since=float(t), moved=0.0)
+            return
+        moved = distance(point, progress['last'])
+        if moved >= 1.0:
+            progress.update(last=(float(point[0]), float(point[1])),
+                            since=float(t), moved=progress['moved'] + moved)
+            return
+        stalled_for = float(t) - float(progress['since'])
+        if stalled_for < float(self.params.get('gate_sentry_stall_s', 25.0)):
+            return
+        self._reanchor_gate_sentry(pid, gate, t, stalled_for)
+
+    def _reanchor_gate_sentry(self, pid, gate, t, stalled_for):
+        """Move one stalled gate sentry to the other flank of its channel."""
+        point = gate.get('point') or self.center
+        direction = gate.get('direction') or [0.0, 1.0]
+        norm = math.hypot(float(direction[0]), float(direction[1]))
+        if norm <= 1e-9:
+            direction = [0.0, 1.0]
+            norm = 1.0
+        tangent = (-float(direction[1]) / norm, float(direction[0]) / norm)
+        nearest = None
+        for other in self.roles:
+            if other == pid or not str(self.roles[other]).startswith(
+                    'boundary'):
+                continue
+            pose = (self._last_poses or {}).get(other)
+            if pose is None:
+                continue
+            gap = distance(tuple(pose)[:2], tuple(point[:2]))
+            if nearest is None or gap < nearest[0]:
+                nearest = (gap, other, tuple(pose)[:2])
+        sign = 1.0
+        if nearest is not None:
+            side = ((nearest[2][0] - point[0]) * tangent[0]
+                    + (nearest[2][1] - point[1]) * tangent[1])
+            sign = -1.0 if side > 0.0 else 1.0
+        width = max(4.0, float(gate.get('width', 12.0)))
+        offset = max(2.0, width / 2.0 - 1.0)
+        arc = geom.arc_of_point(self.polygon, tuple(point))['s']
+        base, _ = geom.point_at(self.polygon, arc,
+                                float(self.params['gate_standoff_m']))
+        alternate = self._free_point(
+            [base[0] + tangent[0] * sign * offset,
+             base[1] + tangent[1] * sign * offset],
+            max_radius=max(12.0, width / 2.0 + 20.0))
+        old = list(self.posts.get(pid) or [])
+        self.posts[pid] = [round(float(alternate[0]), 3),
+                           round(float(alternate[1]), 3)]
+        for post in self.post_list:
+            if post.get('pid') == pid:
+                post['point'] = list(self.posts[pid])
+                post['alternate_shift_m'] = round(
+                    distance(old, self.posts[pid]), 2)
+                break
+        self._gate_reanchored.add(pid)
+        self._gate_progress[pid] = dict(
+            last=(float(self._last_poses[pid][0]),
+                  float(self._last_poses[pid][1])),
+            since=float(t), moved=0.0)
+        self._gate_occupancy_modes.pop(pid, None)
+        self.emit('gate_sentry_rerouted', pid=pid,
+                  gate_id=str(gate.get('gate_id')),
+                  old_target=[round(v, 2) for v in old],
+                  new_target=list(self.posts[pid]),
+                  stalled_for_s=round(stalled_for, 1),
+                  reason='门哨持续无位移，改到通道另一翼以绕开停车友邻')
+        self._log(t, 'gate_sentry_rerouted', pid=pid,
+                  gate_id=str(gate.get('gate_id')),
+                  new_target=list(self.posts[pid]),
+                  stalled_for_s=round(stalled_for, 1))
 
     def _is_on_post(self, pid, pose):
         """是否在"自己负责的那段"上：看段内/口内，不看是否精确踩点。
@@ -2730,17 +3618,30 @@ class ContainmentBehavior(Behavior):
             radius = float(gate.get('width', 12.0)) / 2.0 + 20.0
             return distance(point, tuple(gate['point'])) <= radius
         if kind == 'air':
-            radius = float(p['air_orbit_radius_m']) * 1.5
-            return distance(point, tuple(self.center)) <= radius
+            radius = float(getattr(
+                self, 'air_orbit_radius_effective_m',
+                p['air_orbit_radius_m']) or p['air_orbit_radius_m']) * 1.5
+            center = getattr(self, 'air_orbit_center', None) or self.center
+            return distance(point, tuple(center)) <= radius
         return distance(point, self.posts.get(pid, point)) <= float(p['occupy_tol'])
 
     def _patrol_target(self, pid, t):
         """在岗时的巡逻目标：边界段来回巡视、通道口横向游走、待机点小圈。"""
-        if not self.params.get('patrol_enabled', True):
-            return None
         p = self.params
         role = str(self.roles.get(pid, ''))
         kind = role.split(':')[0]
+        if kind == 'air':
+            # The moving-layer AirLoiter owns the circle.  A transient orbit
+            # point here would be treated as a new global route target every
+            # second and recreate the very churn that AirLoiter avoids.
+            return list(self.center)
+        gate_sweep = (kind == 'gate'
+                      and bool(p.get('gate_patrol_enabled', True)))
+        mobile_standby = (kind in ('intercept', 'reserve')
+                          and bool(p.get('mobile_standby_motion', True)))
+        if not (p.get('patrol_enabled', False) or gate_sweep
+                or mobile_standby):
+            return None
         phase = self.patrol_phase.get(pid, 0.0)
         if kind == 'boundary':
             sector = self.sectors.get(pid)
@@ -2811,11 +3712,6 @@ class ContainmentBehavior(Behavior):
                  center[1] + radius * math.sin(theta)],
                 max_radius=12.0)
             return [round(point[0], 3), round(point[1], 3)]
-        if kind == 'air':
-            # The moving-layer AirLoiter owns the circle.  A transient orbit
-            # point here would be treated as a new global route target every
-            # second and recreate the very churn that AirLoiter avoids.
-            return list(self.center)
         return None
 
     def _free_point(self, point, max_radius=6.0):
@@ -3097,6 +3993,48 @@ class ContainmentBehavior(Behavior):
                    if self.roles.get(pid, '').startswith(('boundary', 'gate'))]
         manned = [pid for pid in tracked
                   if pid not in self.lost_pids and self._on_post.get(pid)]
+        gate_pids = [pid for pid in tracked
+                     if self.roles.get(pid, '').startswith('gate')]
+        for pid in gate_pids:
+            if pid in manned or pid not in poses:
+                continue
+            self._audit_gate_sentry_progress(
+                pid, tuple(poses[pid])[:2], t)
+        gate_coverage = {}
+        present = set(manned)
+        for pid in gate_pids:
+            gate = self._gate_of(pid)
+            if gate is None:
+                continue
+            gate_point = tuple(gate.get('point') or self.center)
+            if pid in manned:
+                gate_coverage[pid] = dict(
+                    gate_id=str(gate.get('gate_id')), mode='occupied',
+                    covered_by=pid, distance_m=0.0)
+                continue
+            cover_radius = float(
+                p.get('gate_cover_radius_m')
+                or (float(gate.get('width', 12.0)) / 2.0 + 25.0))
+            best = None
+            for other in tracked:
+                if other == pid or other not in manned:
+                    continue
+                gap = distance(tuple(poses[other])[:2], gate_point)
+                if gap <= cover_radius and (best is None or gap < best[0]):
+                    best = (gap, other)
+            if best is not None:
+                gate_coverage[pid] = dict(
+                    gate_id=str(gate.get('gate_id')), mode='covered',
+                    covered_by=best[1], distance_m=round(best[0], 2))
+                present.add(pid)
+        self.gate_coverage = gate_coverage
+        for pid, row in gate_coverage.items():
+            previous = self._gate_occupancy_modes.get(pid)
+            if previous == row['mode']:
+                continue
+            self._gate_occupancy_modes[pid] = row['mode']
+            self.emit('gate_coverage_changed', pid=pid, **row)
+            self._log(t, 'gate_coverage_changed', pid=pid, **row)
         observer_pids = list(manned)
         # 空中监视也算观察者：它在封控区上方盘旋，探测圈覆盖整片区域。
         for pid in getattr(self, 'air_pids', []):
@@ -3107,26 +4045,67 @@ class ContainmentBehavior(Behavior):
                                        [self.sensor_radius_for(pid) for pid in observer_pids])
         self.coverage_sum += coverage * dt
         self.coverage_t += dt
+        # 分层覆盖：核心层只看边界/门哨对封控边界的覆盖；外围层看
+        # 空中观察者对包络外警戒环的覆盖。缺口可分别复现。
+        core_observers = [tuple(poses[pid])[:2] for pid in manned]
+        core_coverage = geom.coverage_ratio(
+            self.samples, core_observers,
+            [self.sensor_radius_for(pid) for pid in manned])
+        air_active = [pid for pid in getattr(self, 'air_pids', [])
+                      if pid not in self.lost_pids]
+        outer_coverage = geom.coverage_ratio(
+            self.outer_samples,
+            [tuple(poses[pid])[:2] for pid in air_active],
+            [self.sensor_radius_for(pid) for pid in air_active])
+        self.core_coverage_sum += core_coverage * dt
+        self.outer_coverage_sum += outer_coverage * dt
+        core_fire_coverage = None
+        if self.fire_radius_m is not None:
+            core_fire_coverage = geom.coverage_ratio(
+                self.samples, core_observers,
+                [self.fire_radius_m for _ in core_observers])
+            self.core_fire_coverage_sum += core_fire_coverage * dt
+        self._last_core_coverage = core_coverage
+        self._last_outer_coverage = outer_coverage
+        self._last_core_fire_coverage = core_fire_coverage
         post_count = max(1, len([pid for pid in tracked
                                  if pid not in self.lost_pids]))
-        self.occupancy_sum += len(manned) / float(post_count) * dt
+        self.occupancy_sum += len(present) / float(post_count) * dt
         self._last_coverage = coverage
 
-        all_manned = len(manned) == post_count
+        unmanned_boundary = [
+            pid for pid in tracked
+            if self.roles.get(pid, '').startswith('boundary')
+            and pid not in manned]
+        uncovered_gates = [pid for pid in gate_pids
+                           if pid not in gate_coverage]
+        all_manned = not unmanned_boundary and not uncovered_gates
         if self.control_established_at is None:
             if all_manned:
                 self.control_established_at = round(t, 2)
                 self.set_phase('封控在位')
-                self.emit('control_established', posts=post_count,
-                          coverage=round(coverage, 3))
-                self._log(t, 'control_established', coverage=round(coverage, 3))
+                covered = {pid: row for pid, row in gate_coverage.items()
+                           if row['mode'] == 'covered'}
+                self.metrics['gate_coverage'] = {
+                    pid: dict(row) for pid, row in gate_coverage.items()}
+                self.metrics['degraded_control'] = bool(covered)
+                self.emit('control_established', posts=len(manned),
+                          required_posts=post_count,
+                          coverage=round(coverage, 3),
+                          degraded=bool(covered),
+                          covered_gates=dict(covered),
+                          unmanned_boundary=list(unmanned_boundary))
+                self._log(t, 'control_established', coverage=round(coverage, 3),
+                          posts=len(manned), required_posts=post_count,
+                          degraded=bool(covered),
+                          covered_gates=sorted(covered))
         else:
             # 离位容忍：超阈值记一次中断；回岗记一次恢复。同一次离位不重复刷，
             # 历史也不因恢复而抹掉（1028 §1.4 全过程核验）。
             for pid in tracked:
                 if pid in self.lost_pids:
                     continue
-                if pid in manned:
+                if pid in present:
                     self.vacancy_started.pop(pid, None)
                     if pid in self.interrupted_pids:
                         self.interrupted_pids.discard(pid)
@@ -3160,13 +4139,43 @@ class ContainmentBehavior(Behavior):
             engagement_authority=self.authority,
             boundary_coverage=round(self.coverage_sum / max(self.coverage_t, 1e-9), 4),
             occupancy_ratio=round(self.occupancy_sum / max(self.coverage_t, 1e-9), 4),
+            core_coverage=round(self.core_coverage_sum
+                                / max(self.coverage_t, 1e-9), 4),
+            outer_coverage=round(self.outer_coverage_sum
+                                 / max(self.coverage_t, 1e-9), 4),
+            fire_radius_m=self.fire_radius_m,
+            core_fire_coverage=(
+                round(self.core_fire_coverage_sum
+                      / max(self.coverage_t, 1e-9), 4)
+                if self.fire_radius_m is not None else None),
+            core_coverage_basis=('sensor_and_fire'
+                                 if self.fire_radius_m is not None
+                                 else 'sensor_only'),
+            fire_coverage_basis=('measured' if self.fire_radius_m is not None
+                                 else 'not_evaluated'),
+            core_coverage_note=(
+                '传感覆盖与火力覆盖分别统计'
+                if self.fire_radius_m is not None
+                else '仅传感覆盖，火力覆盖未评估'),
+            outer_samples=len(self.outer_samples),
+            air_layer_mode=getattr(self, 'air_layer_mode', None),
             air_units=len(getattr(self, 'air_pids', [])),
             air_altitude_m=(float(self.params['air_altitude_m'])
                             if getattr(self, 'air_pids', []) else None),
             # 盘旋半径：配置值 + 实际使用值（对空威胁区相交时会收缩）。
             air_orbit_radius_m=getattr(self, 'air_orbit_radius_m', None),
+            air_orbit_radius_configured_m=getattr(
+                self, 'air_orbit_radius_configured_m', None) or None,
             air_orbit_radius_effective_m=getattr(
                 self, 'air_orbit_radius_effective_m', None),
+            air_orbit_center_m=list(getattr(
+                self, 'air_orbit_center', self.center)),
+            outer_orbit_center_shift_m=getattr(
+                self, 'outer_orbit_center_shift_m', 0.0),
+            outer_orbit_threat_policy=getattr(
+                self, 'outer_orbit_threat_policy', None),
+            outer_orbit_threat_overlap=getattr(
+                self, 'outer_orbit_threat_overlap', False),
             unauthorized_approaches=self.counts['unauthorized'],
             authorized_approaches=self.counts['authorized'],
             unauthorized_entries=self.counts['breach'],
@@ -3191,6 +4200,11 @@ class ContainmentBehavior(Behavior):
             control_established_at_s=self.control_established_at,
             control_released_at_s=self.control_released_at,
             interruptions=len(self.interruptions),
+            gate_coverage={pid: dict(row)
+                           for pid, row in self.gate_coverage.items()},
+            degraded_control=any(
+                row.get('mode') == 'covered'
+                for row in self.gate_coverage.values()),
             targets=[x.snapshot() for x in self.targets],
             timeline=[dict(row) for row in self.timeline],
         )
@@ -3310,6 +4324,13 @@ class ContainmentBehavior(Behavior):
             control_level=self.control_level,
             coverage=round(getattr(self, '_last_coverage', 0.0), 3),
             on_post={pid: bool(self._on_post.get(pid)) for pid in self.posts},
+            gate_coverage={pid: dict(row)
+                           for pid, row in self.gate_coverage.items()},
+            air_layer=dict(
+                mode=getattr(self, 'air_layer_mode', None),
+                orbit_radius_m=getattr(self, 'air_orbit_radius_m', None),
+                envelope_radius_m=round(
+                    getattr(self, 'area_envelope_radius_m', 0.0), 2)),
             targets=[dict(target_id=x.id, state=x.state, appeared=x.appeared,
                           pos=[round(v, 2) for v in x.pos],
                           interceptor=x.interceptor) for x in self.targets],
@@ -4407,7 +5428,19 @@ class AssaultBehavior(Behavior):
         withdraw=False, withdraw_point=None, withdraw_ring=2.0,
         withdraw_deadline=None, timeout_s=240.0, task_limit_s=None,
         ground_release_stagger_s=12.0,
-        staging_by_pid=None, objective_by_pid=None)
+        staging_by_pid=None, objective_by_pid=None,
+        # 攻击扇区配对：默认按进入方向把无显式席位的平台分到目标环
+        # 进入侧；显式 False 保留旧的按编号取环点语义。
+        approach_sector_matching=True,
+        # 目标区禁入几何与 objective_radius 解耦：
+        #   point  → target_radius_m（缺省保守取 objective_radius）；
+        #   area   → target_keepout_polygon + target_keepout_margin_m。
+        # 旧字段 target_keepout_radius_m 仅作为点目标显式覆盖保留。
+        target_geometry='point',
+        target_radius_m=0.0,
+        target_keepout_radius_m=0.0,
+        target_keepout_polygon=None,
+        target_keepout_margin_m=0.0)
 
     # 结果项标签（规范 §5：必需项逐项结算，信息项不计成败）
     RESULT_LABELS = {
@@ -4428,6 +5461,10 @@ class AssaultBehavior(Behavior):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         p = self.params
+        # 禁入区缺省半径取"任务书写的目标幅员"，不用后续按席位间距
+        # 扩大的火力/控制环；扩大环是席位契约，不代表目标物理尺寸。
+        self._authored_objective_radius = float(
+            p.get('objective_radius') or 0.0)
         # 规划层保存的风险规避路线（4.2 assignments 的 path）。行为层只把它
         # 当“到同一目标的路线证据”，不改变行为决策；目标未变时复用，防止
         # 本地硬障碍重规划把已规避威胁的路线又拉回威胁区角点。
@@ -4677,6 +5714,12 @@ class AssaultBehavior(Behavior):
         seat_count = max(2, len(self.assault_pids))
         self.staging = self._assault_ring_points(
             self.staging_center, self.params['staging_radius'], seat_count)
+        if self.params.get('withdraw') and self.withdraw_point:
+            withdraw_count = max(seat_count, self._assessor_slot + 1
+                                 if self.assessor and self._ground_kind(self.assessor)
+                                 else seat_count)
+            self.withdraw_targets = self._assault_ring_points(
+                self.withdraw_point, self.params['withdraw_ring'], withdraw_count)
         widened = self._assault_ring_points(
             self.site, self.params['objective_radius'], seat_count)
         # Dispatched seats are the planner's certified contract; the generic
@@ -4736,6 +5779,218 @@ class AssaultBehavior(Behavior):
             self.role_blocked = True
             self.emit('role_check_failed', required=required,
                       violations=[dict(x) for x in self.role_violations])
+        self._configure_approach_sectors()
+
+    def _target_keepout_geometry(self):
+        """目标区禁入几何：点目标半径或面目标多边形（含余量）。
+
+        缺省按"点目标 + 保守幅员"处理：点半径取 objective_radius，
+        不再乘 0.8 系数。面目标必须显式给出多边形；只声明 area 而未给
+        多边形时退回点目标并在指标中标注来源，避免静默改变语义。
+        """
+        p = self.params
+        kind = str(p.get('target_geometry') or 'point').lower()
+        margin = max(0.0, float(p.get('target_keepout_margin_m') or 0.0))
+        polygon = p.get('target_keepout_polygon')
+        if (kind in ('area', 'polygon', 'poly')
+                and isinstance(polygon, (list, tuple)) and len(polygon) >= 3):
+            return dict(
+                type='polygon',
+                polygon=[(float(point[0]), float(point[1]))
+                         for point in polygon],
+                margin_m=margin,
+                radius_m=0.0,
+                source='target_keepout_polygon')
+        configured = float(p.get('target_radius_m') or 0.0)
+        source = 'target_radius_m'
+        if configured <= 0.0:
+            configured = float(p.get('target_keepout_radius_m') or 0.0)
+            source = 'target_keepout_radius_m_legacy'
+        if configured <= 0.0:
+            configured = float(getattr(
+                self, '_authored_objective_radius',
+                p.get('objective_radius') or 0.0) or 0.0)
+            source = 'point_target_conservative_objective_radius'
+        if kind in ('area', 'polygon', 'poly'):
+            source = 'area_without_polygon_point_fallback'
+        return dict(type='point', polygon=[], margin_m=margin,
+                    radius_m=max(0.0, configured), source=source)
+
+    def _target_keepout_radius(self):
+        geometry = self._target_keepout_geometry()
+        return float(geometry['radius_m']) if geometry['type'] == 'point' else 0.0
+
+    @staticmethod
+    def _keepout_geometry_metrics(geometry):
+        row = dict(type=geometry.get('type'),
+                   radius_m=round(float(geometry.get('radius_m') or 0.0), 2),
+                   margin_m=round(float(geometry.get('margin_m') or 0.0), 2),
+                   source=geometry.get('source'))
+        polygon = geometry.get('polygon') or []
+        if polygon:
+            row['polygon'] = [[round(float(point[0]), 2),
+                               round(float(point[1]), 2)]
+                              for point in polygon]
+        return row
+
+    def _configure_approach_sectors(self):
+        """无显式攻击席的地面平台按进入侧配对目标环席位。
+
+        旧实现按 ``assault_pids.index`` 机械取环点：北侧集结的坦克可能
+        被派到南侧席位，直线穿越目标区再折返。这里以各平台集结位相对
+        目标的方位角排序，与目标环席位方位角做保序循环配对（确定性、
+        可复现），保证"攻击点位于进入侧"。显式 ``objective_by_pid``
+        是规划契约，坐标不改，只在穿入禁入圆时记审计告警。
+        """
+        self._approach_pairs = {}
+        self._approach_audit = {}
+        geometry = self._target_keepout_geometry()
+        keepout = float(geometry['radius_m'])
+        center = getattr(self, '_objective_center', None) or self.site
+        # 先审计显式席位：坐标保持契约原样，只记录进入侧/穿入事实。
+        for pid, point in self.objective_by_pid.items():
+            staging = self._assault_target(pid, self.staging, 'staging')
+            bearing = math.atan2(staging[1] - center[1],
+                                 staging[0] - center[0])
+            seat_bearing = math.atan2(point[1] - center[1],
+                                      point[0] - center[0])
+            deviation = abs(clamp_angle(seat_bearing - bearing))
+            crosses = self._approach_crosses_keepout(
+                staging, point, center, geometry)
+            self._approach_audit[pid] = dict(
+                source='planner_contract',
+                staging=[round(float(v), 2) for v in staging],
+                seat=[round(float(v), 2) for v in point],
+                approach_bearing_deg=round(math.degrees(bearing), 1),
+                seat_bearing_deg=round(math.degrees(seat_bearing), 1),
+                side_deviation_deg=round(math.degrees(deviation), 1),
+                crosses_keepout=bool(crosses),
+                keepout_radius_m=round(keepout, 2),
+                keepout_type=geometry['type'],
+                keepout_source=geometry['source'])
+            if crosses or deviation > math.pi / 2.0:
+                self.emit('assault_approach_warning', pid=pid,
+                          reason=('approach_crosses_target_keepout'
+                                  if crosses else 'seat_opposite_approach'),
+                          keepout_radius_m=round(keepout, 2),
+                          deviation_deg=round(math.degrees(deviation), 1))
+        if not self.params.get('approach_sector_matching', True):
+            self.metrics['assault_approach'] = dict(
+                mode='index_ring_legacy',
+                keepout_radius_m=round(keepout, 2),
+                keepout_geometry=self._keepout_geometry_metrics(geometry),
+                members=dict(self._approach_audit))
+            return
+        # 配对输入是"没有显式攻击席契约"的平台；init 期从集结席回填的
+        # objective_by_pid 只是缺省占位，不算契约。
+        contracted = set(self.params.get('objective_by_pid') or {})
+        unseated = [pid for pid in self.assault_pids
+                    if pid not in contracted
+                    and self._ground_kind(pid) is not None]
+        if len(unseated) < 2 or len(self.objective) < 2:
+            self.metrics['assault_approach'] = dict(
+                mode='entry_side',
+                keepout_radius_m=round(keepout, 2),
+                keepout_geometry=self._keepout_geometry_metrics(geometry),
+                members=dict(self._approach_audit))
+            return
+        # 用集结环原始席位算方位：不在此时触发路面投影缓存，
+        # 投影仍由 step 期按实际位姿统一完成。
+        staging_seats = {
+            pid: (self.staging_by_pid.get(pid)
+                  or self.staging[min(self.assault_pids.index(pid),
+                                      len(self.staging) - 1)])
+            for pid in unseated}
+        seat_bearings = [
+            math.atan2(point[1] - center[1], point[0] - center[0])
+            for point in self.objective]
+        order = sorted(unseated, key=lambda pid: (
+            math.atan2(staging_seats[pid][1] - center[1],
+                       staging_seats[pid][0] - center[0]), pid))
+        seat_order = sorted(range(len(self.objective)),
+                            key=lambda index: (seat_bearings[index], index))
+        # 保序循环配对：枚举旋转量，取"进入侧偏差最小"的确定性解。
+        best = None
+        count = len(order)
+        for rotation in range(len(seat_order)):
+            pairing = {}
+            cost = 0.0
+            for rank, pid in enumerate(order):
+                seat_index = seat_order[(rotation + rank) % len(seat_order)]
+                point = self.objective[seat_index]
+                bearing = math.atan2(
+                    staging_seats[pid][1] - center[1],
+                    staging_seats[pid][0] - center[0])
+                deviation = abs(clamp_angle(seat_bearings[seat_index]
+                                            - bearing))
+                crosses = self._approach_crosses_keepout(
+                    staging_seats[pid], point, center, geometry)
+                cost += deviation + (math.pi if crosses else 0.0)
+                pairing[pid] = (seat_index, deviation, crosses)
+            key = (round(cost, 6), rotation)
+            if best is None or key < best[0]:
+                best = (key, pairing)
+        _, pairing = best
+        for pid, (seat_index, deviation, crosses) in pairing.items():
+            point = self.objective[seat_index]
+            self._approach_pairs[pid] = seat_index
+            bearing = math.atan2(staging_seats[pid][1] - center[1],
+                                 staging_seats[pid][0] - center[0])
+            self._approach_audit[pid] = dict(
+                source='entry_side_matching',
+                staging=[round(float(v), 2) for v in staging_seats[pid]],
+                seat=[round(float(v), 2) for v in point],
+                approach_bearing_deg=round(math.degrees(bearing), 1),
+                seat_bearing_deg=round(math.degrees(
+                    seat_bearings[seat_index]), 1),
+                side_deviation_deg=round(math.degrees(deviation), 1),
+                crosses_keepout=bool(crosses),
+                keepout_radius_m=round(keepout, 2),
+                keepout_type=geometry['type'],
+                keepout_source=geometry['source'],
+                reason='按进入方位保序配对目标环进入侧席位')
+            self.emit('assault_approach_assigned', pid=pid,
+                      seat=[round(float(v), 2) for v in point],
+                      seat_index=seat_index,
+                      approach_bearing_deg=round(math.degrees(bearing), 1),
+                      deviation_deg=round(math.degrees(deviation), 1),
+                      crosses_keepout=bool(crosses))
+        self.metrics['assault_approach'] = dict(
+            mode='entry_side',
+            keepout_radius_m=round(keepout, 2),
+            keepout_geometry=self._keepout_geometry_metrics(geometry),
+            members={pid: dict(row)
+                     for pid, row in self._approach_audit.items()})
+
+    @staticmethod
+    def _approach_crosses_keepout(start, end, center, geometry):
+        """集结→攻击席的直线段是否穿入目标禁入几何。"""
+        from city_nav import point_segment
+        if geometry['type'] == 'point':
+            radius = float(geometry['radius_m'])
+            if radius <= 1e-9:
+                return False
+            clearance = point_segment(tuple(center), tuple(start), tuple(end))
+            # 席位就在目标环上：边界容差内的切向接近不算穿入。
+            return clearance < radius - 0.05
+        import containment_geom as geom
+        polygon = geometry['polygon']
+        margin = float(geometry['margin_m'] or 0.0)
+        length = distance(tuple(start), tuple(end))
+        steps = max(2, int(math.ceil(length / max(1.0, min(4.0,
+                                                         margin or 2.0)))))
+        edges = list(zip(polygon, polygon[1:] + polygon[:1]))
+        for step in range(steps + 1):
+            fraction = step / float(steps)
+            point = (start[0] + (end[0] - start[0]) * fraction,
+                     start[1] + (end[1] - start[1]) * fraction)
+            if geom.inside(polygon, point):
+                return True
+            if margin > 0.0 and any(
+                    point_segment(tuple(edge[0]), tuple(edge[1]), point)
+                    < margin - 1e-6 for edge in edges):
+                return True
+        return False
 
     def report_loss(self, pid, t):
         """记录执行期我方损失；损失成员不再计入在位/开火/控制人数。"""
@@ -5699,7 +6954,11 @@ class AssaultBehavior(Behavior):
                 # generated seat cannot be projected on top of them.
                 trusted[pid] = list(overrides[pid])
                 continue
-            requested[pid] = points[min(index, len(points) - 1)]
+            if phase == 'objective' and pid in getattr(
+                    self, '_approach_pairs', {}):
+                requested[pid] = points[self._approach_pairs[pid]]
+            else:
+                requested[pid] = points[min(index, len(points) - 1)]
         if not requested or self._strict_ground_router() is None:
             combined = dict(trusted)
             combined.update(requested)
@@ -5803,6 +7062,8 @@ class AssaultBehavior(Behavior):
         projected = self._assault_ground_targets(points, phase)
         if pid in projected:
             return list(projected[pid])
+        if phase == 'objective' and pid in getattr(self, '_approach_pairs', {}):
+            return list(points[self._approach_pairs[pid]])
         index = self.assault_pids.index(pid)
         return points[min(index, len(points) - 1)]
 
@@ -5929,6 +7190,9 @@ class AssaultBehavior(Behavior):
                     and distance(end, staging_goal) < 1e-6
                     and distance(goal, staging_goal) > 1e-6):
                 continue
+            keepout_path = self._keepout_route(pid, path)
+            if keepout_path is not None:
+                path = keepout_path
             out[pid] = dict(
                 path=[list(point) for point in path],
                 length=round(sum(distance(path[i], path[i + 1])
@@ -5938,6 +7202,74 @@ class AssaultBehavior(Behavior):
                 min_clearance=None,
                 mode='planned_threat_route')
         return out
+
+    def _keepout_route(self, pid, path):
+        """攻击段路线若穿入目标禁入圆，沿圆外切向绕行后接回原路线。
+
+        只处理地面突击平台的攻击段（终点=攻击席）。绕行点取禁入圆
+        外侧、与穿入段两端方位角之间的弧上采样，逐段做导航可通行校验；
+        任何一段不可通行则放弃改写（保留原路线并记告警），不悄悄产生
+        不可执行路径。返回 None 表示无需/无法改写。
+        """
+        if self._ground_kind(pid) is None or len(path) < 2:
+            return None
+        goal = self._assault_target(pid, self.objective, 'objective')
+        if goal is None or distance(path[-1], goal) > max(
+                4.0, float(self.params['arrive_tol']) * 6):
+            return None
+        geometry = self._target_keepout_geometry()
+        if geometry['type'] != 'point':
+            if self._approach_crosses_keepout(
+                    path[0], path[-1], self.site, geometry):
+                self.emit('assault_keepout_detour_unsupported', pid=pid,
+                          reason='面目标多边形禁入区暂不自动改写路线，'
+                                 '保留计划路线并告警')
+            return None
+        keepout = float(geometry['radius_m'])
+        if keepout <= 1e-9:
+            return None
+        center = getattr(self, '_objective_center', None) or self.site
+        from city_nav import point_segment
+        blocked = [index for index in range(len(path) - 1)
+                   if point_segment(tuple(center), tuple(path[index]),
+                                    tuple(path[index + 1])) < keepout - 0.05]
+        if not blocked:
+            return None
+        first, last = blocked[0], blocked[-1] + 1
+        start, end = path[first], path[last]
+        start_angle = math.atan2(start[1] - center[1], start[0] - center[0])
+        end_angle = math.atan2(end[1] - center[1], end[0] - center[0])
+        sweep = clamp_angle(end_angle - start_angle)
+        radius = max(keepout + max(2.0, 0.15 * keepout),
+                     distance(start, center), distance(end, center))
+        steps = max(2, int(math.ceil(abs(sweep) / (math.pi / 8.0))))
+        arc = []
+        for step in range(steps + 1):
+            angle = start_angle + sweep * step / float(steps)
+            arc.append((center[0] + radius * math.cos(angle),
+                        center[1] + radius * math.sin(angle)))
+        detour = [tuple(start)] + arc + [tuple(end)]
+        try:
+            free = all(self.nav.segment_free(a, b)
+                       for a, b in zip(detour, detour[1:]))
+        except NavError:
+            free = False
+        if not free:
+            self.emit('assault_keepout_detour_failed', pid=pid,
+                      keepout_radius_m=round(keepout, 2))
+            return None
+        rerouted = ([tuple(point) for point in path[:first]] + detour
+                    + [tuple(point) for point in path[last + 1:]])
+        self.emit('assault_keepout_detour', pid=pid,
+                  keepout_radius_m=round(keepout, 2),
+                  detour_points=len(arc),
+                  detour_radius_m=round(radius, 2))
+        self.metrics.setdefault('assault_keepout_detours', {})[pid] = dict(
+            keepout_radius_m=round(keepout, 2),
+            detour_radius_m=round(radius, 2),
+            points=[[round(float(x), 2), round(float(y), 2)]
+                    for x, y in arc])
+        return rerouted
 
     def _all_arrived(self, where):
         return all(where in self.arrivals[pid] for pid in self.assault_pids)
@@ -6249,6 +7581,30 @@ class AssaultBehavior(Behavior):
                 release_routes[self.assessor] = self.assessment_post
             routes = self._planned_routes_for(
                 targets, release_routes, include_staging=False)
+            # 无计划路线可复用的地面攻击段：直连若穿入目标禁入圆，
+            # 用同一条圆外绕行逻辑生成可执行路线，杜绝"穿目标再折返"。
+            for pid in self.assault_pids:
+                if pid in routes or t < self.release_at.get(pid, 0.0):
+                    continue
+                if self._ground_kind(pid) is None:
+                    continue
+                start = (self._assault_target(pid, self.staging, 'staging')
+                         or tuple(poses[pid])[:2])
+                goal = targets.get(pid)
+                if goal is None:
+                    continue
+                direct = [tuple(start), tuple(goal)]
+                rerouted = self._keepout_route(pid, direct)
+                if rerouted is not None:
+                    routes[pid] = dict(
+                        path=[list(point) for point in rerouted],
+                        length=round(sum(
+                            distance(rerouted[i], rerouted[i + 1])
+                            for i in range(len(rerouted) - 1)), 3),
+                        straight_length=round(distance(start, goal), 3),
+                        straight_line_ok=False,
+                        min_clearance=None,
+                        mode='assault_keepout_detour')
             if self.assessor:
                 self._record_arrival(poses, self.assessor, 'assessment_post',
                                      self.assessment_post, tol)
@@ -6508,6 +7864,11 @@ class KeepBehavior(Behavior):
         control_lost_after_s=30.0,
         min_hold_ratio=0.9,
         max_control_interruption_s=30.0,
+        # 阵位满编：每个下发的 post:* 席位都必须有平台且真正到达。只有
+        # 计划层显式降编（roles.post / max_units）产生的 optional_posts 才
+        # 允许留空，并在结算里注明“按规则留空”。
+        require_all_posts=True,
+        post_reassign_after_s=30.0,
     )
 
     def __init__(self, job, nav, pids, params=None, site=None):
@@ -6573,6 +7934,13 @@ class KeepBehavior(Behavior):
                             for item in self.positions}
         self.min_on_post = min(max(1, int(p.get('min_on_post') or 2)),
                                len(self.positions))
+        self.optional_posts = [str(item) for item in
+                               (p.get('optional_posts') or [])
+                               if str(item) in self.post_ids]
+        self.post_vacancy_reason = p.get('post_vacancy_reason')
+        self.required_posts = [post_id for post_id in self.post_ids
+                               if post_id not in self.optional_posts]
+        self.require_all_posts = bool(p.get('require_all_posts', True))
 
         stations = dict(p.get('stations') or {})
         self.reserve_point = self._snap(
@@ -6615,6 +7983,12 @@ class KeepBehavior(Behavior):
         self.post_slots = {}
         self.role = {}
         self._assign_roles()
+        self._original_role = dict(self.role)
+        self.post_ever_manned = {post_id: False for post_id in self.post_ids}
+        self.post_last_distance = {}
+        self.post_unfilled_reported = set()
+        self.post_reassign_done = set()
+        self.post_reassignments = []
         self.on_post = {}
         # 游走相位按平台错开，避免所有阵位同手同脚一起走。
         self.patrol_phase = {pid: (index * 1.9) % (2 * math.pi)
@@ -6712,6 +8086,9 @@ class KeepBehavior(Behavior):
             patrol_speed_mps=(self.patrol_speed if self.patrol_enabled else None),
             patrol_period_s=(self.patrol_period if self.patrol_enabled else None),
             post_tolerance_m=self.post_tolerance,
+            required_posts=list(self.required_posts),
+            optional_posts=list(self.optional_posts),
+            post_vacancy_reason=self.post_vacancy_reason,
             scope=HL_SCOPE_NOTE,
         )
         self.set_phase('机动')
@@ -6861,6 +8238,13 @@ class KeepBehavior(Behavior):
                                 'profile_segment_free')):
                 profile_router = candidate_router
         gap = max(12.0, 4.0 * float(getattr(self.nav, 'radius', 0.0) or 0.0))
+        from motion_contract import envelope
+        own_radius=float(envelope(kind)['footprint_radius_m'])
+
+        def separated(point):
+            return all(distance(point, other) >= max(
+                gap, own_radius+float(envelope(other_kind or kind)['footprint_radius_m'])
+                +max(1.0,self.arrive_tol+0.45)) for other,other_kind in used)
         dx = float(pose[0]) - float(center[0])
         dy = float(pose[1]) - float(center[1])
         base = (math.atan2(dy, dx) if math.hypot(dx, dy) > 1.0
@@ -6880,7 +8264,7 @@ class KeepBehavior(Behavior):
                         search_radius=max(60.0, radius * 1.6))
                 except Exception:      # noqa: BLE001 本方向不可达时换下一档
                     continue
-                if any(distance(point, other) < gap for other, _kind in used):
+                if not separated(point):
                     continue
                 if (profile_router is not None
                         and not profile_router.profile_segment_free(
@@ -6892,8 +8276,7 @@ class KeepBehavior(Behavior):
                                 pose[:2], free, kind)):
                         continue
                     point = [float(free[0]), float(free[1])]
-                    if any(distance(point, other) < gap
-                           for other, _kind in used):
+                    if not separated(point):
                         continue
                 return point
         # Staying on the current free pose is a valid local withdrawal; it is
@@ -7116,6 +8499,7 @@ class KeepBehavior(Behavior):
         self._refresh_on_post(poses)
         self._track_posts(t)
         self._track_control(poses, t, dt)
+        self._audit_post_fill(poses, t)
         self._track_observation(poses, t, dt)
         if not self.done:
             self._step_enemy(poses, t)
@@ -7187,6 +8571,111 @@ class KeepBehavior(Behavior):
                 distance(tuple(poses[pid])[:2], point) <= area
                 for point in station_points
             )
+            if post_id:
+                self.post_last_distance[post_id] = round(
+                    distance(tuple(poses[pid])[:2],
+                             tuple(self.post_point[post_id])), 2)
+                if self.on_post[pid]:
+                    self.post_ever_manned[post_id] = True
+
+    def _post_unfilled_rows(self):
+        """Required post seats that were never actually occupied.
+
+        ``min_on_post`` is only a control threshold.  It must not hide a
+        declared seat that never received a platform, otherwise a four-seat
+        hold can "succeed" with three platforms while the fourth position is
+        permanently empty.
+        """
+        rows = []
+        for post_id in self.post_ids:
+            if post_id in self.optional_posts:
+                continue
+            if self.post_ever_manned.get(post_id):
+                continue
+            pid = self.post_owner.get(post_id)
+            if not pid:
+                reason = '未分配平台（兵力/角色不足）'
+            elif pid in self.lost_pids:
+                reason = '平台失联'
+            else:
+                reason = '平台已指派但未到位'
+            distance_m = self.post_last_distance.get(post_id)
+            if distance_m is not None and pid:
+                reason += '，最近距离 %.1f m' % distance_m
+            rows.append(dict(post_id=post_id, assigned_pid=pid,
+                             reason=reason, last_distance_m=distance_m))
+        return rows
+
+    def _post_reassign_candidate(self, post_id):
+        """Choose a mobile/prepared platform that can take over a vacant seat."""
+        point = self.post_point[post_id]
+        candidates = []
+        for pid in self.pids:
+            if pid in self.lost_pids or self.post_of_pid.get(pid):
+                continue
+            if self._role_kind(pid) not in ('reserve', 'support', 'relay'):
+                continue
+            pose = (getattr(self, '_latest_poses', {}) or {}).get(pid)
+            if pose is None:
+                continue
+            candidates.append((distance(tuple(pose)[:2], tuple(point)), pid))
+        if not candidates:
+            return None
+        return min(candidates)[1]
+
+    def _reassign_post(self, post_id, incoming, t, reason):
+        outgoing = self.post_owner.get(post_id)
+        if outgoing == incoming:
+            return
+        if outgoing:
+            self.post_of_pid.pop(outgoing, None)
+            self.post_slots.pop(outgoing, None)
+            restored = self._original_role.get(outgoing)
+            if self._role_kind(outgoing) == 'post' or restored is None:
+                restored = 'reserve:standby'
+            self.role[outgoing] = restored
+        self.post_owner[post_id] = incoming
+        self.post_of_pid[incoming] = post_id
+        self.role[incoming] = 'post:%s' % post_id
+        self.post_slots.pop(incoming, None)
+        self.post_reassign_done.add(post_id)
+        row = dict(post_id=post_id, outgoing=outgoing, incoming=incoming,
+                   reason=reason, at=round(t, 2))
+        self.post_reassignments.append(row)
+        self.emit('post_reassigned', **row)
+        self._log(t, 'post_reassigned', post_id=post_id,
+                  outgoing=outgoing, incoming=incoming, reason=reason)
+
+    def _audit_post_fill(self, poses, t):
+        """Report or repair a declared seat that is still empty after control.
+
+        A reserve/support/relay platform is rolled into the vacant seat first.
+        If none exists, the seat is recorded as unfilled; the final verdict
+        then fails/degrade instead of letting ``min_on_post`` mask it.
+        """
+        if self.control_established_at is None:
+            return
+        if t - float(self.control_established_at) < float(
+                self.params.get('post_reassign_after_s') or 30.0):
+            return
+        for row in self._post_unfilled_rows():
+            post_id = row['post_id']
+            if post_id in self.post_reassign_done:
+                continue
+            incoming = self._post_reassign_candidate(post_id)
+            if incoming:
+                self._reassign_post(post_id, incoming, t, row['reason'])
+                continue
+            if post_id in self.post_unfilled_reported:
+                continue
+            self.post_unfilled_reported.add(post_id)
+            unfilled = dict(row)
+            unfilled['reason'] = (row['reason']
+                                  + '；无可用机动/预备平台可改派')
+            self.emit('post_unfilled', **unfilled)
+            self._log(t, 'post_unfilled', post_id=post_id,
+                      assigned_pid=row.get('assigned_pid'),
+                      reason=unfilled['reason'])
 
     def _post_target(self, pid, t):
         """在岗游走目标：在阵位前方沿"朝向的垂线"左右踱步。
@@ -8106,6 +9595,19 @@ class KeepBehavior(Behavior):
             row['leave_s'] = round(t, 2)
             row['duration_s'] = round(t - row['enter_s'], 2)
         self._open_intervals = {}
+        unfilled = self._post_unfilled_rows()
+        for row in unfilled:
+            post_id = row['post_id']
+            if post_id in self.post_unfilled_reported:
+                continue
+            self.post_unfilled_reported.add(post_id)
+            self.emit('post_unfilled', **row)
+            self._log(t, 'post_unfilled', post_id=post_id,
+                      assigned_pid=row.get('assigned_pid'),
+                      reason=row.get('reason'))
+        required_total = max(1, len(self.required_posts))
+        self.unfilled_posts = [row['post_id'] for row in unfilled]
+        self.unassigned_subtasks = len(unfilled)
         hold_span = max(self.hold_elapsed, 1e-6)
         metrics = dict(
             key_point=[round(v, 2) for v in self.key_point],
@@ -8133,6 +9635,15 @@ class KeepBehavior(Behavior):
             air_watch_ratio=round(min(1.0, self.air_watch_s
                                       / max(hold_span, 1e-6)), 4),
             min_on_post=self.min_on_post,
+            required_posts=list(self.required_posts),
+            optional_posts=list(self.optional_posts),
+            post_vacancy_reason=self.post_vacancy_reason,
+            unfilled_posts=list(self.unfilled_posts),
+            unassigned_subtasks=self.unassigned_subtasks,
+            post_coverage_ratio=round(
+                (len(self.required_posts) - len(unfilled))
+                / float(required_total), 4),
+            post_reassignments=[dict(item) for item in self.post_reassignments],
             hold_criteria=self.criteria,
             hold_criteria_label=HL_CRITERIA_LABELS[self.criteria],
             patrol_enabled=self.patrol_enabled,
@@ -8209,6 +9720,26 @@ class KeepBehavior(Behavior):
                           float(p['max_control_interruption_s']),
                           metrics['control_interruption_s']
                           <= float(p['max_control_interruption_s'])))
+        missing_posts = [post_id for post_id in self.required_posts
+                         if not self.post_ever_manned.get(post_id)]
+        missing_rows = {row['post_id']: row
+                        for row in self._post_unfilled_rows()}
+        if missing_posts:
+            note = '；'.join(
+                '%s（%s）' % (post_id, missing_rows.get(post_id, {})
+                             .get('reason', '未到位'))
+                for post_id in missing_posts)
+        elif self.optional_posts:
+            note = '按规则留空：%s（%s）' % (
+                '/'.join(self.optional_posts),
+                self.post_vacancy_reason or '显式降编')
+        else:
+            note = None
+        items.append(item(
+            'post_coverage', '阵位满编（每个必需 post 有平台且到达）',
+            len(self.required_posts) - len(missing_posts),
+            len(self.required_posts), not missing_posts,
+            required=bool(self.require_all_posts), note=note))
         gap_need = float(p['observation_gap_max_s'])
         items.append(item('observation_gap_max_s', '最长观察中断(s)',
                           metrics['observation_gap_max_s'], gap_need,
@@ -8322,6 +9853,11 @@ class KeepBehavior(Behavior):
             coverage=round(self._last_coverage, 3),
             coverage_gaps=list(getattr(self, '_last_gaps', [])),
             air=list(getattr(self, 'air_pids', [])),
+            required_posts=list(self.required_posts),
+            optional_posts=list(self.optional_posts),
+            post_ever_manned=dict(self.post_ever_manned),
+            unfilled_posts=[row['post_id']
+                            for row in self._post_unfilled_rows()],
             handover=(dict(self.handover) if self.handover else None),
             reinforce=(dict(self.reinforce) if self.reinforce else None),
             suppressed=sorted(self.suppressed),

@@ -50,6 +50,18 @@ def render_text(scenario, report, audit, include_events=True):
                         if j["status"] not in ("succeeded", "failed"))))
     lines.append("规划：共 %d 次；重试 %d 次；超时 %d 次"
                  % (report["plans"], report["retries"], report["timeouts"]))
+    if report.get("waves"):
+        lines.append("波次结构（按执行终态放行，非静态窗口）：")
+        for wave in report["waves"]:
+            areas = ",".join(wave.get("task_ids") or [])
+            transfer = ",".join(wave.get("transferred_pids") or [])
+            lines.append(
+                "  W%s [%s] 门禁=%s/%s 状态=%s 放行=%s 下发=%s%s"
+                % (wave.get("wave"), areas,
+                   (wave.get("gate") or {}).get("kind", "all"),
+                   wave.get("on_failure", "block"), wave.get("state"),
+                   wave.get("release_s"), wave.get("dispatch_s"),
+                   (" 跨区平台=" + transfer) if transfer else ""))
     if "returns" in report:
         returned = sum(
             state["status"] == "returned"
@@ -149,6 +161,26 @@ def render_html(scenario, report, audit, extra_files=None):
                j["work"], pct, j["progress"],
                j["window"][0], j["window"][1], j["crew"], j["attempts"],
                color, html.escape(status)))
+
+    wave_rows = []
+    for wave in report.get("waves") or []:
+        wave_rows.append(
+            "<tr><td>W%s</td><td>%s</td><td>%s</td><td>%s</td>"
+            "<td>%s</td><td>%s</td><td>%s</td></tr>"
+            % (wave.get("wave"),
+               html.escape(",".join(wave.get("task_ids") or [])),
+               html.escape(str((wave.get("gate") or {}).get("kind", "all"))),
+               html.escape(str(wave.get("on_failure", "block"))),
+               html.escape(str(wave.get("state"))),
+               html.escape(str(wave.get("release_s"))),
+               html.escape(",".join(wave.get("transferred_pids") or [])
+                           or "—")))
+    wave_block = ""
+    if wave_rows:
+        wave_block = (
+            "<h2>波次结构</h2><table><tr><th>波次</th><th>区域/任务</th>"
+            "<th>门禁</th><th>失败策略</th><th>状态</th><th>放行(步)</th>"
+            "<th>跨区平台</th></tr>%s</table>" % "".join(wave_rows))
 
     triggers = "".join(
         "<div class='chip'>%s × %d</div>" % (html.escape(k), v)
@@ -266,6 +298,7 @@ padding:10px 18px;border-radius:8px;text-decoration:none">▶ 打开动态运动
 %s
 <div class='cards'>%s</div>
 <h2>重规划触发源</h2><div>%s</div>
+%s
 <h2>作业表</h2>
 <table><tr>%s</tr>%s</table>
 <h2>需上报上层</h2><ul>%s</ul>
@@ -285,7 +318,7 @@ padding:10px 18px;border-radius:8px;text-decoration:none">▶ 打开动态运动
                            report.get("motion"), report.get("motion")),
                        report["simulated_until_s"], report["retries"],
                        report["timeouts"], plan_makespan, exposure, probability)),
-        gazebo_block, cards, triggers,
+        gazebo_block, cards, triggers, wave_block,
         "".join("<th>%s</th>" % h for h in _JOB_HEADERS),
         "".join(jobs_rows), need_report, rejected,
         "".join(timeline_rows),

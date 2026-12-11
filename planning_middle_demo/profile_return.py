@@ -21,6 +21,11 @@ SAFE_RECOVERY_MIN_ALTITUDE_M = 160.0
 SAFE_RECOVERY_SEPARATION_M = 30.0
 RETURN_STALL_TIMEOUT_S = 120.0
 RETURN_PROGRESS_M = 1.0
+# A candidate that merely clears the swept-envelope minimum can still sit
+# inside the next curve's certified corridor; the waiting vehicle then brakes
+# a few metres short and both sides freeze.  Keep a real planning margin so
+# one evacuation actually opens the lane.
+RETURN_YIELD_CORRIDOR_MARGIN_M = 4.0
 
 
 def _check_return_progress(st, state, agent, now):
@@ -72,30 +77,80 @@ def traffic_speed(fleet,agent,router,target,t):
 
 
 def _request_return_yield(fleet, agent, peers, router, now):
-    from traffic_contract import peer_is_parked, _path_segment_free, _bounded_peer_grid
+    from traffic_contract import (peer_is_parked, _path_segment_free,
+                                  _bounded_peer_grid, _segment_point_distance)
     from behavior_runtime import AgentState
     if agent.kind not in ('UGV', 'TANK') or router is None:
         return False
     previous = getattr(agent, '_return_yield_attempt', -1e9)
-    if now - previous < 5:
+    cooldown = getattr(agent, '_return_yield_cooldown', 5.0)
+    if now - previous < cooldown:
         return False
     agent._return_yield_attempt = now
-    blockers = sorted((peer for peer in peers if peer_is_parked(peer)
-        and fleet.return_state.get(peer.pid, {}).get('status') == 'returned'
+    def may_be_evacuated(peer):
+        state = fleet.return_state.get(peer.pid, {}) or {}
+        if state.get('status') == 'returned':
+            return True
+        # Two returning ground bodies can stop nose-to-nose and neither is
+        # "returned", so the settled-body rule alone leaves both waiting for
+        # the 120 s progress timeout.  Let the lower pid claim right of way
+        # and ask the other to hold in a bay; the higher pid never issues the
+        # reverse request, so the pair cannot yield to each other forever.
+        return (state.get('status') == 'returning'
+                and state.get('stage') == 'yield_hold'
+                and peer.pid > agent.pid)
+
+    candidates = sorted((peer for peer in peers if peer_is_parked(peer)
+        and may_be_evacuated(peer)
         and math.dist((agent.x, agent.y), (peer.x, peer.y)) < 40),
         key=lambda peer: math.dist((agent.x, agent.y), (peer.x, peer.y)))
-    for blocker in blockers:
+    # Only a body that actually sits on the remaining route can be the
+    # standstill cause.  Parking clusters put a dozen returned peers within
+    # 40 m, and probing an evacuation route for each of them turned one
+    # approach into hundreds of full-map searches per retry.
+    follow = getattr(agent, 'follow', None)
+    path = [tuple(point[:2]) for point in (getattr(agent, 'path', None) or [])]
+    index = min(max(1, int(getattr(follow, 'index', 1))), len(path)) if path else 0
+    remaining = [(float(agent.x), float(agent.y))] + path[index:]
+    own_radius = float(envelope(agent)['footprint_radius_m'])
+    corridor_margin = RETURN_YIELD_CORRIDOR_MARGIN_M
+    blockers = []
+    for blocker in candidates:
+        required = (own_radius
+                    + float(envelope(blocker)['footprint_radius_m']) + 1.0)
+        if any(_segment_point_distance((blocker.x, blocker.y), first, second)
+               < required + corridor_margin
+               for first, second in zip(remaining, remaining[1:])):
+            blockers.append(blocker)
+    if not blockers:
+        agent._return_yield_cooldown = min(30.0, cooldown * 1.5)
+        return False
+    for blocker in blockers[:2]:
         provider = fleet.platforms[blocker.pid]
         profile = provider['return_profile']
         mover = AgentState(pid=blocker.pid, x=blocker.x, y=blocker.y,
             z=blocker.z, yaw=blocker.yaw, kind=blocker.kind,
             speed=profile['speed'], can_climb=False,motion_spec=profile.get('motion',{}))
         neighbors = [peer for peer in peers if peer.pid != blocker.pid] + [agent]
-        required = (envelope(agent)['footprint_radius_m']
-                    + envelope(blocker)['footprint_radius_m'] + 1)
+        required = (own_radius
+                    + float(envelope(blocker)['footprint_radius_m']) + 1.0)
         for radius in (12, 20, 30, 40):
-            for index in range(16):
-                angle = index*math.pi/8
+            def corridor_distance(angle_index):
+                angle = angle_index*math.pi/8
+                point = (blocker.x+radius*math.cos(angle),
+                         blocker.y+radius*math.sin(angle))
+                if len(remaining) < 2:
+                    return 0.0
+                return min(_segment_point_distance(point, first, second)
+                           for first, second in zip(remaining, remaining[1:]))
+
+            # Push the body toward the side that opens the most corridor
+            # first.  Moving it straight away from the waiting vehicle often
+            # means further along that same lane, where it blocks again.
+            angle_order = sorted((item for item in range(16)),
+                                 key=corridor_distance, reverse=True)
+            for angle_index in angle_order:
+                angle = angle_index*math.pi/8
                 target = (blocker.x+radius*math.cos(angle),
                           blocker.y+radius*math.sin(angle))
                 if math.dist(target, agent.target) < required:
@@ -112,8 +167,20 @@ def _request_return_yield(fleet, agent, peers, router, now):
                 proposed = [peer for peer in peers if peer.pid != blocker.pid]
                 proposed.append(SimpleNamespace(**dict(vars(blocker),
                     x=target[0], y=target[1], target=target)))
-                if not _bounded_peer_grid((agent.x,agent.y), tuple(agent.target),
-                                          agent, proposed, router):
+                corridor_clear = (
+                    len(remaining) > 1
+                    and all(_path_segment_free(agent, first, second,
+                                               proposed, router)
+                            for first, second in zip(remaining,
+                                                     remaining[1:])))
+                corridor_clear = corridor_clear and all(
+                    _segment_point_distance(target, first, second)
+                    >= required + corridor_margin
+                    for first, second in zip(remaining, remaining[1:]))
+                if (not corridor_clear
+                        and not _bounded_peer_grid(
+                            (agent.x, agent.y), tuple(agent.target),
+                            agent, proposed, router)):
                     continue
                 provider.pop('_return_agent', None)
                 provider.pop('_return_watch', None)
@@ -125,7 +192,9 @@ def _request_return_yield(fleet, agent, peers, router, now):
                 fleet.behavior_events.append(dict(kind='return_yield_started',
                     pid=blocker.pid, for_pid=agent.pid, target=list(target),
                     recorded_at_sim_s=now))
+                agent._return_yield_cooldown = 5.0
                 return True
+    agent._return_yield_cooldown = min(30.0, cooldown * 1.5)
     return False
 
 
@@ -943,6 +1012,14 @@ def step_return(fleet, pid, st, now, reserved):
                     else:
                         desired=0.0
                         agent._traffic_wait = getattr(agent, '_traffic_wait', 0.0) + .1
+                        # A stale certificate can keep replan_after_stop set
+                        # forever while recover_traffic keeps failing.  Try to
+                        # open the lane by moving a settled returned body; if
+                        # one moves, the recovery signature changes and the
+                        # next tick can replan instead of timing out.
+                        if agent._traffic_wait >= 3.0:
+                            _request_return_yield(fleet, agent, peers, router,
+                                                  motion_base+k*.1)
                 else:
                     desired=traffic_speed(fleet,agent,router,home,motion_base+k*.1)
                 escaping = bool(getattr(agent, '_traffic_escape_active', False))

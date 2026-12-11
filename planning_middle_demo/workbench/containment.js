@@ -795,24 +795,30 @@
 
     // 在位平台的监视范围与站位
     const roles = st.roles || {};
+    const missingSensor = [];
     (C.layers.units ? st.post_plan || [] : []).forEach((post) => {
       const agent = agentAt(post.pid, t);
       const onPost = agent ? onStation(st, post.pid, [agent.x, agent.y]) : false;
       const roleKind = String(post.role || '').split(':')[0];
-      if (onPost && roleKind !== 'intercept' && roleKind !== 'reserve') {
+      if (agent) {
+        const resolved = DisplayFormat.sensorRadiusFor(st, post.pid);
+        if (!resolved.radius_m) {
+          missingSensor.push(post.pid + '：' + (resolved.reason || '未解析半径'));
+        } else {
         const c = P([agent.x, agent.y]);
-        const r = Number(st.sensor_radii?.[post.pid] ?? st.sensor_radius_m ?? 35) * scale;
+        const r = resolved.radius_m * scale;
         ctx.beginPath();
         ctx.arc(c[0], c[1], r, 0, Math.PI * 2);
         ctx.fillStyle = DESKTOP_MODE
           ? (roleKind === 'air' ? 'rgba(31,111,195,0.05)' : 'rgba(79,134,184,0.05)')
-          : (roleKind === 'air' ? 'rgba(37,99,235,0.06)' : 'rgba(13,148,136,0.07)');
+          : (roleKind === 'air' ? 'rgba(37,99,235,0.06)' : (onPost ? 'rgba(13,148,136,0.07)' : 'rgba(13,148,136,0.035)'));
         ctx.fill();
         ctx.strokeStyle = DESKTOP_MODE
           ? (roleKind === 'air' ? 'rgba(31,111,195,0.26)' : 'rgba(79,134,184,0.22)')
-          : (roleKind === 'air' ? 'rgba(37,99,235,0.32)' : 'rgba(13,148,136,0.26)');
+          : (roleKind === 'air' ? 'rgba(37,99,235,0.32)' : (onPost ? 'rgba(13,148,136,0.26)' : 'rgba(13,148,136,0.14)'));
         ctx.lineWidth = 1;
         ctx.stroke();
+        }
       }
       const q = P(post.point);
       ctx.beginPath();
@@ -820,6 +826,12 @@
       ctx.fillStyle = onPost ? COLORS.post : '#94a3b8';
       ctx.fill();
     });
+    if (missingSensor.length) {
+      const kp = P(st.center || st.posts?.[0] || [0, 0]);
+      ctx.fillStyle = '#a8442f';
+      ctx.font = '10px "Segoe UI","Microsoft YaHei"';
+      ctx.fillText('无监视范围 · ' + missingSensor.slice(0, 2).join('；'), kp[0] + 8, kp[1] + 18);
+    }
 
     // 目标轨迹与当前位姿：只留最近 12 s 的一小段尾迹，不画长直线
     const events = (C.data.events || []);

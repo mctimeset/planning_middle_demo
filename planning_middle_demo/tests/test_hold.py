@@ -34,6 +34,8 @@ KEY = [0.0, 40.0]
 POSITIONS = [dict(id="P1", point=[0.0, 72.0], facing_deg=0.0, min_units=1),
              dict(id="P2", point=[40.0, 40.0], facing_deg=90.0, min_units=1),
              dict(id="P3", point=[22.0, 14.0], facing_deg=150.0, min_units=1)]
+POSITIONS4 = POSITIONS + [
+    dict(id="P4", point=[-20.0, 28.0], facing_deg=220.0, min_units=1)]
 THREATS = [dict(id="N", bearing_deg=0.0, width_deg=70.0),
            dict(id="E", bearing_deg=90.0, width_deg=60.0)]
 
@@ -226,6 +228,14 @@ class HoldDecompositionTests(unittest.TestCase):
         roles = [s.role for s in decompose(scenario)]
         self.assertEqual(roles, ["post:P1", "reserve:standby",
                                  "relay:standby"])
+
+    def test_explicit_post_reduction_marks_optional_seat(self):
+        params = _base_params(roles={"post": 2, "reserve": 1})
+        scenario = parse_message(_message(params), _formation())
+        data = to_v2_dict(scenario)
+        behavior = data["jobs"][0]["_behavior"]
+        self.assertEqual(behavior["optional_posts"], ["P3"])
+        self.assertIn("降编", behavior["post_vacancy_reason"])
 
     def test_legacy_defense_positions_unchanged(self):
         params = {"hold_duration_s": 60,
@@ -828,6 +838,84 @@ class HoldBehaviorTests(unittest.TestCase):
                     if it["id"] == "key_point_coverage")
         self.assertTrue(item["required"])
         self.assertFalse(item["ok"])
+
+
+class HoldSeatCoverageTests(unittest.TestCase):
+    """Every declared post seat must be filled or explicitly waived."""
+
+    def test_missing_required_post_fails_even_when_min_on_post_is_met(self):
+        behavior = _behavior(
+            pids=["U1", "U2", "U3"],
+            pid_roles={"U1": "post:P1", "U2": "post:P2",
+                       "U3": "post:P3"},
+            positions=[dict(p) for p in POSITIONS4],
+            min_on_post=3,
+            post_reassign_after_s=999,
+            enemy_events=[dict(t_s=1, kind="probe", direction="N")])
+        _run(behavior, steps=80)
+        result = _result(behavior)
+        self.assertEqual(result["verdict"], "failed")
+        item = next(it for it in result["items"]
+                    if it["id"] == "post_coverage")
+        self.assertTrue(item["required"])
+        self.assertFalse(item["ok"])
+        self.assertEqual((item["value"], item["target"]), (3, 4))
+        self.assertIn("P4", item["note"])
+        self.assertIn("post_unfilled", _kinds(behavior))
+        self.assertEqual(result["metrics"]["unfilled_posts"], ["P4"])
+        self.assertEqual(result["metrics"]["unassigned_subtasks"], 1)
+
+    def test_assigned_but_never_arrived_post_is_audited_with_distance(self):
+        behavior = _behavior(
+            min_on_post=2,
+            post_reassign_after_s=999,
+            enemy_events=[dict(t_s=1, kind="probe", direction="N")])
+        _run(behavior, steps=180, hold={"U2"},
+             start={"U2": [200.0, 200.0]})
+        result = _result(behavior)
+        self.assertEqual(result["verdict"], "failed")
+        self.assertEqual(result["metrics"]["unfilled_posts"], ["P2"])
+        row = next(event for event in behavior.history
+                   if event["kind"] == "post_unfilled"
+                   and event["post_id"] == "P2")
+        self.assertEqual(row["assigned_pid"], "U2")
+        self.assertIn("未到位", row["reason"])
+        self.assertGreater(row["last_distance_m"], 100.0)
+
+    def test_explicit_post_reduction_is_reported_as_rule_based_vacancy(self):
+        behavior = _behavior(
+            pids=["U1", "U2", "U3", "U4"],
+            pid_roles={"U1": "post:P1", "U2": "post:P2",
+                       "U3": "post:P3", "U4": "reserve:standby"},
+            positions=[dict(p) for p in POSITIONS4],
+            optional_posts=["P4"],
+            post_vacancy_reason="按显式 roles.post=3 降编，阵位留空",
+            min_on_post=3,
+            enemy_events=[dict(t_s=1, kind="probe", direction="N")])
+        _run(behavior, steps=80)
+        result = _result(behavior)
+        self.assertNotEqual(result["verdict"], "failed")
+        item = next(it for it in result["items"]
+                    if it["id"] == "post_coverage")
+        self.assertTrue(item["ok"])
+        self.assertIn("按规则留空", item["note"])
+        self.assertEqual(result["metrics"]["unfilled_posts"], [])
+        self.assertEqual(result["metrics"]["optional_posts"], ["P4"])
+
+    def test_reserve_reassignment_fills_vacant_post(self):
+        behavior = _behavior(
+            pids=["U1", "U2", "U3"],
+            pid_roles={"U1": "post:P1", "U2": "post:P3",
+                       "U3": "reserve:standby"},
+            min_on_post=2,
+            post_reassign_after_s=1)
+        _run(behavior, steps=6)
+        self.assertIn("post_reassigned", _kinds(behavior))
+        row = next(event for event in behavior.history
+                   if event["kind"] == "post_reassigned")
+        self.assertEqual((row["post_id"], row["incoming"]), ("P2", "U3"))
+        self.assertTrue(behavior.post_ever_manned["P2"])
+        self.assertEqual(behavior.post_owner["P2"], "U3")
 
 
 # ----------------------------------------------------------------------

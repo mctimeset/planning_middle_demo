@@ -746,31 +746,28 @@
     // 探测圈：圆心跟着**在位平台**的实时位置走，不是画在计划阵位点上。
     // 静态画在阵位上会骗人——T+0 全员还在集结地时图上就已经"有覆盖"了。
     // 没有人在位的阵位不画圈，缺口因此是看得见的（与覆盖判据同一口径）。
-    const sensorR = (Number(st.sensor_radius_m) || 0) * scale;
-    const suppressedAt = (postId, now) => {
-      let sup = false;
-      for (const e of (C.data.events || [])) {
-        if (e.post_id !== postId || (e.t || 0) > now) continue;
-        if (e.kind === 'post_suppressed') sup = true;
-        else if (e.kind === 'post_restored') sup = false;
+    // 每个已下发平台都按自己的解析半径画圈；席位空缺不再连带隐藏
+    // 其他平台的感知能力。没有半径的平台在图上给出明确原因。
+    const missingSensor = [];
+    for (const pid of (st.pids || Object.keys(st.sensor_radii || {}))) {
+      const resolved = DisplayFormat.sensorRadiusFor(st, pid);
+      const a = agentAt(pid, t);
+      if (!resolved.radius_m || !a || !Number.isFinite(a.x)) {
+        missingSensor.push(no(pid) + '：' + (resolved.reason || '平台未出动'));
+        continue;
       }
-      return sup;
-    };
-    if (sensorR > 0) {
-      for (const position of (st.positions || [])) {
-        const pid = occupantAt(position.id, t);
-        if (!pid) continue;
-        if (suppressedAt(position.id, t)) continue;   // 被压制的阵位不算覆盖
-        const a = agentAt(pid, t);
-        if (!a || !Number.isFinite(a.x)) continue;
-        const q = P([a.x, a.y]);
-        ctx.beginPath();
-        const platformSensorR = Number(st.sensor_radii?.[pid] ?? st.sensor_radius_m ?? 0) * scale;
-        ctx.arc(q[0], q[1], platformSensorR, 0, Math.PI * 2);
-        ctx.strokeStyle = COLORS.post + '48';
-        ctx.lineWidth = 1.1;
-        ctx.stroke();
-      }
+      const q = P([a.x, a.y]);
+      ctx.beginPath();
+      ctx.arc(q[0], q[1], resolved.radius_m * scale, 0, Math.PI * 2);
+      ctx.strokeStyle = COLORS.post + '48';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
+    if (missingSensor.length) {
+      placeLabel('无探测圈 · ' + missingSensor.slice(0, 2).join('；') +
+                 (missingSensor.length > 2 ? ' 等' : ''),
+                 P(st.key_point)[0], P(st.key_point)[1] - 26,
+                 COLORS.postOff);
     }
     // 空中观察席的盘旋航线（这是固定航线，画在要点为圆心的位置才是对的）
     if ((st.air_units || []).length) {

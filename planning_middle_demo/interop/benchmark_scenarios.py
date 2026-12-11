@@ -211,6 +211,9 @@ def _complex_tasks() -> List[Dict[str, Any]]:
 
     hold = _base_task("key_point_hold.message.json", "BENCH-HLD")
     hold["priority"] = 2
+    from .random_tasks import _translate_task
+    previous = hold['target']['key_point']
+    _translate_task(hold, 140.0 - previous[0], 10.0 - previous[1])
     hold["target"]["key_point"] = [140, 10]
     hold["params"].update(
         air_unit="QUAV-41",

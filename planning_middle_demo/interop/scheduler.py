@@ -647,11 +647,12 @@ class Planner(object):
                                  platforms: List[Platform]):
         """Limit cooperative-group A* calls while retaining a full fallback.
 
-        Pinned quota rows evaluate the nearest ``seats + 1`` vehicles of their
-        class. Unpinned rows evaluate a mixed pool containing the nearest two
-        vehicles of every available class plus enough nearest overall
+        Pinned quota rows evaluate the earliest ``seats + 1`` vehicles of their
+        class. Unpinned rows evaluate a mixed pool containing the earliest two
+        vehicles of every available class plus enough earliest overall
         candidates to fill the group. The caller rebuilds the complete matrix
-        whenever this pool cannot fill every seat.
+        whenever this pool cannot fill every seat. Arrival bounds include both
+        the current commitment end and travel at each platform's own speed.
         """
         if not group:
             return None
@@ -665,7 +666,9 @@ class Planner(object):
             state = self.states[platforms[column].unit_id]
             current = (state.position[0] * scale,
                        state.position[1] * scale)
-            return (min(math.dist(current, target) for target in targets),
+            distance = min(math.dist(current, target) for target in targets)
+            arrival = state.free_s + distance / max(platforms[column].speed_mps, 1e-9)
+            return (arrival, distance,
                     platforms[column].unit_id)
 
         pinned = [getattr(item, 'pinned_class', None) for item in group]

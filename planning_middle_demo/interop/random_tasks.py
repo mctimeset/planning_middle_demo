@@ -735,8 +735,35 @@ def task_reachability(scenario):
         parent = replace(originals[task['task_id']], target=task['target'],
                          params=task.get('params') or {})
         scene = replace(scenario, tasks=[parent])
+        scene._task_access_router = router
+        slots = decompose(scene)
+        if parent.task_type == 'T-PTL':
+            from .templates import patrol_has_loop, patrol_loop
+            if patrol_has_loop(parent):
+                from city_nav import NavMap
+                from behaviors import PatrolBehavior
+                _, checkpoints, _ = patrol_loop(parent)
+                ground = {}
+                for unit in scenario.platforms:
+                    if (not unit.is_air and unit.status == 'READY'
+                            and any(gate_platform(unit, slot, scene, obstacle_index)[0]
+                                    for slot in slots)):
+                        ground.setdefault(unit.platform_class, unit)
+                nav = NavMap((router.x0, router.y0, router.x1, router.y1), [])
+                nav.route_router = router
+                probe = PatrolBehavior(
+                    dict(job_id=parent.task_id, pos=list(checkpoints[0])),
+                    nav, list(ground),
+                    dict(parent.params, waypoints=checkpoints))
+                probe.set_platform_caps({kind: dict(kind=kind, can_climb=False)
+                                         for kind in ground})
+                for kind, unit in ground.items():
+                    route = probe.ground_routes.get(kind)
+                    if (not route or probe._ground_route_blocked.get(kind)
+                            or not router.connected_points(unit.position, route[0], unit)):
+                        return False
         rows = []
-        for slot in decompose(scene):
+        for slot in slots:
             eligible = [unit for unit in scenario.platforms
                         if gate_platform(unit, slot, scene, obstacle_index)[0]]
             # Placement cannot repair a missing capability/class or an
