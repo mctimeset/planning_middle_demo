@@ -189,10 +189,23 @@ def _request_return_yield(fleet, agent, peers, router, now):
                 provider.pop('_return_watch', None)
                 if provider.get('_mission_budget'):
                     provider['_mission_budget'].pause_until(now)
+                passage_next = next((point for point in remaining[1:]
+                                     if math.dist(point, remaining[0]) > 1e-6),
+                                    tuple(agent.target))
+                passage_length = math.dist(remaining[0], passage_next)
+                if passage_length <= 1e-9:
+                    continue
+                passage_direction = ((passage_next[0]-remaining[0][0])/passage_length,
+                                     (passage_next[1]-remaining[0][1])/passage_length)
                 fleet.return_state[blocker.pid] = dict(status='returning',
                     home=list(fleet.home[blocker.pid]), yield_for=agent.pid,
-                    yield_target=list(target), yield_path=path, stage='yield_approach')
-                fleet.behavior_events.append(dict(kind='return_yield_started',
+                    yield_target=list(target), yield_path=path, stage='yield_approach',
+                    passage_start=list(remaining[0]), passage_direction=passage_direction,
+                    passage_clearance=required)
+                passage_request = fleet.return_state.get(agent.pid, {}).get('status') not in (
+                    'returning', 'returned', 'recovered', 'failed', 'lost')
+                fleet.behavior_events.append(dict(
+                    kind='return_passage_yield_started' if passage_request else 'return_yield_started',
                     pid=blocker.pid, for_pid=agent.pid, target=list(target),
                     recorded_at_sim_s=now))
                 agent._return_yield_cooldown = 5.0
@@ -721,13 +734,27 @@ def step_return(fleet, pid, st, now, reserved):
     state=fleet.return_state.get(pid)
     if state and state.get('stage') == 'yield_hold':
         requested = fleet.return_state.get(state['yield_for'], {})
-        if requested.get('status') not in ('returned', 'recovered', 'failed', 'lost'):
+        peer_terminal = requested.get('status') in ('returned', 'recovered', 'failed', 'lost')
+        peer = fleet.platforms.get(state['yield_for'])
+        passage_start = state.get('passage_start')
+        passage_direction = state.get('passage_direction')
+        passage_clearance = state.get('passage_clearance')
+        passed = peer is None
+        if peer and passage_start and passage_direction and passage_clearance is not None:
+            passed = ((float(peer['pos'][0])-float(passage_start[0]))*passage_direction[0]
+                      + (float(peer['pos'][1])-float(passage_start[1]))*passage_direction[1]
+                      > float(passage_clearance))
+        if not peer_terminal and not passed:
             if st.get('_mission_budget'):
                 st['_mission_budget'].pause_until(now)
             return True
         fleet.return_state.pop(pid, None)
         st.pop('_return_agent', None)
         st.pop('_return_watch', None)
+        fleet.behavior_events.append(dict(kind='return_yield_finished', pid=pid,
+            for_pid=state['yield_for'],
+            reason='peer_terminal' if peer_terminal else 'passage_clear',
+            recorded_at_sim_s=now))
         state = None
     if state and state['status'] != 'returning':
         if state.get('motion_stopped') and st.get('_mission_budget') is not None:
@@ -782,7 +809,9 @@ def step_return(fleet, pid, st, now, reserved):
                         center=[round(value, 3) for value in landing_center],
                         radius_m=round(landing_radius, 3),
                         recovery_altitude_m=recovery_altitude))
-                yield_fields = {key: state[key] for key in ('yield_for', 'yield_target')
+                yield_fields = {key: state[key] for key in (
+                    'yield_for', 'yield_target', 'passage_start',
+                    'passage_direction', 'passage_clearance')
                                 if state and key in state}
                 from formation_motion import recovery_path
                 path=((state.get('yield_path') if state else None)
