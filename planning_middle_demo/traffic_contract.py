@@ -1001,6 +1001,11 @@ class Traffic:
                       max(position[0],sweep[2]),max(position[1],sweep[3])) if sweep else (
                           position[0],position[1],position[0],position[1])
             radius=subject.traffic_radius+other.traffic_radius
+            if kind == other_kind == 'QUAV':
+                # The broad phase must contain the narrow phase's operating
+                # separation, including the no-altitude-exemption policy.
+                from quad_coordination import pair_spacing
+                radius=max(radius,pair_spacing(subject,other))
             if (own_box[0]>peer_box[2]+radius or peer_box[0]>own_box[2]+radius
                     or own_box[1]>peer_box[3]+radius or peer_box[1]>own_box[3]+radius):
                 continue

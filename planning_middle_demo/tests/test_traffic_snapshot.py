@@ -31,6 +31,18 @@ def reference_check(traffic,pid,kind,t,dt,a,b,exclude):
 
 
 class TrafficSnapshotTests(unittest.TestCase):
+    def test_quad_broad_phase_keeps_operating_gap_with_different_altitudes(self):
+        fleet=SimpleNamespace(platforms={
+            'own':dict(pos=(0,0),z=30,yaw=0,
+                       return_profile=dict(kind='QUAV',speed=4,enforce_profiles=True)),
+            'peer':dict(pos=(8,0),z=50,yaw=0,
+                        return_profile=dict(kind='QUAV',speed=4,enforce_profiles=True))})
+        traffic=Traffic(fleet)
+        pose=(0,0,30,0)
+        self.assertEqual(reference_check(traffic,'own','QUAV',0,.1,pose,pose,()),'peer')
+        with self.assertRaises(TrafficConflict):
+            traffic.check('own','QUAV',0,.1,pose,pose)
+
     def test_custom_envelopes_and_replaced_motion_reach_direct_checks(self):
         from interop.platform_profiles import motion_spec_for
         fleet=SimpleNamespace(platforms={})
