@@ -204,10 +204,14 @@ def _request_return_yield(fleet, agent, peers, router, now):
                     passage_clearance=required)
                 passage_request = fleet.return_state.get(agent.pid, {}).get('status') not in (
                     'returning', 'returned', 'recovered', 'failed', 'lost')
-                fleet.behavior_events.append(dict(
-                    kind='return_passage_yield_started' if passage_request else 'return_yield_started',
+                yield_event = dict(
+                    kind='return_yield_started',
                     pid=blocker.pid, for_pid=agent.pid, target=list(target),
-                    recorded_at_sim_s=now))
+                    recorded_at_sim_s=now)
+                fleet.behavior_events.append(yield_event)
+                if passage_request:
+                    fleet.behavior_events.append(dict(
+                        yield_event, kind='return_passage_yield_started'))
                 agent._return_yield_cooldown = 5.0
                 return True
     agent._return_yield_cooldown = min(30.0, cooldown * 1.5)

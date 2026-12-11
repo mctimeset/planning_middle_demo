@@ -766,6 +766,22 @@ class FormationReturns:
                 update_wait_motion(agent)
                 if stoppable:
                     desired=safe_speed(agent,peers,speed,.1)
+                    if (agent.kind in ('UGV', 'TANK')
+                            and desired <= .05
+                            and abs(agent.ground_v) <= .05):
+                        agent._formation_stall_s = (
+                            getattr(agent, '_formation_stall_s', 0.0) + .1)
+                    else:
+                        agent._formation_stall_s = 0.0
+                    if agent._formation_stall_s >= self.wait_limit_s:
+                        # The plan only certifies the static map.  If a live
+                        # body settles across it and does not clear within the
+                        # assembly grace period, hand the member back to the
+                        # ordinary return controller so it can search around
+                        # the obstruction without holding the whole crew for
+                        # the much longer transit timeout.
+                        raise ConstraintViolation(
+                            'formation_return_no_progress')
                     advance_stoppable(agent,.1,desired,
                         segment_free=segment_checker(router,agent),
                         context=('formation',crew['id'],phase))
