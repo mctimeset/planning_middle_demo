@@ -1,12 +1,17 @@
 """Standalone, offline replay of measured A/B/integrated positions."""
+import argparse
 import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/'.work/integration_20261211'
+parser = argparse.ArgumentParser()
+parser.add_argument('--integrated-fixtures', type=Path)
+parser.add_argument('--out', type=Path)
+args = parser.parse_args()
 data = {}
 for label in ('A','B','integrated'):
-    directory = OUT/'fixtures'/label
+    directory = args.integrated_fixtures if label == 'integrated' and args.integrated_fixtures else OUT/'fixtures'/label
     fixed = json.loads((directory/'fixed_wing_tracks.json').read_text(encoding='utf-8'))
     cases = dict(fixed=[dict(t=index+1,agents={pid:points[index] for pid,points in fixed.items()})
                         for index in range(min(map(len,fixed.values())))])
@@ -64,6 +69,6 @@ function draw(){const t=Number(slider.value);stamp.value=t.toFixed(1)+' s';
 picker.onchange=reset;slider.oninput=draw;document.querySelector('#play').onclick=()=>{playing=!playing;document.querySelector('#play').textContent=playing?'暂停':'播放'};
 function tick(now){if(playing){slider.value=Math.min(Number(slider.max),Number(slider.value)+(now-last)/1000*Number(document.querySelector('#rate').value));draw();if(Number(slider.value)>=Number(slider.max)){playing=false;document.querySelector('#play').textContent='播放'}}last=now;requestAnimationFrame(tick)}
 reset();requestAnimationFrame(tick);</script></html>'''.replace('PAYLOAD',payload)
-target=OUT/'focused-replay.html'
+target=args.out or OUT/'focused-replay.html'
 target.write_text(html,encoding='utf-8')
 print(target)

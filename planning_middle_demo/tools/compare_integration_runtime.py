@@ -38,7 +38,10 @@ def helper(name, source):
     return module
 
 
-def fixtures(label):
+def fixtures(label, output=None):
+    directory = Path(output).resolve() if output else OUT/'fixtures'/label
+    if output and directory.exists():
+        raise FileExistsError('Choose a new fixture output directory: ' + str(directory))
     random.seed(20261211)
     sys.path.insert(0, str(code_root(label) / 'planning_middle_demo'))
     import behavior_runtime
@@ -68,9 +71,9 @@ def fixtures(label):
         self_crossings={pid: air._self_crossings(points) for pid,points in planar.items()},
         reverse_legs={pid: air._reverse_legs(points) for pid,points in planar.items()},
         expected_horizontal_m=air._safety_separation())
-    save(OUT/'fixtures'/label/'fixed_wing_tracks.json', tracks)
+    save(directory/'fixed_wing_tracks.json', tracks)
     quad_result = quad.measure()
-    save(OUT/'fixtures'/label/'quad_tracks.json', quad_result.pop('samples'))
+    save(directory/'quad_tracks.json', quad_result.pop('samples'))
     result['quad'] = quad_result
     with contextlib.redirect_stdout(io.StringIO()):
         try:
@@ -79,8 +82,8 @@ def fixtures(label):
             result['containment_script_error'] = repr(error)
     runner = runners[-1]
     behavior = runner.behavior
-    save(OUT/'fixtures'/label/'containment_tracks.json', runner.samples)
-    save(OUT/'fixtures'/label/'containment_events.json', behavior.history)
+    save(directory/'containment_tracks.json', runner.samples)
+    save(directory/'containment_events.json', behavior.history)
     ring = [math.dist(row['agents']['p7'][:2], getattr(behavior,'air_orbit_center',behavior.center))
             for row in runner.samples]
     result['containment_actual'] = dict(
@@ -120,11 +123,11 @@ def fixtures(label):
     report, audit = simulate(data, mode='normal', motion='real', behavior=True,
                                   avoid=True, nav=nav_from_scenario(scene),
                                   planner=planner,K=1,max_ticks=600,after_tick=record)
-    save(OUT/'fixtures'/label/'waves_tracks.json', positions)
-    save(OUT/'fixtures'/label/'waves_report.json', report)
-    save(OUT/'fixtures'/label/'waves_audit.json', audit)
-    save(OUT/'fixtures'/label/'waves_message.json', message)
-    save(OUT/'fixtures'/label/'waves_formation.json', formation)
+    save(directory/'waves_tracks.json', positions)
+    save(directory/'waves_report.json', report)
+    save(directory/'waves_audit.json', audit)
+    save(directory/'waves_message.json', message)
+    save(directory/'waves_formation.json', formation)
     first = {pid for row in audit if row.get('kind')=='job_dispatched'
              and row.get('job_id') in ('A1','A2','A3') for pid in row.get('pids',[])}
     second = {pid for row in audit if row.get('kind')=='job_dispatched'
@@ -143,7 +146,7 @@ def fixtures(label):
         formation_events=[row for row in audit
                           if str((row.get('event') or {}).get('kind','')).startswith('formation_')],
         recorded_seconds=len(positions))
-    save(OUT/'fixtures'/label/'metrics.json', result)
+    save(directory/'metrics.json', result)
     print(json.dumps(result, ensure_ascii=False), flush=True)
 
 
@@ -182,8 +185,9 @@ if __name__ == '__main__':
     parser.add_argument('action',choices=('fixture','pipeline','workers'))
     parser.add_argument('--label',default='integrated')
     parser.add_argument('--labels',nargs='+',default=['A','B','integrated'])
+    parser.add_argument('--out',help='Separate fixture output directory; existing evidence is preserved.')
     args=parser.parse_args()
     if args.action=='fixture':
-        fixtures(args.label)
+        fixtures(args.label,args.out)
     else:
         sys.exit(pipeline(args.labels,worker=args.action=='workers'))

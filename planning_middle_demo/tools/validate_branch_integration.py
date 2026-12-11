@@ -139,7 +139,12 @@ if __name__ == '__main__':
     parser.add_argument('--label', default='integrated')
     parser.add_argument('--labels', nargs='+', default=['A', 'B', 'integrated'])
     parser.add_argument('--full', action='store_true')
+    parser.add_argument('--evidence', type=Path, help='Separate evidence directory.')
+    parser.add_argument('--include-module', action='append', default=[])
     args = parser.parse_args()
+    if args.evidence:
+        EVIDENCE = args.evidence.resolve()
+    MODULES.extend(args.include_module)
     if args.action == 'prepare':
         prepare()
     elif args.action == 'test':
