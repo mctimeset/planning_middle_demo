@@ -205,8 +205,18 @@ def separated(a0,a1,kind_a,b0,b1,kind_b):
         rules = policy()
         vertical = max(vertical, float(rules.get('vertical_m', 10.0))) if rules.get('allow_vertical_layers', False) else math.inf
         initial = math.dist(a0[:2], b0[:2])
-        if (initial < required and
-                (getattr(kind_a, '_quad_recovering', False) or getattr(kind_b, '_quad_recovering', False))):
+        # A QUAV pair that is already inside the required horizontal spacing
+        # cannot be repaired by holding both bodies in place.  Permit only the
+        # lower pid to rotate and depart without reducing the current swept
+        # separation; the higher pid continues to yield.  This preserves the
+        # 12 m policy while giving an already crowded pair one deterministic,
+        # non-worsening exit instead of a symmetric traffic_yield deadlock.
+        if initial < required:
+            first_pid = getattr(kind_a, 'pid', None)
+            second_pid = getattr(kind_b, 'pid', None)
+            if (first_pid is not None and second_pid is not None
+                    and str(first_pid) > str(second_pid)):
+                return False
             final = math.dist(a1[:2], b1[:2])
             return final >= initial - 1e-9 and swept_distance(a0, a1, b0, b1) >= initial - 1e-9
     za0,za1=(a0[2],a1[2]) if air_a else (float(ea['height_m'])/2,)*2
@@ -387,10 +397,17 @@ def _outside_speed_horizon(agent,other,wanted,v,deceleration,radius,dt):
 
 def safe_speed(agent,others,wanted,dt=.1):
     """Brake for bodies ahead; priority resolves predicted crossing conflicts."""
+    priority_protected = set()
     if getattr(agent, 'kind', None) == 'QUAV':
-        from quad_coordination import speed_limit
+        from quad_coordination import priority_yields, speed_limit
         others = list(others)
         wanted = speed_limit(agent, others, wanted, dt)
+        if (getattr(agent, '_quad_yield_escape', False)
+                or getattr(agent, '_traffic_escape_active', False)):
+            # The escape path itself is certified against the moving envelope
+            # by continuous_motion.segment_checker.  Do not let the old
+            # right-of-way loop immediately veto that collision-checked path.
+            return max(0.0, float(wanted))
     from continuous_motion import braking_deceleration
     own=(agent.x,agent.y,agent.z,agent.yaw)
     limits=limits_for(agent,agent.speed)
@@ -409,6 +426,18 @@ def safe_speed(agent,others,wanted,dt=.1):
         radius=e['footprint_radius_m']+f['footprint_radius_m']+.25
         if _outside_speed_horizon(agent,other,wanted,v,deceleration,radius,dt):
             continue
+        if agent.kind == 'QUAV' and other.kind == 'QUAV':
+            # The same asymmetric pid order used by QUAV station keeping is
+            # authoritative inside the close horizon.  Otherwise the generic
+            # oncoming/crossing rules can override that order and make both
+            # bodies yield to one another, freezing a patrol until timeout.
+            if priority_yields(agent, other):
+                allowed = 0.0
+                agent._quad_yield_for = other.pid
+                agent._traffic_last_blocker = other.pid
+                continue
+            if priority_yields(other, agent):
+                priority_protected.add(other.pid)
         other_v=getattr(other,'ground_v',0.0) if limits_for(other,other.speed).can_pivot else getattr(other,'air_v',0.0)
         peer_target=getattr(other,'target',None)
         peer_parked = peer_is_parked(other)
@@ -450,7 +479,8 @@ def safe_speed(agent,others,wanted,dt=.1):
         vy=direction[1]*max(v,wanted*.25)-math.sin(other.yaw)*other_v
         norm=vx*vx+vy*vy
         yields=right_of_way(agent,other,dx,dy)
-        if norm>1e-9 and yields and not peer_parked:
+        if (norm>1e-9 and yields and not peer_parked
+                and other.pid not in priority_protected):
             t=(dx*vx+dy*vy)/norm
             horizon=max(4.0,v/max(deceleration,.01)+radius/max(v,1.0))
             if 0<t<horizon and math.hypot(dx-vx*t,dy-vy*t)<radius:
@@ -589,14 +619,21 @@ def local_detour(agent,others,router):
         # If the merged leg re-enters a parked endpoint's brake cone the
         # escape stalls again at the same standstill; keep the original
         # driveable waypoints in that case instead of the shorter polyline.
-        if all(safe_speed(SimpleNamespace(
+        escape_checked = (
+            getattr(agent, '_quad_yield_escape', False)
+            or getattr(agent, '_traffic_escape_active', False)
+        )
+        driveable = escape_checked or all(
+            safe_speed(SimpleNamespace(
                 pid=agent.pid, kind=agent.kind, speed=agent.speed,
                 x=a[0], y=a[1], z=agent.z,
                 yaw=math.atan2(b[1]-a[1], b[0]-a[0]),
                 ground_v=0.0, air_v=0.0, target=agent.target),
                 blockers, agent.speed, 0.1) > 0.05
-                for a, b in zip(simplified, simplified[1:])
-                if math.dist(a, b) > 1e-7):
+            for a, b in zip(simplified, simplified[1:])
+            if math.dist(a, b) > 1e-7
+        )
+        if driveable:
             path = simplified
         agent.path = [(float(point[0]), float(point[1])) for point in path]
         agent.follow.index = 1
@@ -972,6 +1009,10 @@ class Traffic:
             cached=(kind,spec,SimpleNamespace(kind=kind,motion_spec=spec or {}))
             cached[2].traffic_radius=float(envelope(cached[2])['footprint_radius_m'])
             self._motion_subjects[pid]=cached
+        # Narrow QUAV separation uses the same deterministic pid right-of-way
+        # as the task controller.  Keep the return-side traffic subjects
+        # identifiable even though their poses are interpolated from rows.
+        cached[2].pid=pid
         return cached[2]
 
     def _pose_at(self,pid,st,at_s):

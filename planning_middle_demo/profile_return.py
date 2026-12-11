@@ -72,8 +72,129 @@ def traffic_speed(fleet,agent,router,target,t):
             mode='traffic_stall_detour'))
         desired=safe_speed(agent,peers,agent.speed)
     elif agent._traffic_wait >= 3.0:
-        _request_return_yield(fleet, agent, peers, router, t)
+        if not _request_return_yield(fleet, agent, peers, router, t):
+            if _start_return_escape(fleet, agent, peers, router, t):
+                desired=agent.speed
     return desired
+
+
+def _start_return_escape(fleet, agent, peers, router, now):
+    """Start a certified local retreat after repeated recovery failures.
+
+    A returning body can fall back from a formation inside a peer's routing
+    buffer.  The ordinary rejoin planner then has to certify both the
+    departure and the complete continuation, and can keep rejecting the pair
+    even after the blocking body has moved away.  This retreat certifies only
+    the short departure.  On completion the normal return planner resumes
+    from the new pose, so the platform still reaches its actual home.
+    """
+    from traffic_contract import _path_segment_free
+    if (agent.kind not in ('UGV', 'TANK') or router is None
+            or not getattr(agent, 'path', None)
+            or getattr(agent, 'follow', None) is None):
+        return False
+    previous = getattr(agent, '_return_escape_attempt', -1e9)
+    if now - previous < 3.0:
+        return False
+    agent._return_escape_attempt = now
+
+    start = (float(agent.x), float(agent.y))
+    target = getattr(agent, 'target', None)
+    headings = []
+    if target is not None and math.dist(start, target[:2]) > 1e-6:
+        headings.append(math.atan2(target[1]-start[1], target[0]-start[0]))
+
+    # Retreat away from the closest blockers first.  Also probe around the
+    # original return heading so a platform is not trapped in a narrow queue
+    # where the nearest body is already behind it.
+    close = sorted(peers, key=lambda peer: math.dist(
+        start, (float(peer.x), float(peer.y))))[:3]
+    for peer in close:
+        dx, dy = start[0]-float(peer.x), start[1]-float(peer.y)
+        if math.hypot(dx, dy) > 1e-6:
+            headings.append(math.atan2(dy, dx))
+    if not headings:
+        headings.append(agent.yaw)
+    headings.extend(heading + offset for heading in list(headings)
+                    for offset in (-math.pi/2, math.pi/2, math.pi))
+
+    seen = set()
+    ordered_headings = []
+    for heading in headings:
+        marker = int(round(math.atan2(math.sin(heading),
+                                      math.cos(heading))*1e5))
+        if marker not in seen:
+            seen.add(marker)
+            ordered_headings.append(heading)
+
+    for radius in (8.0, 12.0, 18.0, 24.0, 32.0):
+        for heading in ordered_headings:
+            escape = (
+                start[0] + radius*math.cos(heading),
+                start[1] + radius*math.sin(heading),
+            )
+            candidates = []
+            try:
+                routed = router.route(
+                    start, escape, False, platform=agent).path
+            except ValueError:
+                routed = None
+            if routed:
+                candidates.append(routed)
+            candidates.append([start, escape])
+            for candidate in candidates:
+                path = []
+                for point in candidate:
+                    point = (float(point[0]), float(point[1]))
+                    if not path or math.dist(path[-1], point) > 1e-7:
+                        path.append(point)
+                if len(path) < 2 or math.dist(path[-1], start) < 1.0:
+                    continue
+                if not all(_path_segment_free(
+                        agent, first, second, peers, router)
+                        for first, second in zip(path, path[1:])):
+                    continue
+                agent.path = [list(point) for point in path]
+                agent.follow.index = 1
+                agent.follow.done = False
+                if hasattr(agent.follow, 'replan'):
+                    agent.follow.replan = False
+                agent.replan_after_stop = False
+                agent._traffic_escape_active = True
+                agent._return_escape_active = True
+                agent._traffic_recovery = None
+                agent._traffic_wait = 0.0
+                fleet.behavior_events.append(dict(
+                    kind='return_escape_started', pid=agent.pid,
+                    recorded_at_sim_s=now, target=list(escape),
+                    path=agent.path,
+                ))
+                return True
+    return False
+
+
+def _resume_return_after_escape(agent, router):
+    """Replace a completed escape leg with a fresh route to the real home."""
+    if not getattr(agent, '_return_escape_active', False):
+        return False
+    target = getattr(agent, 'target', None)
+    if target is None or router is None:
+        return False
+    try:
+        path = router.route(
+            (agent.x, agent.y), target, False, platform=agent).path
+    except ValueError:
+        return False
+    agent.path = [list(point) for point in path]
+    agent.follow.index = 1
+    agent.follow.done = False
+    if hasattr(agent.follow, 'replan'):
+        agent.follow.replan = False
+    agent.replan_after_stop = False
+    agent._traffic_escape_active = False
+    agent._return_escape_active = False
+    agent._traffic_recovery = None
+    return True
 
 
 def _request_return_yield(fleet, agent, peers, router, now):
@@ -1063,10 +1184,26 @@ def step_return(fleet, pid, st, now, reserved):
                         # one moves, the recovery signature changes and the
                         # next tick can replan instead of timing out.
                         if agent._traffic_wait >= 3.0:
-                            _request_return_yield(fleet, agent, peers, router,
-                                                  motion_base+k*.1)
+                            if not _request_return_yield(
+                                    fleet, agent, peers, router,
+                                    motion_base+k*.1):
+                                if _start_return_escape(
+                                        fleet, agent, peers, router, now):
+                                    desired=agent.speed
                 else:
                     desired=traffic_speed(fleet,agent,router,home,motion_base+k*.1)
+                    priority_yield = getattr(agent, '_quad_yield_for', None)
+                    yield_mark = (now, priority_yield)
+                    if (priority_yield is not None and desired <= .05
+                            and getattr(agent, '_quad_yield_event_mark', None)
+                            != yield_mark):
+                        agent._quad_yield_event_mark = yield_mark
+                        fleet.behavior_events.append(dict(
+                            kind='traffic_yield', pid=pid,
+                            other_pid=priority_yield, held=True,
+                            reason='quav_priority_return',
+                            recorded_at_sim_s=now,
+                        ))
                 escaping = bool(getattr(agent, '_traffic_escape_active', False))
                 curve_peers = tuple(peers) if not profile['can_climb'] else ()
                 advance_stoppable(agent, .1, desired,
@@ -1074,7 +1211,8 @@ def step_return(fleet, pid, st, now, reserved):
                                                  allow_departure=escaping),
                     context=(id(router), bool(curve_peers), escaping))
                 if escaping and agent.follow.done:
-                    agent._traffic_escape_active = False
+                    if not _resume_return_after_escape(agent, router):
+                        agent._traffic_escape_active = False
                 if not was_recovering and getattr(agent,'replan_after_stop',False) and router:
                     agent.replan_after_stop=False
                     agent.path=router.route((agent.x,agent.y),agent.target,profile['can_climb'],altitude_m=agent.z,platform=agent).path

@@ -299,6 +299,193 @@ class ReturnTrafficYieldTests(unittest.TestCase):
             self.assertEqual(fleet.return_state['a-holder']['stage'],
                              'yield_hold')
 
+    def test_crowded_quav_returns_use_deterministic_priority_not_mutual_hold(self):
+        # Frozen linkage run: these two QUAVs returned at 85 m and 105 m.
+        # Vertical-layer exemption is disabled, so their converging routes
+        # must keep the configured 12 m horizontal spacing.  At 1007 s both
+        # eventually entered traffic_yield toward each other and timed out at
+        # 1128 s.  Start from the last safe pre-conflict poses and verify the
+        # lower pid keeps moving while the higher pid yields.
+        from behavior_runtime import AgentState
+        from quad_coordination import pair_spacing
+
+        class Router:
+            def profile_segment_free(self, start, end, platform, z0, z1):
+                return True
+
+            def route(self, start, goal, *args, **kwargs):
+                return NS(path=[start, goal])
+
+        rows = [
+            dict(pid='rover_46', home=(-142.595, -201.7773),
+                 pos=(-112.2606946501462, -202.56808427837146),
+                 z=85.0, yaw=-3.092616092981446),
+            dict(pid='rover_50', home=(-123.5393, -205.1853),
+                 pos=(-118.30616907967588, -215.83718314620933),
+                 z=105.0, yaw=1.934152985509688),
+        ]
+        homes = {row['pid']: row['home'] for row in rows}
+        fleet = MockFleet(
+            motion='real',
+            nav=NS(air_motion_router=Router(), route_router=Router()),
+            home=homes,
+        )
+        for row in rows:
+            pid = row['pid']
+            profile = dict(kind='QUAV', speed=7.0, can_climb=True,
+                           move_cost=0, enforce_profiles=True)
+            fleet.platforms[pid] = dict(
+                pos=row['pos'], yaw=row['yaw'], z=row['z'],
+                battery=100.0, active=False, dead=False, _motion_v=7.0,
+                _arrive_tol=0.5,
+                _mission_budget=MissionBudget(50000, 5000000, last_end=0),
+                return_profile=profile,
+            )
+            agent = AgentState(
+                pid=pid, x=row['pos'][0], y=row['pos'][1], z=row['z'],
+                yaw=row['yaw'], kind='QUAV', can_climb=True,
+                altitude=row['z'], speed=7.0, air_v=7.0, ground_v=0.0,
+            )
+            agent.follow = NS(index=1, done=False)
+            agent.path = [row['pos'], row['home']]
+            agent.target = row['home']
+            fleet.platforms[pid]['_return_agent'] = agent
+            fleet.return_state[pid] = dict(
+                status='returning', home=list(row['home']), started=0,
+                path=[row['pos'], row['home']], index=1, cruise=row['z'],
+                stage='air_hold', landing_center=list(row['home']),
+                landing_radius=60.0, recovery_mode='air_hold',
+                recovery_altitude=row['z'],
+            )
+        fleet.traffic = Traffic(fleet)
+        first_agent = fleet.platforms['rover_46']['_return_agent']
+        second_agent = fleet.platforms['rover_50']['_return_agent']
+        minimum = pair_spacing(first_agent, second_agent)
+        held_by_time = {}
+
+        for now in range(1, 30):
+            fleet.motion_offsets = {}
+            fleet.traffic.reset()
+            for pid, state in fleet.platforms.items():
+                step_return(fleet, pid, state, now, set())
+            minimum = min(minimum, math.dist(
+                (first_agent.x, first_agent.y),
+                (second_agent.x, second_agent.y),
+            ))
+            for event in fleet.behavior_events:
+                if event.get('kind') != 'traffic_yield' or not event.get('held'):
+                    continue
+                held = held_by_time.setdefault(event['recorded_at_sim_s'], set())
+                held.add(event['pid'])
+            if all(fleet.return_state[pid]['status'] in
+                   ('recovered', 'returned', 'failed') for pid in homes):
+                break
+
+        self.assertEqual(
+            {pid: fleet.return_state[pid]['status'] for pid in homes},
+            {'rover_46': 'recovered', 'rover_50': 'recovered'},
+        )
+        self.assertGreaterEqual(minimum, pair_spacing(
+            first_agent, second_agent,
+        ) - 1e-6)
+        self.assertFalse(any(len(held) > 1
+                             for held in held_by_time.values()))
+        self.assertTrue(any(held == {'rover_50'}
+                            for held in held_by_time.values()))
+
+    def test_crowded_quav_escape_is_lower_pid_only_and_never_worsening(self):
+        from behavior_runtime import AgentState
+
+        lower = AgentState('rover_46', -119.75, -202.95, z=85,
+                           yaw=-3.095, kind='QUAV', speed=7)
+        higher = AgentState('rover_50', -118.81, -214.51, z=105,
+                            yaw=1.937, kind='QUAV', speed=7)
+        lower_pose = (lower.x, lower.y, lower.z, lower.yaw)
+        higher_pose = (higher.x, higher.y, higher.z, higher.yaw)
+        lower_turn = (lower.x, lower.y, lower.z, lower.yaw - .004)
+        higher_turn = (higher.x, higher.y, higher.z, higher.yaw + .004)
+
+        # The lower pid may turn in place while the pair is already inside
+        # the 12 m spacing, because that cannot reduce swept separation.
+        self.assertTrue(separated(
+            lower_pose, lower_turn, lower, higher_pose, higher_pose, higher))
+        self.assertFalse(separated(
+            higher_pose, higher_turn, higher, lower_pose, lower_pose, lower))
+        # The escape is not permission to continue toward the peer.
+        closer = (lower.x + .7, lower.y, lower.z, lower.yaw)
+        self.assertFalse(separated(
+            lower_pose, closer, lower, higher_pose, higher_pose, higher))
+
+    def test_stale_return_recovery_retreats_then_replans_to_home(self):
+        # The frozen exact case fell back from ground formation 13 at
+        # (-1027.2, -307.1).  The blocking formation then moved more than
+        # 200 m away, but the ordinary recovery cache remained failed and
+        # the two TANKs stood still until the return progress timeout.
+        from behavior_runtime import AgentState
+        from unittest.mock import patch
+
+        class Router:
+            def route(self, start, goal, *args, **kwargs):
+                return NS(path=[start, goal])
+
+            def profile_segment_free(self, *args, **kwargs):
+                return True
+
+        router = Router()
+        home = (100.0, 0.0)
+        fleet = MockFleet(
+            motion='real',
+            nav=NS(air_motion_router=router, route_router=router),
+            home={'tank': home},
+        )
+        start = (0.0, 0.0)
+        fleet.platforms['tank'] = dict(
+            pos=start, yaw=0.0, z=0.0, battery=100.0,
+            active=False, dead=False, _motion_v=0.0, _arrive_tol=0.5,
+            _mission_budget=MissionBudget(50000, 5000000, last_end=0),
+            return_profile=dict(
+                kind='TANK', speed=5.5555556, can_climb=False,
+                move_cost=0.0, enforce_profiles=True),
+        )
+        agent = AgentState(
+            'tank', *start, z=0.0, yaw=0.0, kind='TANK',
+            speed=5.5555556, ground_v=0.0,
+        )
+        agent.follow = NS(index=1, done=False)
+        agent.path = [start, home]
+        agent.target = home
+        agent.replan_after_stop = True
+        agent._traffic_wait = 3.0
+        fleet.platforms['tank']['_return_agent'] = agent
+        fleet.return_state['tank'] = dict(
+            status='returning', home=list(home), started=0,
+            path=[list(start), list(home)], index=1, cruise=0.0,
+            stage='approach', landing_center=list(home),
+            landing_radius=10.0, recovery_mode=None,
+            recovery_altitude=None,
+        )
+        fleet.traffic = Traffic(fleet)
+
+        with patch('profile_return.recover_traffic', return_value=False):
+            fleet.motion_offsets = {}
+            fleet.traffic.reset()
+            step_return(fleet, 'tank', fleet.platforms['tank'], 1, set())
+
+        self.assertEqual(fleet.return_state['tank']['status'], 'returning')
+        self.assertGreater(math.dist(start, fleet.platforms['tank']['pos']), 0.1)
+        self.assertTrue(any(
+            event['kind'] == 'return_escape_started'
+            for event in fleet.behavior_events))
+
+        for now in range(2, 80):
+            fleet.motion_offsets = {}
+            fleet.traffic.reset()
+            step_return(fleet, 'tank', fleet.platforms['tank'], now, set())
+            if fleet.return_state['tank']['status'] == 'returned':
+                break
+        self.assertEqual(fleet.return_state['tank']['status'], 'returned')
+        self.assertLess(math.dist(fleet.platforms['tank']['pos'], home), 1.0)
+
     def test_task_fixed_wing_yields_to_returning_peer_without_task_failure(self):
         nav = NavMap((-2000, -2000, 2000, 2000), [])
         from behaviors import PatrolBehavior

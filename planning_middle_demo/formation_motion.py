@@ -753,7 +753,9 @@ class FormationReturns:
         """Use the same controllers, body sweep, budget and recorder as recovery."""
         from motion_contract import advance_stoppable, advance_fixed_wing, ConstraintViolation
         from continuous_motion import segment_checker
-        from traffic_contract import snapshot_motion, restore_motion, safe_speed
+        from traffic_contract import (TrafficConflict, hold_for_traffic,
+                                      recover_traffic, restore_motion,
+                                      safe_speed, snapshot_motion)
         fleet=self.fleet; st=fleet.platforms[agent.pid]; router=self._router(agent)
         traffic=getattr(fleet,'traffic',None); budget=st.get('_mission_budget')
         stoppable=limits_for(agent,agent.speed).can_pivot
@@ -795,7 +797,43 @@ class FormationReturns:
                 after=(agent.x,agent.y,agent.z,agent.yaw)
                 if not clear(router,agent,before[:2],after[:2]):
                     raise ConstraintViolation('formation_envelope_blocked')
-                if traffic: traffic.check(agent.pid,agent.kind,time,.1,before,after)
+                if traffic:
+                    try:
+                        traffic.check(agent.pid,agent.kind,time,.1,before,after)
+                    except TrafficConflict as exc:
+                        if agent.kind != 'QUAV':
+                            raise
+                        # A moving lower-priority QUAV can sweep through a
+                        # settled higher-priority wingman even though the
+                        # static plan certificate is valid for both bodies at
+                        # their start poses.  Keep the rejected tick stationary
+                        # and reconnect through the shared, peer-certified local
+                        # detour instead of degrading the whole return crew.
+                        restore_motion(agent,snapshot)
+                        if not hold_for_traffic(agent):
+                            raise
+                        peers=traffic.subjects(time,exclude=(agent.pid,))
+                        blocker=next((peer for peer in peers
+                                      if peer.pid==exc.other_pid),None)
+                        priority_hold = (blocker is not None
+                                         and str(agent.pid) > str(blocker.pid))
+                        if priority_hold:
+                            fleet.behavior_events.append(dict(
+                                kind='formation_traffic_yield',
+                                pid=agent.pid,other_pid=exc.other_pid,
+                                formation_id=crew['id'],
+                                recorded_at_sim_s=now))
+                        else:
+                            if not recover_traffic(agent,peers,router,time,
+                                                   blocker=blocker):
+                                raise
+                            fleet.behavior_events.append(dict(
+                                kind='formation_traffic_adjusted',
+                                pid=agent.pid,other_pid=exc.other_pid,
+                                formation_id=crew['id'],
+                                recorded_at_sim_s=now,path=agent.path,
+                                mode='local_detour'))
+                        after=before
                 if budget: budget.charge(time+.1,before,after,commit=False)
             except (ConstraintViolation,ValueError):
                 restore_motion(agent,snapshot)

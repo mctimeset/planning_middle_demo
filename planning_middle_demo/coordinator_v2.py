@@ -37,6 +37,7 @@ TRIGGER_LABELS = {
     "wave": "波次放行",
     "wave_retry": "波次门禁重试",
     "wave_blocked": "波次门禁阻塞",
+    "cross_area": "跨区事件联动",
 }
 _EPS = 1e-6
 
@@ -1079,6 +1080,16 @@ class CoordinatorV2:
         wave_hook = getattr(self.custom_planner, "wave_report", None)
         wave_report = (wave_hook(self) if wave_hook is not None
                        else dict(waves=[], transfers=[], released=[]))
+        cross_area_hook = getattr(
+            self.custom_planner, "cross_area_report", None)
+        cross_area_report = (
+            cross_area_hook(self) if cross_area_hook is not None
+            else dict(links=[], activated=[]))
+        task_space_hook = getattr(self.custom_planner, "task_space_report", None)
+        task_space_report = (
+            task_space_hook(self) if task_space_hook is not None
+            else dict(tasks=[], area_task_count=0, point_tasks_unchanged=0,
+                      warnings=[]))
         return dict(
             protocol=PROTOCOL_V2, run_id=self.run_id,
             simulated_until_s=self.now,
@@ -1127,6 +1138,8 @@ class CoordinatorV2:
                     and event.get('reason') in ('arrival_timeout', 'not_started', 'feedback_stalled'))),
             waves=wave_report.get("waves", []),
             wave_transfers=wave_report.get("transfers", []),
+            cross_area_links=cross_area_report.get("links", []),
+            task_space_audit=task_space_report,
             scheduler_timing_resolution=(self.timing_tracker.result(self.now)
                                          if self.timing_tracker is not None else None),
             limitation=("规则规划消息闭环演示；平台能力参数为我方暂定，"

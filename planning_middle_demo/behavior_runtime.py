@@ -1248,17 +1248,52 @@ class BehaviorRunner:
             from traffic_contract import safe_speed,recover_traffic,detour_after_wait
             desired=agent.speed*max(0.0,float(speed_scale))*self._ground_separation_scale(agent)
             peers=list(self.agents.values())+list(self.traffic_peers())
+            router=self._air_router() if agent.can_climb else getattr(self.nav,'route_router',None)
             if agent.kind == 'QUAV':
-                from quad_coordination import speed_limit
+                from quad_coordination import policy, speed_limit
                 desired = speed_limit(agent, peers, desired, self.dt)
                 agent._quad_wait_s = (getattr(agent, '_quad_wait_s', 0.0) + self.dt
                                       if desired < .01 and agent.target is not None
                                       and distance((agent.x, agent.y), agent.target) > 1 else 0.0)
-                from quad_coordination import policy
-                if agent._quad_wait_s >= float(policy().get('wait_timeout_s', 60.0)):
+                quad_rules = policy()
+                wait_timeout = float(quad_rules.get('wait_timeout_s', 60.0))
+                escape_after = min(
+                    wait_timeout * 0.5,
+                    max(5.0, float(quad_rules.get('escape_after_s') or 8.0)),
+                )
+                if agent._quad_wait_s >= escape_after:
+                    blocker_pid = getattr(agent, '_quad_yield_for', None)
+                    blocker = next(
+                        (peer for peer in peers if peer.pid == blocker_pid),
+                        None,
+                    )
+                    agent._quad_yield_escape = True
+                    if recover_traffic(
+                            agent, peers, router,
+                            self.time + getattr(self, '_control_offset', 0.0),
+                            blocker=blocker):
+                        desired = agent.speed * max(
+                            0.0, float(speed_scale))
+                        agent._quad_wait_s = 0.0
+                        self.routes.append(dict(
+                            pid=agent.pid, job_id=self._job,
+                            t=self.time + getattr(self, '_control_offset', 0.0),
+                            to=agent.target,
+                            from_pose=[agent.x, agent.y, agent.z],
+                            path=[list(point) for point in agent.path],
+                            length=sum(distance(a, b)
+                                       for a, b in zip(agent.path,
+                                                       agent.path[1:])),
+                            straight=distance(
+                                (agent.x, agent.y), agent.target),
+                            straight_line_ok=False,
+                            min_clearance=None,
+                            mode='quad_yield_escape'))
+                    else:
+                        agent._quad_yield_escape = False
+                if agent._quad_wait_s >= wait_timeout:
                     from motion_contract import ConstraintViolation
                     raise ConstraintViolation('quad_separation_wait_timeout: ' + agent.pid)
-            router=self._air_router() if agent.can_climb else getattr(self.nav,'route_router',None)
             was_recovering = bool(getattr(agent,'replan_after_stop',False))
             if was_recovering and agent.target is not None:
                 if recover_traffic(agent,peers,router,self.time+getattr(self,'_control_offset',0.0)):
@@ -1314,6 +1349,7 @@ class BehaviorRunner:
                         (agent.x, agent.y), agent.target) <= max(
                             0.5, float(getattr(agent, 'arrive_tol', 0.0))))):
                 agent._traffic_escape_active = False
+                agent._quad_yield_escape = False
             if not was_recovering and getattr(agent,'replan_after_stop',False):
                 agent.replan_after_stop=False
                 self._set_target(agent,agent.target,force=True)

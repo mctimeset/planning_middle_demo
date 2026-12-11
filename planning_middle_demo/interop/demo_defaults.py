@@ -22,7 +22,7 @@ TASK_SENSOR_RADII_M = {'UGV': 50.0, 'TANK': 80.0, 'PLANE': 200.0, 'QUAV': 100.0}
 AREA_SPAN_RULES = {
     'T-RCN': dict(traverse_s=38.3, formation_factor=1.0,
                   sensor_factor=2.0, turn_factor=1.0,
-                  min_span_m=720.0, map_cap=0.36),
+                  min_span_m=800.0, map_cap=0.40),
     # The full-map demo keeps generated tasks at least 800 m from the parked
     # fleet.  A 40 s TANK crossing (752 m) cannot be relocated clear of
     # buildings together with that standoff, so containment uses a 30 s
@@ -30,10 +30,10 @@ AREA_SPAN_RULES = {
     # historical 320 m footprint.
     'T-SEC': dict(traverse_s=30.0, formation_factor=1.0,
                   sensor_factor=2.0, turn_factor=1.0,
-                  min_span_m=320.0, map_cap=0.45),
+                  min_span_m=620.0, map_cap=0.50),
     'T-PTL': dict(traverse_s=90.0, formation_factor=1.0,
                   sensor_factor=2.0, turn_factor=1.0,
-                  min_span_m=360.0, map_cap=0.80),
+                  min_span_m=550.0, map_cap=0.80),
 }
 
 

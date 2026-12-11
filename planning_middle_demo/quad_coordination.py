@@ -12,6 +12,42 @@ def pair_spacing(first, second):
     return max(quad_spacing_m(first), quad_spacing_m(second))
 
 
+def horizontal_vertical_clear(first, second):
+    """Whether the configured vertical-layer rule separates a QUAV pair."""
+    from motion_contract import envelope
+    rules = policy()
+    first_envelope = envelope(first)
+    second_envelope = envelope(second)
+    return (
+        bool(rules.get('allow_vertical_layers', False))
+        and abs(first.z - second.z) > max(
+            float(rules.get('vertical_m', 10.0)),
+            (first_envelope['height_m'] + second_envelope['height_m']) / 2
+            + first_envelope['vertical_margin_m']
+            + second_envelope['vertical_margin_m'],
+        )
+    )
+
+
+def priority_yields(agent, other):
+    """Return whether ``agent`` must yield under the deterministic QUAV order."""
+    if agent.kind != 'QUAV' or other.kind != 'QUAV':
+        return False
+    if (getattr(agent, '_quad_yield_escape', False)
+            or getattr(other, '_quad_yield_escape', False)
+            or getattr(agent, '_traffic_escape_active', False)
+            or getattr(other, '_traffic_escape_active', False)):
+        return False
+    if horizontal_vertical_clear(agent, other):
+        return False
+    gap = (
+        math.dist((agent.x, agent.y), (other.x, other.y))
+        - pair_spacing(agent, other)
+    )
+    close_horizon = max(2.0, agent.speed * 0.5)
+    return str(agent.pid) > str(other.pid) and gap <= close_horizon
+
+
 def swept_distance(first_start, first_end, second_start, second_end):
     delta = [first_start[axis] - second_start[axis] for axis in (0, 1)]
     velocity = [first_end[axis] - first_start[axis] - second_end[axis] + second_start[axis]
@@ -129,6 +165,10 @@ class QuadSlots:
 def speed_limit(agent, peers, desired, dt):
     from vehicle_kinematics import limits_for
     target = getattr(agent, 'target', None)
+    agent._quad_yield_for = None
+    if (getattr(agent, '_quad_yield_escape', False)
+            or getattr(agent, '_traffic_escape_active', False)):
+        return desired
     if target is None or getattr(agent, '_quad_recovering', False):
         return desired
     def next_point(subject, fallback):
@@ -147,6 +187,18 @@ def speed_limit(agent, peers, desired, dt):
             continue
         required = pair_spacing(agent, other)
         gap = math.dist((agent.x, agent.y), (other.x, other.y)) - required
+        vertical_clear = horizontal_vertical_clear(agent, other)
+        # Once two QUAVs are within half a second of the 12 m horizontal
+        # envelope, the higher pid gives way before the pair reaches the
+        # boundary.  Waiting for the swept gate alone lets both bodies arrive
+        # at the threshold together; each then rejects the other's recovery
+        # rotation and neither can depart.  This priority is deterministic and
+        # is disabled when the configured vertical-layer rule grants clear
+        # separation.
+        if priority_yields(agent, other):
+            desired = 0.0
+            agent._quad_yield_for = other.pid
+            continue
         peer_target = getattr(other, 'target', None)
         peer_speed = max(abs(getattr(other, 'ground_v', 0.0)), abs(getattr(other, 'air_v', 0.0)))
         parked = not peer_target or math.dist((other.x, other.y), peer_target[:2]) < .5

@@ -302,7 +302,11 @@
         "observe_angle": 1.5707963267948966,
         "objective_radius": 10.0,
         "target_id": "TGT-A1",
-        "object_label": "东北口目标点（演练标定）"
+        "object_label": "东北口目标点（演练标定）",
+        "after_event": {
+          "task_id": "T-SEC-1",
+          "kind": "control_established"
+        }
       },
       "description": "东北路口机动突击：1 侦察 + 2 突击 + 1 评估。",
       "depends_on": [

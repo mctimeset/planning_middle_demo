@@ -1,11 +1,12 @@
 import math
+from types import SimpleNamespace
 
 import pytest
 
 from behavior_runtime import AgentState, BehaviorRunner
 from behaviors import Behavior
 from city_nav import NavMap
-from quad_coordination import pair_spacing, swept_distance
+from quad_coordination import pair_spacing, priority_yields, swept_distance
 from traffic_contract import separated
 
 
@@ -86,6 +87,56 @@ def test_crossing_routes_yield_and_both_finish():
     core = runner({'a': (-40, 0), 'b': (0, -40)}, Crossing)
     assert check_sweeps(core, 60) >= 12 - 1e-6
     assert all(math.dist((a.x, a.y), a.target) < 1 for a in core.agents.values())
+
+
+def test_dense_quav_priority_cannot_be_reversed_by_generic_crossing_rule(
+        monkeypatch):
+    """The higher pid yields even when the lower pid's geometry says yield."""
+    import traffic_contract
+
+    lower = AgentState(
+        'rover_46', 0.0, 0.0, z=85.0, yaw=0.0, kind='QUAV',
+        speed=20.0, air_v=20.0, target=(100.0, 0.0))
+    higher = AgentState(
+        'rover_50', 18.55, 0.0, z=85.0, yaw=0.0, kind='QUAV',
+        speed=20.0, air_v=0.0, target=(100.0, 0.0))
+
+    assert not priority_yields(lower, higher)
+    assert priority_yields(higher, lower)
+    monkeypatch.setattr(traffic_contract, 'right_of_way',
+                        lambda *args, **kwargs: True)
+
+    # Without the deterministic priority guard the patched generic crossing
+    # rule would stop the lower pid as well, reproducing the patrol deadlock.
+    assert traffic_contract.safe_speed(lower, [higher], 20.0, .1) > 0.0
+    assert traffic_contract.safe_speed(higher, [lower], 20.0, .1) == 0.0
+
+    # A bounded yield must eventually use its collision-certified escape path.
+    higher._quad_yield_escape = True
+    higher._traffic_escape_active = True
+    assert not priority_yields(higher, lower)
+    assert traffic_contract.safe_speed(higher, [lower], 20.0, .1) > 0.0
+
+
+def test_quad_yield_escape_installs_collision_checked_detour():
+    """A bounded QUAV yield must leave the frozen queue by a legal path."""
+    import traffic_contract
+
+    lower = AgentState(
+        'rover_46', 0.0, 0.0, z=85.0, yaw=0.0, kind='QUAV',
+        speed=20.0, air_v=0.0, target=(100.0, 0.0))
+    higher = AgentState(
+        'rover_50', 18.55, 0.0, z=85.0, yaw=0.0, kind='QUAV',
+        speed=20.0, air_v=0.0, target=(140.0, 0.0))
+    higher.path = [(higher.x, higher.y), (140.0, 0.0)]
+    higher.follow = SimpleNamespace(index=1, done=False)
+    higher._quad_yield_escape = True
+
+    assert traffic_contract.recover_traffic(
+        higher, [lower], None, 10.0, blocker=lower)
+    assert higher._traffic_escape_active
+    assert higher.path[-1] == (140.0, 0.0)
+    assert traffic_contract.safe_speed(higher, [lower], 20.0, .1) > 0.0
 
 
 def test_large_body_requires_larger_separation():

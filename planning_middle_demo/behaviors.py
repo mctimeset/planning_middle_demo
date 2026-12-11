@@ -5486,6 +5486,12 @@ class AssaultBehavior(Behavior):
         withdraw_deadline=None, timeout_s=240.0, task_limit_s=None,
         ground_release_stagger_s=12.0,
         staging_by_pid=None, objective_by_pid=None,
+        # 空地同组时，地面突击组不再在原始集结圈静止等待空中单元到位。
+        # 空中单元接近自己的观察/评估位时，地面沿集结→目标的轴向按小步
+        # 前推到动态汇合圈；最终目标席与效果判定仍使用独立证据。
+        dynamic_rendezvous=True,
+        dynamic_rendezvous_max_fraction=0.45,
+        dynamic_rendezvous_step_m=4.0,
         # 攻击扇区配对：默认按进入方向把无显式席位的平台分到目标环
         # 进入侧；显式 False 保留旧的按编号取环点语义。
         approach_sector_matching=True,
@@ -5509,7 +5515,9 @@ class AssaultBehavior(Behavior):
         'hold_after_handover': '移交后持续坚守',
     }
     # 进入评估证据的事件子集（evidence.events）
-    EVIDENCE_EVENTS = ('command_received', 'all_staged', 'assault_started',
+    EVIDENCE_EVENTS = ('command_received', 'rendezvous_started',
+                       'rendezvous_advanced', 'rendezvous_established',
+                       'all_staged', 'assault_started',
                        'all_in_position', 'effect_started', 'salvo_fired',
                        'restrike_needed', 'effect_achieved', 'handover',
                        'control_established', 'control_lost',
@@ -5594,10 +5602,19 @@ class AssaultBehavior(Behavior):
                     self.objective_by_pid[pid] = list(point)
         self._runtime_ground_targets = {
             'staging': {},
+            'rendezvous': {},
             'objective': {},
             'withdraw': {},
         }
         self.staging_zone_arrivals = {}
+        self.rendezvous_center = list(self.staging_center)
+        self.rendezvous = [list(point) for point in self.staging]
+        self._dynamic_ingress_active = False
+        self._dynamic_ingress_started = False
+        self._dynamic_ingress_established = False
+        self._dynamic_air_progress_origin = {}
+        self._dynamic_rendezvous_lead_m = 0.0
+        self._dynamic_rendezvous_progress = 0.0
         # Ground objective seats dither tangentially after arrival.  Traffic
         # peers must treat that whole loiter window as the parked occupancy,
         # otherwise the last member's final approach brakes to zero against
@@ -6586,7 +6603,7 @@ class AssaultBehavior(Behavior):
         self.result = dict(self.metrics['result'])
         super()._finish(reason)
 
-    def _schedule_release(self, t):
+    def _schedule_release(self, t, poses=None):
         """按道路拓扑从远到近错峰放行。
 
         A* 路径长度决定谁先穿过共享走廊；速度只用于计算预计到达时间，
@@ -6598,7 +6615,11 @@ class AssaultBehavior(Behavior):
         """
         lengths = {}
         for i, pid in enumerate(self.assault_pids):
-            start = self._assault_target(pid, self.staging, 'staging')
+            if poses and pid in poses:
+                start = tuple(poses[pid][:2])
+            else:
+                points, phase = self._current_ingress()
+                start = self._assault_target(pid, points, phase)
             target = self._assault_target(pid, self.objective, 'objective')
             try:
                 length = self.nav.plan(start, target)['length']
@@ -6997,6 +7018,7 @@ class AssaultBehavior(Behavior):
             return cached
         overrides = ({
             'staging': self.staging_by_pid,
+            'rendezvous': {},
             'objective': self.objective_by_pid,
             'withdraw': {},
         }.get(phase) or {})
@@ -7024,6 +7046,7 @@ class AssaultBehavior(Behavior):
 
         center = ({
             'staging': self.staging_center,
+            'rendezvous': self.rendezvous_center,
             'objective': self.site,
             'withdraw': self.withdraw_point or self.site,
         }.get(phase) or self.site)
@@ -7095,6 +7118,7 @@ class AssaultBehavior(Behavior):
     def _assault_target(self, pid, points, phase):
         overrides = ({
             'staging': self.staging_by_pid,
+            'rendezvous': {},
             'objective': self.objective_by_pid,
             'withdraw': {},
         }.get(phase) or {})
@@ -7216,7 +7240,8 @@ class AssaultBehavior(Behavior):
 
     def _planned_route_targets(self, phase):
         """按 4.2 分配顺序找到每个平台在当前阶段的计划终点。"""
-        source = (self.staging if phase == 'staging'
+        source = (self.rendezvous if phase == 'rendezvous'
+                  else self.staging if phase == 'staging'
                   else self.withdraw_targets if phase == 'withdraw'
                   else self.objective)
         out = {}
@@ -7331,7 +7356,229 @@ class AssaultBehavior(Behavior):
     def _all_arrived(self, where):
         return all(where in self.arrivals[pid] for pid in self.assault_pids)
 
-    def _staging_ready(self, poses, targets):
+    def _air_ingress_progress(self, poses, pid):
+        """Return monotonic progress of one air unit toward its ingress post."""
+        if pid == self.scout:
+            target = self.observation
+        elif pid == self.assessor:
+            target = self.assessment_post
+        else:
+            # An assault-class aircraft approaches the original rendezvous
+            # seed; the moving ground formation advances ahead of it.
+            target = self.staging_center
+        if target is None:
+            return 1.0
+        pose = poses.get(pid)
+        if pose is None:
+            return self._dynamic_air_progress_origin.get(pid, (0.0, 0.0))[1]
+        key = tuple(round(float(value), 3) for value in target)
+        origin = self._dynamic_air_progress_origin.get(pid)
+        current = distance(pose[:2], target)
+        if origin is None or origin[0] != key:
+            origin = (key, max(current, 0.01), 0.0)
+            self._dynamic_air_progress_origin[pid] = origin
+        best = max(float(origin[2]), 0.0)
+        if self.reached(poses, pid, target, float(
+                self.params.get('arrive_tol') or 0.7)):
+            best = 1.0
+        elif origin[1] > 1e-6:
+            best = max(best, min(1.0, 1.0 - current / origin[1]))
+        self._dynamic_air_progress_origin[pid] = (
+            origin[0], origin[1], min(1.0, max(0.0, best)))
+        return self._dynamic_air_progress_origin[pid][2]
+
+    def _update_dynamic_rendezvous(self, poses):
+        """Advance ground ingress in step with the air unit it waits for.
+
+        The static staging ring remains the task contract.  Runtime-only
+        rendezvous seats move along the staging->objective axis while the
+        designated air unit closes on its own observation post.  Quantized
+        steps avoid rebuilding a route every zero-second tick.
+        """
+        ground = [pid for pid in self.assault_pids
+                  if self._ground_kind(pid) is not None]
+        air = [pid for pid in self.pids if self._is_air(pid)]
+        if (not bool(self.params.get('dynamic_rendezvous', True))
+                or not ground or not air):
+            self._dynamic_ingress_active = False
+            return False
+        axis_len = distance(self.staging_center, self.site)
+        reserve = max(
+            float(self.params.get('staging_radius') or 0.0),
+            float(self.params.get('objective_radius') or 0.0)
+            + float(self.params.get('arrive_tol') or 0.0),
+        )
+        fraction = min(1.0, max(0.0, float(
+            self.params.get('dynamic_rendezvous_max_fraction') or 0.45)))
+        max_lead = min(axis_len * fraction, max(0.0, axis_len - reserve))
+        if max_lead <= 1e-6:
+            self._dynamic_ingress_active = False
+            return False
+        if not self._dynamic_ingress_active:
+            self._dynamic_ingress_active = True
+        if not self._dynamic_ingress_started:
+            self._dynamic_ingress_started = True
+            self.emit(
+                'rendezvous_started',
+                mode='dynamic_ingress',
+                staging_center=[round(float(v), 2)
+                                for v in self.staging_center],
+                objective=[round(float(v), 2) for v in self.site],
+                ground_pids=ground,
+                air_pids=air,
+            )
+        tracker = self.scout or self.assessor or air[0]
+        if self.designated and self.scout == tracker:
+            progress = 1.0
+        else:
+            progress = self._air_ingress_progress(poses, tracker)
+        self._dynamic_rendezvous_progress = max(
+            self._dynamic_rendezvous_progress, float(progress))
+        step = max(1.0, float(
+            self.params.get('dynamic_rendezvous_step_m') or 4.0))
+        lead = (math.floor(
+            self._dynamic_rendezvous_progress * max_lead / step + 1e-9)
+                * step)
+        lead = min(max_lead, lead)
+        changed = abs(lead - self._dynamic_rendezvous_lead_m) > 1e-6
+        self._dynamic_rendezvous_lead_m = float(lead)
+        if changed or self.rendezvous_center == self.staging_center:
+            ux = (float(self.site[0]) - self.staging_center[0]) / axis_len
+            uy = (float(self.site[1]) - self.staging_center[1]) / axis_len
+            self.rendezvous_center = [
+                float(self.staging_center[0]) + ux * lead,
+                float(self.staging_center[1]) + uy * lead,
+            ]
+            self.rendezvous = self._assault_ring_points(
+                self.rendezvous_center,
+                float(self.params.get('staging_radius') or 0.0),
+                max(2, len(self.assault_pids)),
+            )
+            self._runtime_ground_targets['rendezvous'] = {}
+            self._staging_hold_cache = {}
+            self.metrics['dynamic_rendezvous'] = dict(
+                mode='dynamic_ingress',
+                tracker_pid=tracker,
+                air_progress=round(self._dynamic_rendezvous_progress, 3),
+                lead_m=round(lead, 2),
+                center=[round(float(v), 2) for v in self.rendezvous_center],
+                seats=[[round(float(v), 2) for v in point]
+                       for point in self.rendezvous],
+                original_staging=[
+                    [round(float(v), 2) for v in point]
+                    for point in self.staging],
+            )
+            if not self._dynamic_ingress_established:
+                self.emit(
+                    'rendezvous_advanced',
+                    mode='dynamic_ingress',
+                    tracker_pid=tracker,
+                    air_progress=round(self._dynamic_rendezvous_progress, 3),
+                    lead_m=round(lead, 2),
+                    center=[round(float(v), 2) for v in self.rendezvous_center],
+                    seats=[[round(float(v), 2) for v in point]
+                           for point in self.rendezvous],
+                )
+        return True
+
+    def _current_ingress(self):
+        if self._dynamic_ingress_active:
+            return self.rendezvous, 'rendezvous'
+        return self.staging, 'staging'
+
+    def _rendezvous_formation_evidence(self, poses):
+        """Build execution evidence from actual poses and assigned posts.
+
+        A formation is accepted only from observed platform positions.  The
+        ground assault seats are the moving rendezvous ring; scout and assessor
+        posts remain their independent ingress seats.  This keeps the dynamic
+        rendezvous from turning a plan field into a fabricated formation
+        completion.
+        """
+        seats = {
+            pid: self._assault_target(pid, self.rendezvous, 'rendezvous')
+            for pid in self.assault_pids
+        }
+        if self.scout:
+            seats[self.scout] = self.observation
+        if self.assessor:
+            seats[self.assessor] = self.assessment_post
+        for pid, leader in self.observer_followers.items():
+            if leader in seats:
+                seats[pid] = seats[leader]
+        members = [pid for pid in self.pids if pid in seats]
+        positions = {}
+        errors = {}
+        for pid in members:
+            pose = poses.get(pid)
+            seat = seats.get(pid)
+            if pose is None or seat is None:
+                continue
+            positions[pid] = [
+                round(float(value), 3) for value in pose[:3]
+            ]
+            errors[pid] = round(distance(pose[:2], seat[:2]), 3)
+
+        def minimum_gap(group):
+            available = [pid for pid in group if pid in positions]
+            return round(min(
+                (distance(positions[left][:2], positions[right][:2])
+                 for index, left in enumerate(available)
+                 for right in available[:index]),
+                default=0.0,
+            ), 3)
+
+        ground = [pid for pid in members if self._ground_kind(pid) is not None]
+        air = [pid for pid in members if self._ground_kind(pid) is None]
+        required_members = list(self.assault_pids)
+        tolerance = float(self.metrics.get(
+            'staging_zone_radius_m',
+            float(self.params.get('staging_radius') or 0.0)
+            + float(self.params.get('staging_zone_margin_m') or 8.0),
+        ))
+        required_errors = [
+            errors[pid] for pid in required_members if pid in errors
+        ]
+        max_error = max(
+            required_errors,
+            default=math.inf,
+        )
+        ground_min_gap = minimum_gap(ground)
+        separation_ok = (
+            len(ground) < 2
+            or ground_min_gap >= float(
+                self.params.get('formation_min_pair_distance_m') or 12.0
+            ) - 1e-6
+        )
+        return dict(
+            formation_id='%s:rendezvous' % self.job_id,
+            shape='rendezvous_envelope',
+            stage='outbound',
+            mode='dynamic_ingress',
+            basis='actual_poses',
+            members=members,
+            required_members=required_members,
+            support_posts_independent=True,
+            ground_pids=ground,
+            air_pids=air,
+            center=[round(float(value), 3) for value in self.rendezvous_center],
+            seats={pid: [round(float(value), 3) for value in seats[pid]]
+                   for pid in members},
+            actual_positions=positions,
+            member_seat_errors=errors,
+            max_seat_error_m=round(max_error, 3) if math.isfinite(
+                max_error) else None,
+            tolerance_m=round(tolerance, 3),
+            within_tolerance=bool(
+                len(required_errors) == len(required_members)
+                and max_error <= tolerance + 1e-6 and separation_ok),
+            ground_min_pair_distance_m=ground_min_gap,
+            air_min_pair_distance_m=minimum_gap(air),
+            separation_contract_m=float(
+                self.params.get('formation_min_pair_distance_m') or 12.0),
+        )
+
+    def _staging_ready(self, poses, targets, center=None):
         """Whether the assault group can transition from staging to release.
 
         Exact seat arrival remains the preferred path.  A dense all-ground
@@ -7348,7 +7595,9 @@ class AssaultBehavior(Behavior):
         ]
         if not ground:
             return self._all_arrived('staging')
-        center = self.staging_center
+        center = center or (
+            self.rendezvous_center
+            if self._dynamic_ingress_active else self.staging_center)
         radial = [
             distance(targets[pid], center)
             for pid in ground
@@ -7413,6 +7662,26 @@ class AssaultBehavior(Behavior):
             self.waiting_pids = tuple(waiting)
         else:
             self.waiting_pids = ()
+        if ready and self._dynamic_ingress_active and ground:
+            evidence = self._rendezvous_formation_evidence(poses)
+            self.metrics['formation_readiness'] = dict(
+                max_seat_error_m=evidence['max_seat_error_m'],
+                tolerance_m=evidence['tolerance_m'],
+                ground_min_pair_distance_m=(
+                    evidence['ground_min_pair_distance_m']),
+                separation_contract_m=evidence['separation_contract_m'],
+                within_tolerance=evidence['within_tolerance'],
+            )
+            if not evidence['within_tolerance']:
+                ready = False
+                waiting = [
+                    pid for pid in ground
+                    if (evidence['member_seat_errors'].get(pid, math.inf)
+                        > evidence['tolerance_m'] + 1e-6)
+                ]
+                if not waiting:
+                    waiting = list(ground)
+                self.waiting_pids = tuple(waiting)
         return ready
 
     # ---- 评估回传与结算（可插拔接口，规范 §3/§5） ----
@@ -7543,9 +7812,11 @@ class AssaultBehavior(Behavior):
         routes = {}
         loiter_radius = {}
         if self.phase == '机动':
-            targets = self._targets_at(self.staging, 'staging')
+            self._update_dynamic_rendezvous(poses)
+            ingress_points, ingress_phase = self._current_ingress()
+            targets = self._targets_at(ingress_points, ingress_phase)
             routes = self._planned_routes_for(
-                targets, self._planned_route_targets('staging'))
+                targets, self._planned_route_targets(ingress_phase))
             if self.assessor:
                 # 评估组与突击分队同时出发，但直接前出评估观察位。空中平台
                 # 不能先在集结环停住、进入执行阶段再掉头横跨数十米；这样
@@ -7573,17 +7844,50 @@ class AssaultBehavior(Behavior):
                               confidence=p.get('designation_confidence', 0.9))
             # 集结完成条件是突击组全部到位。评估组独立前出观察位，不能把
             # 它的远距离预置时间叠加成突击分队的无意义等待。
-            staged = self._staging_ready(poses, targets)
+            staged = self._staging_ready(
+                poses, targets,
+                center=(self.rendezvous_center
+                        if self._dynamic_ingress_active else None))
             if staged and (self.scout is None or self.designated):
                 self.operational_start_t = t
                 self.metrics['operational_start_t'] = round(t, 2)
                 self.metrics['staging_completion_mode'] = (
+                    'dynamic_ingress'
+                    if self._dynamic_ingress_active else
                     'exact_or_zone'
                     if self.staging_zone_arrivals or not self._all_arrived(
                         'staging'
                     )
                     else 'exact'
                 )
+                if self._dynamic_ingress_active:
+                    self._dynamic_ingress_established = True
+                    formation_evidence = (
+                        self._rendezvous_formation_evidence(poses))
+                    self.metrics['formation_evidence'] = dict(
+                        formation_evidence)
+                    self.emit(
+                        'rendezvous_established',
+                        mode='dynamic_ingress',
+                        center=[round(float(v), 2)
+                                for v in self.rendezvous_center],
+                        lead_m=round(self._dynamic_rendezvous_lead_m, 2),
+                        air_progress=round(
+                            self._dynamic_rendezvous_progress, 3),
+                        pids=list(self.assault_pids),
+                        formation=formation_evidence,
+                    )
+                    self.emit(
+                        'formation_assembled',
+                        status=('assembled'
+                                if formation_evidence['within_tolerance']
+                                else 'outside_tolerance'),
+                        **formation_evidence,
+                    )
+                    self.emit(
+                        'formation_started',
+                        **formation_evidence,
+                    )
                 self.emit('all_staged', staging=self.staging,
                           staging_by_pid=self.staging_by_pid,
                           completion_mode=self.metrics[
@@ -7592,6 +7896,13 @@ class AssaultBehavior(Behavior):
                           zone_radius_m=self.metrics.get(
                               'staging_zone_radius_m'
                           ),
+                          rendezvous_center=(
+                              [round(float(v), 2)
+                               for v in self.rendezvous_center]
+                              if self._dynamic_ingress_active else None),
+                          rendezvous_lead_m=(
+                              round(self._dynamic_rendezvous_lead_m, 2)
+                              if self._dynamic_ingress_active else None),
                           pids=list(self.assault_pids))
                 self.set_phase('到位')
                 self.stage_enter_t = t
@@ -7600,11 +7911,12 @@ class AssaultBehavior(Behavior):
                     'formation_settle', '突击组到位后稳定 1 秒',
                     until_s=t + 1.0, configured_s=1.0)
         elif self.phase == '到位':
-            targets = self._targets_at(self.staging, 'staging')
+            ingress_points, ingress_phase = self._current_ingress()
+            targets = self._targets_at(ingress_points, ingress_phase)
             if self.assessor:
                 targets[self.assessor] = self.assessment_post
             if t - self.stage_enter_t >= 1.0:
-                self._schedule_release(t)
+                self._schedule_release(t, poses)
                 self.set_phase('执行')
                 self.execute_start_t = t
                 if (p.get('execute_deadline') is not None
@@ -7613,7 +7925,21 @@ class AssaultBehavior(Behavior):
                     self.metrics['execute_deadline_t'] = round(
                         self.execute_deadline_t, 2)
                 self.emit('assault_started', objective=[round(v, 2) for v in self.site],
-                          release_offsets=dict(self.metrics.get('release_offsets', {})))
+                          release_offsets=dict(self.metrics.get('release_offsets', {})),
+                          formation_id=(
+                              ('%s:rendezvous' % self.job_id)
+                              if self._dynamic_ingress_active else None))
+                if self._dynamic_ingress_active:
+                    evidence = self.metrics.get('formation_evidence') or {}
+                    self.emit(
+                        'formation_released',
+                        formation_id='%s:rendezvous' % self.job_id,
+                        stage='outbound',
+                        reason='assault_started',
+                        members=list(evidence.get('members') or []),
+                        basis='actual_poses',
+                        released_t=round(float(t), 3),
+                    )
                 self.stage_enter_t = t
                 self.phase_times.append(dict(phase='执行', t=round(t, 2)))
         elif self.phase == '执行':
@@ -7622,8 +7948,9 @@ class AssaultBehavior(Behavior):
             release_routes = {}
             for i, pid in enumerate(self.assault_pids):
                 if t < self.release_at.get(pid, 0.0):
+                    ingress_points, ingress_phase = self._current_ingress()
                     targets[pid] = self._assault_target(
-                        pid, self.staging, 'staging')
+                        pid, ingress_points, ingress_phase)
                     release_routes[pid] = list(targets[pid])
                 else:
                     targets[pid] = self._assault_target(
@@ -7645,8 +7972,10 @@ class AssaultBehavior(Behavior):
                     continue
                 if self._ground_kind(pid) is None:
                     continue
-                start = (self._assault_target(pid, self.staging, 'staging')
-                         or tuple(poses[pid])[:2])
+                ingress_points, ingress_phase = self._current_ingress()
+                start = (self._assault_target(
+                    pid, ingress_points, ingress_phase)
+                    or tuple(poses[pid])[:2])
                 goal = targets.get(pid)
                 if goal is None:
                     continue

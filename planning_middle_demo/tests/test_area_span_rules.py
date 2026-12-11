@@ -33,14 +33,21 @@ def square(kind, span):
 
 class AreaSpanRuleTests(unittest.TestCase):
     def test_spans_expand_from_historical_minimum_only(self):
-        for kind, minimum in (('T-RCN', 720.0), ('T-SEC', 320.0),
-                              ('T-PTL', 360.0)):
+        for kind, minimum in (('T-RCN', 800.0), ('T-SEC', 620.0),
+                              ('T-PTL', 550.0)):
             self.assertGreaterEqual(AREA_DEFAULT_SPANS_M[kind], minimum)
-        self.assertEqual(AREA_DEFAULT_SPANS_M['T-RCN'], 720.0)
-        self.assertGreater(AREA_DEFAULT_SPANS_M['T-SEC'], 320.0)
-        # Patrol stays at its historical lane: it is cyclic, and enlarging it
-        # only makes the slow ground members chase a longer loop.
-        self.assertEqual(AREA_DEFAULT_SPANS_M['T-PTL'], 500.0)
+        self.assertEqual(AREA_DEFAULT_SPANS_M, {
+            'T-RCN': 800.0, 'T-SEC': 620.0, 'T-PTL': 550.0})
+
+    def test_point_tasks_are_not_resized_by_area_defaults(self):
+        point = dict(
+            task_id='point', task_type='T-HLD',
+            target=dict(key_point=[123.0, 456.0]),
+            params=dict(platform_mix=dict(counts=dict(UGV=2))))
+        original = deepcopy(point)
+        fitted = fit_demo_area_defaults(
+            dict(tasks=[point]), [-1600, -1600, 1600, 1600])
+        self.assertEqual(fitted['tasks'][0], original)
 
     def test_crossing_budget_uses_the_fastest_ground_class(self):
         for kind, ground in (('T-RCN', 'UGV'), ('T-SEC', 'TANK'),

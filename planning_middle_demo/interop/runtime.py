@@ -935,6 +935,7 @@ class InteropPlanner(object):
         self.last_snapshot = None
         self.initial_plan = None
         self.wave_book = None
+        self._task_space_audit_cache = None
         self.refresh_subtasks()
         self.plan_history = []
         self._cached_interop_plan = None
@@ -1005,6 +1006,77 @@ class InteropPlanner(object):
         if book is None:
             return dict(waves=[], transfers=[], released=[])
         return book.report(coord)
+
+    def cross_area_report(self, coord):
+        """Serialize authored area-event links and their execution evidence."""
+        activated = getattr(coord, "_interop_cross_area_triggers", {}) or {}
+        rows = []
+        for target_id, rule in sorted(self.activation_rules.items()):
+            trigger = dict(activated.get(target_id) or {})
+            rows.append(dict(
+                link_id="AREA-LINK:%s->%s" % (rule["task_id"], target_id),
+                source_task_id=rule["task_id"],
+                target_task_id=target_id,
+                event_kind=rule["kind"],
+                filters={
+                    key: rule[key]
+                    for key in ("target_id", "verdict", "overall")
+                    if key in rule
+                },
+                status="activated" if trigger else "pending",
+                activated_s=trigger.get("activated_s"),
+                source_event_s=trigger.get("source_event_s"),
+                source_pid=trigger.get("pid"),
+                target_id=trigger.get("target_id"),
+            ))
+        return dict(
+            links=rows,
+            activated=[row["link_id"] for row in rows
+                       if row["status"] == "activated"],
+        )
+
+    def task_space_report(self, coord=None):
+        """Return task-area envelope, sensing and connectivity evidence."""
+        if self._task_space_audit_cache is not None:
+            return self._task_space_audit_cache
+        from .task_space import audit_task_space
+        router = None
+        try:
+            from .routing import Router
+            from .templates import decompose
+            router = Router(self.scenario, decompose(self.scenario))
+        except (KeyError, TypeError, ValueError, RuntimeError):
+            router = None
+        classes = sorted({
+            platform.platform_class for platform in self.scenario.platforms
+            if platform.platform_class})
+        rows = []
+        for task in self.scenario.tasks:
+            rows.append(audit_task_space(
+                dict(
+                    task_id=task.task_id,
+                    task_type=task.task_type,
+                    target=dict(task.target or {}),
+                    params=dict(task.params or {}),
+                    min_units=task.min_units,
+                ),
+                bounds=self._grid_bounds_m,
+                router=router,
+                platform_classes=classes,
+            ))
+        self._task_space_audit_cache = dict(
+            tasks=rows,
+            area_task_count=sum(
+                row.get("status") != "not_applicable" for row in rows),
+            point_tasks_unchanged=sum(
+                row.get("status") == "not_applicable" for row in rows),
+            warnings=[
+                dict(task_id=row.get("task_id"),
+                     warnings=list(row.get("warnings") or ()))
+                for row in rows if row.get("warnings")
+            ],
+        )
+        return self._task_space_audit_cache
 
     def on_job_dispatched(self, coord, job, pids, now):
         """Record cross-area reuse and the transfer route/time evidence."""
@@ -1465,13 +1537,35 @@ class InteropPlanner(object):
             if job_id in activated:
                 continue
             activated[job_id] = row["sim_s"]
+            trigger = dict(
+                kind="cross_area_trigger",
+                link_id="AREA-LINK:%s->%s" % (rule["task_id"], job_id),
+                from_job_id=rule["task_id"],
+                to_job_id=job_id,
+                source_event=event["kind"],
+                source_event_s=row["sim_s"],
+                activated_s=row["sim_s"],
+            )
+            for key in ("target_id", "pid", "pos", "verdict", "overall"):
+                if key in event:
+                    trigger[key] = event[key]
+            coord._interop_cross_area_triggers = getattr(
+                coord, "_interop_cross_area_triggers", {})
+            coord._interop_cross_area_triggers[job_id] = dict(trigger)
+            coord.audit.append(dict(
+                kind="behavior_event",
+                sim_s=row["sim_s"],
+                event=dict(trigger),
+            ))
             handoff = dict(kind="relay_handoff", job_id=job_id,
                            from_job_id=rule["task_id"], source_event=event["kind"])
             for key in ("target_id", "pid", "pos", "verdict"):
                 if key in event:
                     handoff[key] = event[key]
             coord.audit.append(dict(kind="behavior_event", sim_s=row["sim_s"], event=handoff))
-            coord.pending.append(("handoff", "%s → %s" % (rule["task_id"], job_id)))
+            coord.pending.append(
+                ("cross_area", "%s.%s → %s" % (
+                    rule["task_id"], rule["kind"], job_id)))
 
     def reserve_unplanned(self, job_ids):
         """等待依赖或事件的作业仍保留可执行其席位的成员。"""
