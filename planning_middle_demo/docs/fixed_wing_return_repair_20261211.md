@@ -1,5 +1,7 @@
 # 固定翼返航两项失败修复（2026-12-11）
 
+**本页只验证固定翼专项及所列冻结输入，不代表封控功能普遍通过或五类任务整体协同通过。新运行的失败与缺失证据见 [验收范围更正](acceptance_scope_correction_20261211.md)。**
+
 修复位于 `codex/integrate-tactical-linkage-20261211`，工作区为
 `D:/Desktop/integrate-tactical-20261211/linkage_worktree`，起点为
 `b68d9a6dc5ba75292c6bcc1f8428c9d0d12961cb`。只修改本集成 worktree，
