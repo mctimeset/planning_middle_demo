@@ -131,7 +131,12 @@ def speed_limit(agent, peers, desired, dt):
     target = getattr(agent, 'target', None)
     if target is None or getattr(agent, '_quad_recovering', False):
         return desired
-    direction = (target[0]-agent.x, target[1]-agent.y)
+    def next_point(subject, fallback):
+        path = getattr(subject,'path',None) or []
+        index = int(getattr(getattr(subject,'follow',None),'index',1))
+        return path[min(index,len(path)-1)] if path else fallback
+    leg_target = next_point(agent,target)
+    direction = (leg_target[0]-agent.x, leg_target[1]-agent.y)
     length = math.hypot(*direction)
     if length < 1e-8:
         return desired
@@ -147,7 +152,8 @@ def speed_limit(agent, peers, desired, dt):
         parked = not peer_target or math.dist((other.x, other.y), peer_target[:2]) < .5
         horizon = max(2.0, agent.speed / decel + 2.0)
         if peer_target and agent.pid > other.pid:
-            peer_delta = (peer_target[0]-other.x, peer_target[1]-other.y)
+            peer_leg = next_point(other,peer_target)
+            peer_delta = (peer_leg[0]-other.x, peer_leg[1]-other.y)
             cross = direction[0]*peer_delta[1] - direction[1]*peer_delta[0]
             if abs(cross) > 1e-8:
                 delta = (other.x-agent.x, other.y-agent.y)

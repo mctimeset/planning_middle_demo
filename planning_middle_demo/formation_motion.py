@@ -493,6 +493,24 @@ class IngressFormation:
         points.extend(getattr(behavior, 'loop', []) or [])
         self.radius = max([math.dist(self.center, p) for p in points]+[20.0])
 
+    def adopt_transfer(self, document):
+        """Execute the validated wave plan that crossed the command boundary."""
+        plan = FormationPlan(**document)
+        runner = self.runner
+        if not set(plan.paths) <= set(runner.agents):
+            raise ValueError('transfer_formation_missing_members')
+        for pid,path in plan.paths.items():
+            agent = runner.agents[pid]
+            router = runner._air_router() if agent.can_climb else getattr(runner.nav,'route_router',None)
+            if not all(clear(router,agent,a,b) for a,b in zip(path,path[1:])):
+                raise ValueError('transfer_formation_route_invalid: '+pid)
+        self.attempted = True
+        plan.started_at = runner.time
+        self.plans.append(plan)
+        runner.events.append(dict(kind='formation_assembly_started',t=runner.time,
+            job_id=runner._job,stage='outbound',source='wave_transfer',
+            formation_id=plan.formation_id,members=list(plan.paths)))
+
     def update(self, targets, t, done=False):
         runner = self.runner
         phases=getattr(runner.behavior,'formation_ingress_phases',None)
@@ -698,6 +716,7 @@ class FormationReturns:
                            altitude=st.get('z',0.0),
                            ground_v=st.get('_motion_v',0.0), air_v=st.get('_motion_v',0.0))
         agent.follow = SimpleNamespace(index=1, done=False)
+        st['_arrive_tol']=float(getattr(agent,'arrive_tol',0.0))
         return agent
 
     def _router(self, agent):

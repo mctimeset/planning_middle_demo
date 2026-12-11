@@ -97,10 +97,13 @@ def _request_return_yield(fleet, agent, peers, router, now):
         # and ask the other to hold in a bay; the higher pid never issues the
         # reverse request, so the pair cannot yield to each other forever.
         return (state.get('status') == 'returning'
-                and state.get('stage') == 'yield_hold'
-                and peer.pid > agent.pid)
+                and state.get('stage') in ('yield_hold','approach')
+                and peer.pid > agent.pid
+                and abs(getattr(peer,'ground_v',0.0)) <= .05)
 
-    candidates = sorted((peer for peer in peers if peer_is_parked(peer)
+    candidates = sorted((peer for peer in peers if (
+        peer_is_parked(peer) or (fleet.return_state.get(peer.pid,{}).get('stage') == 'approach'
+                               and abs(getattr(peer,'ground_v',0.0)) <= .05))
         and may_be_evacuated(peer)
         and math.dist((agent.x, agent.y), (peer.x, peer.y)) < 40),
         key=lambda peer: math.dist((agent.x, agent.y), (peer.x, peer.y)))
@@ -749,6 +752,9 @@ def step_return(fleet, pid, st, now, reserved):
             agent.follow=SimpleNamespace(index=1,done=False)
             agent.target=home
             st[key]=agent
+            # Task patrol/occupation windows do not describe a stopped return
+            # vehicle. Publish the return controller's own endpoint tolerance.
+            st['_arrive_tol']=float(getattr(agent,'arrive_tol',0.0))
             if not waiting:
                 recovery_mode = 'air_hold' if profile['can_climb'] else None
                 recovery_altitude = st['z'] if profile['can_climb'] else None

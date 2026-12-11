@@ -62,6 +62,20 @@ def peer_corridor_clearance(agent, other, start, end, buffer_m=0.4,
     """
     own = envelope(agent)
     peer = envelope(other)
+    if agent.kind == getattr(other, 'kind', None) == 'QUAV':
+        from quad_coordination import pair_spacing, policy
+        rules = policy()
+        if (rules.get('allow_vertical_layers', False)
+                and abs(agent.z-other.z) > max(
+                    float(rules.get('vertical_m', 10.0)),
+                    (own['height_m']+peer['height_m'])/2
+                    +own['vertical_margin_m']+peer['vertical_margin_m'])):
+            return None
+        minimum = pair_spacing(agent, other)
+        required = minimum + max(0.0, float(buffer_m))
+        if allow_departure and math.dist(start, (agent.x,agent.y)) < 1e-7:
+            required = max(minimum, min(required, math.dist(start,(other.x,other.y))))
+        return required
     vertical = (
         (own["height_m"] + peer["height_m"]) / 2.0
         + own["vertical_margin_m"] + peer["vertical_margin_m"]
@@ -640,7 +654,11 @@ def local_detour(agent,others,router):
     # every straight shortcut (multitask ASL final seats sit 10-14 m apart,
     # inside each other's brake cones).  Far goals keep the bounded prefix
     # rejoin so one traffic decision never becomes a map-wide A* run.
-    if math.dist(start, goal) <= 90.0:
+    # A large ground body can still be inside the parking approach at 140 m.
+    # A 40 m prefix then reconnects ahead of a blocking body without routing
+    # around it. Keep the node cap, but include the local turning envelope.
+    local_reach=max(90.0,min(160.0,3.0*limits_for(agent,agent.speed).min_turn_radius))
+    if math.dist(start, goal) <= local_reach:
         path = _bounded_peer_grid(start, goal, agent, blockers, router)
         if path:
             return install(path)
@@ -683,6 +701,9 @@ def _peer_segment_free(agent, start, end, peers, buffer_m=0.4, allow_departure=T
             continue
         bound=(own_radius+float(envelope(other)['footprint_radius_m'])
                +_occupancy_window(other)+max(0.35,float(buffer_m)))
+        if agent.kind == getattr(other,'kind',None) == 'QUAV':
+            from quad_coordination import pair_spacing
+            bound=max(bound,pair_spacing(agent,other)+max(0.0,float(buffer_m)))
         if (other.x < left-bound or other.x > right+bound
                 or other.y < bottom-bound or other.y > top+bound):
             continue
@@ -844,7 +865,7 @@ def _final_leg_free(agent, start, end, peers, router):
                     >= body + 0.25
                     and math.dist(end[:2], own_target[:2]) <= 0.05):
                 required = min(required, body + _occupancy_window(other)
-                               + 0.35)
+                               + 0.4)
         if _segment_point_distance(
                 (other.x, other.y), start, end) < required - 1e-8:
             return False

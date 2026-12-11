@@ -935,6 +935,8 @@ class CoordinatorV2:
                             "transfer_formation_id")
                         task["transfer_from_tasks"] = list(
                             meta.get("transfer_from_tasks") or [])
+                        if meta.get('transfer_formation'):
+                            task['transfer_formation'] = meta['transfer_formation']
                     # A behavior runner cannot recover the coordinator's
                     # private ``job._interop_paths`` object after the command
                     # has crossed the JSON boundary.  Carry only this

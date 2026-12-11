@@ -746,12 +746,17 @@ class MockFleet:
             for change in changes:
                 behavior.emit('air_altitude_layer_assigned', **change)
         job["bh_job"] = bh_job
+        transfer = next(((member['wire']['command'].get('task') or {}).get('transfer_formation')
+                         for member in members.values()
+                         if (member['wire']['command'].get('task') or {}).get('transfer_formation')),None)
         job["bh_runner"] = BehaviorRunner(
             nav, behavior, starts, speeds=speeds, caps=caps,
             air_nav=getattr(nav, "air_threat_nav", None),
-            formation=self.formation_enabled and bool(getattr(nav, 'enforce_platform_profiles', False)),
+            formation=self.formation_enabled and bool(getattr(nav, 'enforce_platform_profiles', False) or transfer),
             planned_paths={row['unit_id']: row['path'] for row in
                            params.get('_planned_assignments', [])})
+        if transfer and job['bh_runner'].ingress_formation:
+            job['bh_runner'].ingress_formation.adopt_transfer(transfer)
         if self.formation_enabled:
             self.formation_returns.register(job_id, job['bh_runner'].agents,
                                             job['bh_runner'].ingress_formation)

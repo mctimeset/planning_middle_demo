@@ -246,6 +246,7 @@ def simulate_path(path,platform,heading_rad,speed_mps,segment_free=None):
     kind=(platform if isinstance(platform,str) else
           getattr(platform,'platform_class',None) or getattr(platform,'kind',None))
     agent=SimpleNamespace(x=path[0][0],y=path[0][1],yaw=heading_rad,speed=speed_mps,kind=kind,
+        motion_spec=getattr(platform,'motion_spec',{}) or {},
         ground_v=0.0,odometer=0.0,path=path,follow=SimpleNamespace(index=1,done=False))
     length=sum(math.dist(a,b) for a,b in zip(path,path[1:]))
     dt=.1;samples=[]

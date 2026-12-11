@@ -1295,6 +1295,9 @@ class BehaviorRunner:
                             if getattr(self.nav, 'avoid_threats', False) else router)
             curve_peers = (() if agent.can_climb and agent.altitude > 0
                            else tuple(peers))
+            if agent.kind == 'QUAV' and getattr(agent,'_traffic_escape_active',False):
+                curve_peers = tuple(peer for peer in peers
+                    if peer.pid != agent.pid and peer.kind == 'QUAV')
             if (agent.path_meta or {}).get('route_source') == 'formation_route':
                 # Moving convoy peers are checked by safe_speed and the swept
                 # traffic guard each tick; fitting the whole corridor around

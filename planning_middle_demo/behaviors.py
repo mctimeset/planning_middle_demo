@@ -3985,7 +3985,8 @@ class ContainmentBehavior(Behavior):
             from types import SimpleNamespace
             from interop.routing import NoRouteError
             platform = SimpleNamespace(kind=kind, platform_class=kind,
-                                       speed_mps=speed, is_air=False)
+                                       speed_mps=speed, is_air=False,
+                                       motion_spec=(self.platform_caps.get(pid) or {}).get('motion') or {})
             try:
                 route = router.route(start, point, platform=platform)
             except NoRouteError:
@@ -3993,6 +3994,17 @@ class ContainmentBehavior(Behavior):
             length = route.length_m
             if len(route.path) > 1:
                 heading_to = route.path[1]
+            from motion_contract import simulate_path
+            from continuous_motion import segment_checker
+            try:
+                motion=simulate_path(route.path,platform,
+                    pose[2] if len(pose)>2 else 0.0,speed,
+                    segment_free=segment_checker(router,platform))
+            except ValueError:
+                return math.inf
+            limits=limits_for(platform,speed)
+            current=abs(float(getattr(self,'current_speeds',{}).get(pid,0)))
+            return motion.duration_s+current/max(limits.max_decel,1e-9)
         elif hasattr(self.nav, 'plan') and length > 1e-6:
             try:
                 path = self.nav.plan(start, point, densify=0)

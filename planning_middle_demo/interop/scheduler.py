@@ -831,8 +831,26 @@ class Planner(object):
             before = max(0.0, fraction-float(intruder.get('speed_mps',1))/max(length,EPS))
             points = [[(a+f*(b-a))*scale for a,b in zip(start,goal)]
                       for f in (before,.75*fraction,.5*fraction,.25*fraction,0.0)]
-            if not any(self.router.profile_segment_free(point,point,platform)
-                       for point in points):
+            # A free point alone is insufficient: the selected guard must
+            # respond from its gate before entry under its actual profile.
+            from vehicle_kinematics import limits_for
+            from .message import target_point
+            limits=limits_for(platform,platform.speed_mps)
+            station=tuple(value*scale for value in target_point(subtask.target))
+            deadline=fraction*length/max(float(intruder.get('speed_mps',1)),EPS)
+            patrol_speed=float(parent.params.get('patrol_speed_mps',2.0))
+            turn=math.pi/max(limits.pivot_yaw_rate if limits.can_pivot else limits.max_yaw_rate,EPS)
+            stop=patrol_speed/max(limits.max_decel,EPS)
+            timely=False
+            for point in points:
+                if not self.router.profile_segment_free(point,point,platform):continue
+                try:route=self.router.route(station,point,False,platform=platform)
+                except ValueError:continue
+                length_to_contact=max(0.0,route.length_m-float(parent.params.get('intercept_tol',4.0)))
+                travel=math.sqrt(2*length_to_contact/max(limits.max_accel,EPS))
+                if 1.0+stop+turn+travel <= deadline:
+                    timely=True;break
+            if not timely:
                 return False
         return True
 
@@ -1274,20 +1292,24 @@ class Planner(object):
             for dep_id in deps:
                 successors[dep_id].append(subtask.subtask_id)
         heap = []
+        response_tasks={task.task_id for task in self.scenario.tasks
+            if task.task_type=='T-SEC' and any(not x.get('authorized') and not x.get('compliance')
+                for x in task.params.get('intruders') or [])}
+        def key(item):
+            rank=(0 if item.role.startswith('gate:') else 1) if item.parent_task_id in response_tasks else 0
+            return (item.priority,item.window_end_s,rank,item.subtask_id)
         for subtask in self.subtasks:
             if indegree[subtask.subtask_id] == 0:
-                heapq.heappush(heap, (subtask.priority, subtask.window_end_s,
-                                      subtask.subtask_id))
+                heapq.heappush(heap,key(subtask))
         order = []
         while heap:
-            _, _, subtask_id = heapq.heappop(heap)
+            _, _, _, subtask_id = heapq.heappop(heap)
             order.append(subtask_map[subtask_id])
             for nxt in successors[subtask_id]:
                 indegree[nxt] -= 1
                 if indegree[nxt] == 0:
                     item = subtask_map[nxt]
-                    heapq.heappush(heap, (item.priority, item.window_end_s,
-                                          item.subtask_id))
+                    heapq.heappush(heap,key(item))
         if len(order) != len(self.subtasks):
             remaining = sorted(sid for sid, deg in indegree.items() if deg > 0)
             raise PlanningError("子任务依赖存在环: %s" % ", ".join(remaining))

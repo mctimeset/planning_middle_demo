@@ -1134,14 +1134,38 @@ class InteropPlanner(object):
         formation_id = "W%s-%s" % (
             self.wave_book.wave_of(task.task_id), task.task_id)
         try:
+            from .routing import Router
+            from .templates import decompose
+            router = Router(snapshot, decompose(snapshot),
+                            risk_weight=1.0 if self.objective == 'exposure' else 0.0)
             plan = formation_motion.build_plan(
-                agents, goals, None, formation_id,
+                agents, goals, router, formation_id,
                 reference=reference, intent="transit")
         except (ValueError, TypeError, KeyError, RuntimeError):
             plan = None
         if plan is None:
             return None
+        if (snapshot.meta or {}).get('enforce_platform_profiles') and (snapshot.meta or {}).get('corridor_reservation',True):
+            from .corridor import CorridorReservations
+            reservations=CorridorReservations()
+            members=set(by_pid[pid].unit_id for pid in plan.paths)
+            for assignment in getattr(self.last_plan,'assignments',()):
+                platform=snapshot.platform_map.get(assignment.unit_id)
+                if platform and not platform.is_air and assignment.unit_id not in members:
+                    reservations.reserve(assignment.path,assignment.start_s-assignment.travel_s,
+                                         assignment.travel_s,assignment.unit_id)
+            for pid,path in plan.paths.items():
+                item=by_pid[pid]
+                if not agents[pid].can_climb:
+                    duration=max(item.travel_s,formation_motion.length(path)/plan.speed)
+                    if reservations.conflicts(path,item.start_s-item.travel_s,duration,item.unit_id):
+                        return None
+                    reservations.reserve(path,item.start_s-item.travel_s,duration,item.unit_id)
         return dict(
+            document={key:getattr(plan,key) for key in (
+                'formation_id','leader','reference','paths','offsets','speed','shape',
+                'station_maps','join_arcs','assembled','preferred_shape',
+                'shape_schedule','slot_presets','layout_audit','clearance_checks')},
             formation_id=formation_id, shape=plan.shape, leader=plan.leader,
             members=len(plan.paths),
             reference_length_m=round(
@@ -1673,6 +1697,7 @@ class InteropPlanner(object):
                                            else "independent"))
                         if formation:
                             transfer_info[pid].update(
+                                transfer_formation=formation['document'],
                                 transfer_formation_shape=formation["shape"],
                                 transfer_formation_leader=formation["leader"],
                                 transfer_formation_members=formation["members"],
@@ -1782,8 +1807,8 @@ class InteropPlanner(object):
             for item in by_task.get(task.task_id) or []:
                 pid = fleet.pid_of(robot_of[item.unit_id])
                 if item.path:
-                    paths_by_pid[pid] = [list(map(float, point))
-                                         for point in item.path]
+                    path = (transfer_info.get(pid) or {}).get('planned_path') or item.path
+                    paths_by_pid[pid] = [list(map(float, point)) for point in path]
             if paths_by_pid:
                 job._interop_paths = paths_by_pid
                 # The coordinator serializes the command before handing it to
