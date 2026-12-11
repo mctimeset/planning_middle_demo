@@ -1256,7 +1256,8 @@ class BehaviorRunner:
                                       and distance((agent.x, agent.y), agent.target) > 1 else 0.0)
                 from quad_coordination import policy
                 if agent._quad_wait_s >= float(policy().get('wait_timeout_s', 60.0)):
-                    raise ValueError('quad_separation_wait_timeout: ' + agent.pid)
+                    from motion_contract import ConstraintViolation
+                    raise ConstraintViolation('quad_separation_wait_timeout: ' + agent.pid)
             router=self._air_router() if agent.can_climb else getattr(self.nav,'route_router',None)
             was_recovering = bool(getattr(agent,'replan_after_stop',False))
             if was_recovering and agent.target is not None:
@@ -1931,7 +1932,12 @@ class BehaviorRunner:
                     update_wait_motion(agent)
                 if self.task_motion.advance(agent,self.dt):continue
                 if self.enforce_profiles and agent.kind == 'QUAV':
-                    self._advance_polyline(agent,self._air_speed_scale.get(agent.pid,1.0))
+                    from motion_contract import ConstraintViolation
+                    try:
+                        self._advance_polyline(agent,self._air_speed_scale.get(agent.pid,1.0))
+                    except ConstraintViolation as exc:
+                        return self._fail_motion_tick(
+                            before_states, agent.pid, exc, k * self.dt)
                     limits=limits_for(agent,agent.speed)
                     agent.z = approach(agent.z,agent.altitude,
                         (limits.max_climb_rate if agent.altitude>=agent.z else limits.max_descent_rate)*self.dt)

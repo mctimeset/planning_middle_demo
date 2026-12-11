@@ -1,6 +1,7 @@
 """Actual motion checks at the tactical/profile branch boundary."""
 import math
 import unittest
+from unittest.mock import patch
 
 from behavior_runtime import BehaviorRunner
 from behaviors import Behavior, ContainmentBehavior
@@ -11,6 +12,23 @@ from vehicle_kinematics import limits_for
 
 
 class IntegrationCompatibilityTests(unittest.TestCase):
+    def test_quad_wait_timeout_reports_task_failure_without_crashing_run(self):
+        class Blocked(Behavior):
+            def step(self, poses, t, dt):
+                return dict(targets={'q':(30,0)},phase='transit',done=False)
+        nav = NavMap((-100,-100,100,100), [])
+        nav.enforce_platform_profiles = True
+        behavior = Blocked(dict(job_id='blocked',pos=[30,0]),nav,['q'])
+        runner = BehaviorRunner(nav,behavior,{'q':(0,0,0)},speeds={'q':4},
+                                caps={'q':dict(kind='QUAV',can_climb=True,start_z=30)})
+        runner.agents['q']._quad_wait_s = 59.95
+        with patch('quad_coordination.speed_limit',return_value=0):
+            self.assertTrue(runner.step())
+        self.assertTrue(behavior.result['constraint_failure'])
+        self.assertIn('quad_separation_wait_timeout',behavior.result['termination'])
+        self.assertEqual((runner.agents['q'].x,runner.agents['q'].y),(0,0))
+        self.assertEqual(runner.events[-1]['kind'],'motion_constraint_failed')
+
     def test_profile_defaults_and_coordinated_direction_coexist(self):
         orbit = AirLoiter((0, 0), 28.3, radius=400, kind='PLANE', direction=-1)
         limits = limits_for('PLANE', 28.3)
