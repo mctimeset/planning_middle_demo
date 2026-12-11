@@ -753,6 +753,12 @@ def step_return(fleet, pid, st, now, reserved):
                 recovery_mode = 'air_hold' if profile['can_climb'] else None
                 recovery_altitude = st['z'] if profile['can_climb'] else None
                 landing_center = tuple(home)
+                if kind == 'QUAV':
+                    from quad_coordination import recovery_center
+                    landing_center = recovery_center(fleet, agent, home, router)
+                    fleet.behavior_events.append(dict(
+                        kind='quad_recovery_slot', pid=pid, recorded_at_sim_s=now,
+                        home=list(home), center=list(landing_center)))
                 landing_radius = max(60.0, limits.min_turn_radius + 4.0,
                     limits.min_continuous_speed/(.95*limits.max_yaw_rate)+1.0)
                 stage = 'air_hold' if recovery_mode == 'air_hold' else 'approach'

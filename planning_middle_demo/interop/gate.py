@@ -213,7 +213,8 @@ def gate_platform(platform: Platform, subtask: Subtask,
                 speed = max(float(parent.params.get('air_patrol_speed_mps', 3)),
                             limits.min_continuous_speed)
                 radius = max(speed / max(.15, float(parent.params.get(
-                    'air_max_yaw_rate', .35))),
+                    'air_max_yaw_rate',
+                    limits_for(platform, speed).max_yaw_rate))),
                     limits_for(platform, speed).min_turn_radius, 4.0)
                 configured = float(parent.params.get('air_route_inset_m') or 0)
                 inset = configured if configured > 0 else max(6., min(.08*span, .45*radius))

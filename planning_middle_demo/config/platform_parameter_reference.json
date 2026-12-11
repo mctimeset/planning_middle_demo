@@ -14508,7 +14508,7 @@
       "planning": {
         "planning_speed_mps": 5.56,
         "max_acceleration_mps2": 1.2,
-        "max_deceleration_mps2": 2,
+        "max_deceleration_mps2": 2.5,
         "mission_time_budget_s": 28800,
         "mission_path_budget_m": 80000,
         "min_turn_radius_ref_m": 5.73,
@@ -14537,11 +14537,11 @@
     "MBT": {
       "planning": {
         "planning_speed_mps": 15,
-        "max_acceleration_mps2": 1.2,
-        "max_deceleration_mps2": 2,
+        "max_acceleration_mps2": 1,
+        "max_deceleration_mps2": 1.5,
         "mission_time_budget_s": 23040,
         "mission_path_budget_m": 230400,
-        "min_turn_radius_ref_m": 38.2,
+        "min_turn_radius_ref_m": 48,
         "can_stop_on_route": true,
         "min_altitude_agl_m": null,
         "max_altitude_agl_m": null,
@@ -14676,7 +14676,6 @@
       "runtime_model_defaults/UGV/planning/planning_speed_mps": "5.555555556",
       "runtime_model_defaults/UGV/planning/max_speed_mps": "5.555555556",
       "runtime_model_defaults/UGV/envelope/footprint_radius_m": "2.1324827717314507",
-      "runtime_model_defaults/MBT/planning/min_turn_radius_ref_m": "38.198",
       "runtime_model_defaults/MBT/planning/max_speed_mps": "18.77568",
       "runtime_model_defaults/MBT/envelope/footprint_radius_m": "6.190857347298228",
       "runtime_model_defaults/FWUAV/planning/min_turn_radius_ref_m": "175.137702229",

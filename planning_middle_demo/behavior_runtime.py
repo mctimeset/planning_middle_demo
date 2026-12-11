@@ -30,6 +30,7 @@ class AgentState:
     altitude: float = 0.0       # 巡航高度：0 = 地面平台
     can_climb: bool = False
     kind: str = ''
+    environment: str = ''
     path: list = field(default_factory=list)
     index: int = 0
     follow: object = None
@@ -92,6 +93,8 @@ class BehaviorRunner:
                 speed=float(speeds.get(pid, 0.8)),
                 z=base_z, altitude=altitude, can_climb=can_climb,
                 kind=str(cap.get('kind') or ''),
+                environment=str((cap.get('motion') or {}).get(
+                    'environment') or ''),
                 motion_spec=cap.get('motion') or {},
                 air_v=((limits.min_continuous_speed
                         if self.enforce_profiles else .75*float(speeds.get(pid,.8)))
@@ -160,6 +163,8 @@ class BehaviorRunner:
         if formation:
             from formation_motion import IngressFormation
             self.ingress_formation = IngressFormation(self, planned_paths)
+        from quad_coordination import QuadSlots
+        self.quad_slots = QuadSlots(self) if self.enforce_profiles else None
 
     def _station_holds(self, pid, target, tolerance=0.35):
         agent = self.agents.get(pid)
@@ -205,7 +210,9 @@ class BehaviorRunner:
         else:
             orbit_speed = max(0.2, float(
                 self.behavior.params.get(
-                    'air_orbit_speed_mps', min(6.0, agent.speed))))
+                    'air_orbit_speed_mps',
+                    min(6.0, agent.speed) if not self.strict_flight
+                    else agent.speed)))
             bank = math.radians(max(5.0, min(45.0, float(
                 self.behavior.params.get('air_bank_deg', 15.0)))))
             radius = min(
@@ -219,7 +226,8 @@ class BehaviorRunner:
         if self.strict_flight:
             limits = limits_for(agent, agent.speed)
             yaw_limit = min(limits.max_yaw_rate, float(
-                self.behavior.params.get('air_max_yaw_rate', .35)))
+                self.behavior.params.get(
+                    'air_max_yaw_rate', limits.max_yaw_rate)))
             radius = max(radius, limits.min_turn_radius,
                          agent.speed / (.95*yaw_limit))
         agent.loiter_requested_radius = requested_radius
@@ -379,9 +387,9 @@ class BehaviorRunner:
         limits = limits_for(agent, agent.speed)
         if self.strict_flight:
             yaw_rate = min(limits.max_yaw_rate, float(
-                self.behavior.params.get('air_max_yaw_rate', 0.35)))
+                self.behavior.params.get('air_max_yaw_rate', limits.max_yaw_rate)))
             yaw_accel = min(limits.max_yaw_accel, float(
-                self.behavior.params.get('air_max_yaw_accel', 0.45)))
+                self.behavior.params.get('air_max_yaw_accel', limits.max_yaw_accel)))
             orbit_speed = max(limits.min_continuous_speed,
                               agent.speed * self._air_speed_scale.get(
                                   agent.pid, 1.0))
@@ -740,7 +748,7 @@ class BehaviorRunner:
             # 跟随器参数要跟速度同量级：一拍走 ``speed*dt`` 米，若航点容差
             # 只有 0.35 m，高速平台会"一步跨过航点"，前瞻点落到身后，于是
             # 原地打转。容差/前瞻按每拍位移放大，小场景（0.8 m/s）保持原值。
-            limits = limits_for(agent.kind or "UGV", speed)
+            limits = limits_for(agent, speed)
             step_move = max(speed * self.dt, 1e-3)
             follower = PathFollower(
                 max_linear=max(0.2, speed),
@@ -1240,6 +1248,15 @@ class BehaviorRunner:
             from traffic_contract import safe_speed,recover_traffic,detour_after_wait
             desired=agent.speed*max(0.0,float(speed_scale))*self._ground_separation_scale(agent)
             peers=list(self.agents.values())+list(self.traffic_peers())
+            if agent.kind == 'QUAV':
+                from quad_coordination import speed_limit
+                desired = speed_limit(agent, peers, desired, self.dt)
+                agent._quad_wait_s = (getattr(agent, '_quad_wait_s', 0.0) + self.dt
+                                      if desired < .01 and agent.target is not None
+                                      and distance((agent.x, agent.y), agent.target) > 1 else 0.0)
+                from quad_coordination import policy
+                if agent._quad_wait_s >= float(policy().get('wait_timeout_s', 60.0)):
+                    raise ValueError('quad_separation_wait_timeout: ' + agent.pid)
             router=self._air_router() if agent.can_climb else getattr(self.nav,'route_router',None)
             was_recovering = bool(getattr(agent,'replan_after_stop',False))
             if was_recovering and agent.target is not None:
@@ -1396,9 +1413,11 @@ class BehaviorRunner:
             desired_speed = max_speed * 0.18
         agent.air_v = approach(
             float(agent.air_v), desired_speed,
-            max(1.5, limit.max_accel) * self.dt
+            (limit.max_accel if self.strict_flight
+             else max(1.5, limit.max_accel)) * self.dt
             if desired_speed >= agent.air_v
-            else max(2.0, limit.max_decel) * self.dt)
+            else (limit.max_decel if self.strict_flight
+                  else max(2.0, limit.max_decel)) * self.dt)
         step = agent.air_v * self.dt
         candidate = (
             agent.x + step * math.cos(agent.yaw),
@@ -1412,7 +1431,8 @@ class BehaviorRunner:
         else:
             agent.air_v = max(
                 0.0, agent.air_v
-                - max(2.0, limit.max_decel) * self.dt)
+                - (limit.max_decel if self.strict_flight
+                   else max(2.0, limit.max_decel)) * self.dt)
         if threat_map.free((agent.x, agent.y)):
             agent.threat_exit_target = None
         return True
@@ -1605,10 +1625,6 @@ class BehaviorRunner:
         if self.strict_flight:
             desired_speed = max(limits.min_continuous_speed, desired_speed)
 
-        # High-level aircraft acceleration is deliberately stronger than the
-        # conservative table base (which is retained for reporting): the table
-        # value makes a 30 m/s aircraft need roughly a minute to accelerate,
-        # pushing otherwise valid task windows past their deadlines.
         acceleration = (max(1.5, limits.max_accel)
                         if desired_speed >= agent.air_v
                         else max(2.0, limits.max_decel))
@@ -1669,7 +1685,8 @@ class BehaviorRunner:
                 agent.air_turn_rate = yaw_rate
                 agent.air_v = max(
                     0.0, agent.air_v
-                    - max(2.0, limits.max_decel) * self.dt)
+                    - (limits.max_decel if self.strict_flight
+                       else max(2.0, limits.max_decel)) * self.dt)
                 # If the planned global polyline was reached at an awkward
                 # heading, the rate-limited aircraft can no longer find a
                 # safe forward tangent.  Rebuild the short leg from the real
@@ -1720,7 +1737,9 @@ class BehaviorRunner:
         self.behavior.current_speeds = {
             pid: (a.air_v if a.can_climb else a.ground_v)
             for pid, a in self.agents.items()}
-        out = self.behavior.step(poses, t, dt)
+        recovering = self.quad_slots is not None and self.quad_slots.recovery is not None
+        out = (dict(targets={}, phase='quad_initial_recovery', done=False)
+               if recovering else self.behavior.step(poses, t, dt))
         self._speed_scale = out.get('speed_scale') or {}
         self._air_speed_scale = out.get('air_speed_scale') or {}
         debug = self.behavior.debug() if hasattr(self.behavior, 'debug') else {}
@@ -1731,6 +1750,10 @@ class BehaviorRunner:
                 radii = out.get('loiter_radius') or {}
                 if leader in radii:
                     out.setdefault('loiter_radius', {})[pid] = radii[leader]
+        logical_targets = dict(targets)
+        if self.quad_slots:
+            targets.update(self.quad_slots.update(targets, t))
+            out['targets'] = targets
         phase = out.get('phase') or self.behavior.phase
         if phase != self._last_phase:
             self._last_phase = phase
@@ -1738,8 +1761,8 @@ class BehaviorRunner:
                                     job_id=self._job, phase=phase))
         routes = out.get('planned_routes') if isinstance(out, dict) else None
         transport = (self.ingress_formation.update(targets, t, done=out.get('done',False))
-                     if self.ingress_formation else {})
-        if self.ingress_formation:
+                     if self.ingress_formation and not recovering else {})
+        if self.ingress_formation and not recovering:
             transport.update(self.ingress_formation.arrival_waits(out,t))
         pursuit_pids = set(out.get('pursuit_pids') or ())
         managed=self.task_motion.update(targets,out,transport,t)
@@ -1785,6 +1808,7 @@ class BehaviorRunner:
                 radius=float(self.behavior.params.get('air_orbit_radius_m') or 20)
             if agent.kind=='QUAV':
                 from task_station_motion import quad_station,finish_station
+                radius = None
                 if radius is not None and target is not None and not out.get('done'):
                     if quad_station(self,agent,target,radius):
                         loop=agent._task_station_loop
@@ -1804,8 +1828,13 @@ class BehaviorRunner:
             if target is None and agent.loiter is not None:
                 agent.loiter = None
             self._set_target(agent, target,
-                             planned_route=(routes or {}).get(pid),
+                             planned_route=((routes or {}).get(pid)
+                                            if (logical_targets.get(pid) is not None and target is not None
+                                                and distance(logical_targets[pid][:2], target[:2]) < 1e-6)
+                                            else None),
                              pursuit=pid in pursuit_pids, force=formation_handoff, now=t)
+            if agent.kind == 'QUAV' and logical_targets.get(pid) is not None and target is not None:
+                self.behavior.set_effective_target(pid, logical_targets[pid], target)
             if (target is not None and agent.target_moving and phase not in ('机动','进场','展开','撤离')
                     and pid not in pursuit_pids):agent.continuous_patrol=True
         if getattr(self.behavior,'done',False):
@@ -2026,7 +2055,9 @@ class BehaviorRunner:
                 from motion_contract import ConstraintViolation
                 from traffic_contract import (TrafficConflict, hold_for_traffic,
                                               restore_motion, separated,
-                                              recover_traffic)
+                                              recover_traffic,
+                                              diagnose_deadlock,
+                                              traffic_wait_expired)
                 accepted = {}
                 for pid in sorted(self.agents):
                     agent = self.agents[pid]
@@ -2159,6 +2190,7 @@ class BehaviorRunner:
                             self.transition_guard(
                                 pid, k * self.dt, self.dt,
                                 before, before, commit=True)
+                        agent._traffic_last_blocker = conflict.other_pid
                         wait_mark = int(
                             getattr(agent, '_traffic_wait', 0.0) * 10)
                         last_mark = getattr(
@@ -2169,6 +2201,25 @@ class BehaviorRunner:
                                 kind='traffic_yield', job_id=self._job,
                                 pid=pid, other_pid=conflict.other_pid,
                                 held=True, t=self.time + k * self.dt))
+                        other = self.agents.get(conflict.other_pid)
+                        if (other is not None
+                                and getattr(agent, '_traffic_wait', 0.0) >= 5.0
+                                and getattr(other, '_traffic_last_blocker', None) == pid
+                                and getattr(other, '_traffic_wait', 0.0) >= 5.0):
+                            deadlock = diagnose_deadlock(self.agents)
+                            if deadlock is not None:
+                                mark = tuple(sorted(deadlock['cycle']))
+                                if getattr(self, '_deadlock_reported', None) != mark:
+                                    self._deadlock_reported = mark
+                                    self.events.append(dict(
+                                        deadlock, job_id=self._job,
+                                        t=round(self.time + k * self.dt, 3)))
+                        if traffic_wait_expired(agent):
+                            from motion_contract import ConstraintViolation
+                            return self._fail_motion_tick(
+                                before_states, pid,
+                                ConstraintViolation('traffic_wait_timeout'),
+                                k * self.dt)
                     else:
                         accepted[pid] = (before, after, agent)
                 if self.transition_guard:

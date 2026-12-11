@@ -6,6 +6,11 @@ from types import SimpleNamespace
 from motion_contract import ConstraintViolation, envelope
 from vehicle_kinematics import limits_for
 
+# Ground task-level degradation: long enough to outlast dense parking queues,
+# short enough that a truly wedged job reports a cause instead of burning the
+# whole mission window.  The air-return loiter keeps its own 30 s budget.
+TRAFFIC_WAIT_TIMEOUT_S = 60.0
+
 
 class TrafficConflict(ConstraintViolation):
     """A proposed swept segment would enter another platform's envelope."""
@@ -179,6 +184,17 @@ def separated(a0,a1,kind_a,b0,b1,kind_b):
     name_a=getattr(kind_a,'platform_class',None) or getattr(kind_a,'kind',None) or kind_a
     name_b=getattr(kind_b,'platform_class',None) or getattr(kind_b,'kind',None) or kind_b
     air_a,air_b=name_a in ('PLANE','QUAV'),name_b in ('PLANE','QUAV')
+    required = ea['footprint_radius_m'] + eb['footprint_radius_m']
+    if name_a == name_b == 'QUAV':
+        from quad_coordination import pair_spacing, policy, swept_distance
+        required = pair_spacing(kind_a, kind_b)
+        rules = policy()
+        vertical = max(vertical, float(rules.get('vertical_m', 10.0))) if rules.get('allow_vertical_layers', False) else math.inf
+        initial = math.dist(a0[:2], b0[:2])
+        if (initial < required and
+                (getattr(kind_a, '_quad_recovering', False) or getattr(kind_b, '_quad_recovering', False))):
+            final = math.dist(a1[:2], b1[:2])
+            return final >= initial - 1e-9 and swept_distance(a0, a1, b0, b1) >= initial - 1e-9
     za0,za1=(a0[2],a1[2]) if air_a else (float(ea['height_m'])/2,)*2
     zb0,zb1=(b0[2],b1[2]) if air_b else (float(eb['height_m'])/2,)*2
     z0=za0-zb0
@@ -194,7 +210,153 @@ def separated(a0,a1,kind_a,b0,b1,kind_b):
     vx,vy=a1[0]-a0[0]-b1[0]+b0[0],a1[1]-a0[1]-b1[1]+b0[1]
     norm=vx*vx+vy*vy
     t=max(lo,min(hi,-(x*vx+y*vy)/norm)) if norm>1e-12 else lo
-    return math.hypot(x+vx*t,y+vy*t)>=ea['footprint_radius_m']+eb['footprint_radius_m']-1e-7
+    return math.hypot(x+vx*t,y+vy*t)>=required-1e-7
+
+
+def right_of_way(agent, other, dx=None, dy=None):
+    """True when ``agent`` must give way to ``other``.
+
+    Rules, in order: explicit mission priority, same-direction convoy (the
+    body already ahead keeps the road), oncoming traffic (keep right, so the
+    vehicle that has the peer on its left yields), crossing traffic (yield to
+    the body on the right), then platform id as a deterministic tie-break.
+    Each rule is antisymmetric, so exactly one of two otherwise equal bodies
+    yields.
+    """
+    if dx is None or dy is None:
+        dx = float(getattr(other, 'x', 0.0)) - float(getattr(agent, 'x', 0.0))
+        dy = float(getattr(other, 'y', 0.0)) - float(getattr(agent, 'y', 0.0))
+    own_priority = float(getattr(agent, 'traffic_priority', 0.0) or 0.0)
+    peer_priority = float(getattr(other, 'traffic_priority', 0.0) or 0.0)
+    if abs(own_priority - peer_priority) > 1e-9:
+        return own_priority < peer_priority
+    own_yaw = float(getattr(agent, 'yaw', 0.0) or 0.0)
+    peer_yaw = float(getattr(other, 'yaw', 0.0) or 0.0)
+    alignment = math.cos(own_yaw - peer_yaw)
+    # Positive side means the peer sits to the agent's left.
+    side = math.sin(math.atan2(dy, dx) - own_yaw) if (dx or dy) else 0.0
+    if alignment > .8:
+        own_target = getattr(agent, 'target', None)
+        peer_target = getattr(other, 'target', None)
+        if own_target and peer_target:
+            ax, ay = own_target[0] - agent.x, own_target[1] - agent.y
+            bx, by = peer_target[0] - other.x, peer_target[1] - other.y
+            an, bn = math.hypot(ax, ay), math.hypot(bx, by)
+            if an > 1 and bn > 1 and (ax*bx + ay*by)/(an*bn) > .8:
+                # Common flow: the vehicle already ahead keeps right of way.
+                return dx*(ax/an + bx/bn) + dy*(ay/an + by/bn) > .1
+        return agent.pid > other.pid
+    if alignment < -.6:
+        # Head-on: the sign of a per-body "left" flips with the heading, so
+        # both vehicles would see the other on their left.  Use one canonical
+        # reference (the lower platform id) for the lane side; the body that
+        # is offset to that reference's right keeps the road and the other
+        # gives way, which is exactly one vehicle for any asymmetry.
+        lead, follow = ((agent, other)
+                        if str(agent.pid) <= str(other.pid)
+                        else (other, agent))
+        right = (math.sin(lead.yaw), -math.cos(lead.yaw))
+        midx = (lead.x + follow.x) / 2.0
+        midy = (lead.y + follow.y) / 2.0
+        follow_lat = ((follow.x - midx) * right[0]
+                      + (follow.y - midy) * right[1])
+        if abs(follow_lat) <= 0.05:
+            return str(agent.pid) > str(other.pid)
+        if agent is lead:
+            return follow_lat > 0.0
+        return follow_lat < 0.0
+    if abs(side) > 1e-6:
+        return side < 0
+    return agent.pid > other.pid
+
+
+def overtake_clearance(own_kind, lead_kind, oncoming_kinds=(),
+                       corridor_width_m=None, margin_m=0.5):
+    """Whether a lane is wide enough to pass a slower body in place.
+
+    ``None`` (an open field) leaves room by definition.  Without an oncoming
+    body a narrow lane can still be borrowed; with one, the pass needs the
+    two bodies plus the margin, and the caller must wait instead.
+    """
+    own = float(envelope(own_kind)['footprint_radius_m'])
+    lead = float(envelope(lead_kind)['footprint_radius_m'])
+    required = own + lead + max(0.0, float(margin_m))
+    if oncoming_kinds:
+        required += max(float(envelope(kind)['footprint_radius_m'])
+                        for kind in oncoming_kinds)
+        required += max(0.0, float(margin_m))
+    if corridor_width_m is None:
+        return True
+    return float(corridor_width_m) >= required
+
+
+def oncoming_within(agent, others, horizon_s=None):
+    """Nearest opposing body that is closing inside the stop horizon."""
+    from continuous_motion import braking_deceleration
+    own_speed = max(abs(float(getattr(agent, 'ground_v', 0.0))), .5)
+    decel = braking_deceleration(agent)
+    horizon = float(horizon_s if horizon_s is not None else max(
+        4.0, own_speed / max(decel, .01) + 2.0))
+    direction = (math.cos(agent.yaw), math.sin(agent.yaw))
+    best = None
+    for other in others:
+        if getattr(other, 'pid', None) == agent.pid:
+            continue
+        dx = float(getattr(other, 'x', 0.0)) - agent.x
+        dy = float(getattr(other, 'y', 0.0)) - agent.y
+        along = dx*direction[0] + dy*direction[1]
+        if along <= 0:
+            continue
+        if math.cos(agent.yaw - float(getattr(other, 'yaw', 0.0))) > -.6:
+            continue
+        other_v = max(abs(float(getattr(other, 'ground_v', 0.0) or 0.0)),
+                      abs(float(getattr(other, 'air_v', 0.0) or 0.0)))
+        if along / max(own_speed + other_v, 1e-6) > horizon:
+            continue
+        if best is None or along < best[0]:
+            best = (along, other)
+    return best[1] if best else None
+
+
+def diagnose_deadlock(agents, min_wait_s=5.0):
+    """Summarise mutually blocked ground bodies, or return None."""
+    waits = {}
+    for pid, agent in agents.items():
+        blocker = getattr(agent, '_traffic_last_blocker', None)
+        if (blocker and blocker in agents and blocker != pid
+                and getattr(agent, '_traffic_wait', 0.0) >= min_wait_s):
+            waits[pid] = blocker
+    cycle = None
+    for start in sorted(waits):
+        path = [start]
+        cursor = waits.get(start)
+        while cursor is not None and cursor not in path:
+            path.append(cursor)
+            cursor = waits.get(cursor)
+        if cursor == start and len(path) >= 2:
+            if cycle is None or len(path) > len(cycle):
+                cycle = path
+    if cycle is None:
+        return None
+    return dict(
+        kind='traffic_deadlock',
+        cycle=list(cycle),
+        waits={pid: waits[pid] for pid in cycle},
+        blocked_segment=[
+            dict(pid=pid,
+                 pos=[round(float(agents[pid].x), 2),
+                      round(float(agents[pid].y), 2)],
+                 target=[round(float(v), 2)
+                         for v in (getattr(agents[pid], 'target', None) or ())[:2]])
+            for pid in cycle
+        ])
+
+
+def traffic_wait_expired(agent, timeout_s=TRAFFIC_WAIT_TIMEOUT_S):
+    """A recovery already failed and the body has waited past the budget."""
+    recovery = getattr(agent, '_traffic_recovery', None) or {}
+    return (getattr(agent, '_traffic_wait', 0.0) >= float(timeout_s)
+            and bool(recovery.get('failed')))
 
 
 def _outside_speed_horizon(agent,other,wanted,v,deceleration,radius,dt):
@@ -211,6 +373,10 @@ def _outside_speed_horizon(agent,other,wanted,v,deceleration,radius,dt):
 
 def safe_speed(agent,others,wanted,dt=.1):
     """Brake for bodies ahead; priority resolves predicted crossing conflicts."""
+    if getattr(agent, 'kind', None) == 'QUAV':
+        from quad_coordination import speed_limit
+        others = list(others)
+        wanted = speed_limit(agent, others, wanted, dt)
     from continuous_motion import braking_deceleration
     own=(agent.x,agent.y,agent.z,agent.yaw)
     limits=limits_for(agent,agent.speed)
@@ -269,19 +435,15 @@ def safe_speed(agent,others,wanted,dt=.1):
         vx=direction[0]*max(v,wanted*.25)-math.cos(other.yaw)*other_v
         vy=direction[1]*max(v,wanted*.25)-math.sin(other.yaw)*other_v
         norm=vx*vx+vy*vy
-        yields=agent.pid>other.pid
-        if own_target and peer_target:
-            ax,ay=own_target[0]-agent.x,own_target[1]-agent.y
-            bx,by=peer_target[0]-other.x,peer_target[1]-other.y
-            an,bn=math.hypot(ax,ay),math.hypot(bx,by)
-            if an>1 and bn>1 and (ax*bx+ay*by)/(an*bn)>.8:
-                # In a common flow the vehicle already ahead has right of way.
-                yields=dx*(ax/an+bx/bn)+dy*(ay/an+by/bn)>.1
+        yields=right_of_way(agent,other,dx,dy)
         if norm>1e-9 and yields and not peer_parked:
             t=(dx*vx+dy*vy)/norm
             horizon=max(4.0,v/max(deceleration,.01)+radius/max(v,1.0))
             if 0<t<horizon and math.hypot(dx-vx*t,dy-vy*t)<radius:
                 allowed=0.0
+                agent._traffic_last_blocker=other.pid
+    if allowed > 1e-6 and getattr(agent, '_traffic_last_blocker', None):
+        agent._traffic_last_blocker = None
     return allowed
 
 

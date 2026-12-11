@@ -121,11 +121,17 @@ class ProfileContractTests(unittest.TestCase):
             path=[(0, 0), (100, 0), (100, 80)])
         agent.follow = SimpleNamespace(index=1, done=False)
         previous = 0.0
+        from interop.platform_profiles import motion_spec_for
+        tank_spec = motion_spec_for('TANK')
         for _ in range(5000):
             before = (agent.x, agent.y, agent.yaw)
             advance_stoppable(agent, .1, 15)
-            self.assertLessEqual(agent.ground_v - previous, 1.2 * .1 + 1e-6)
-            self.assertLessEqual(previous - agent.ground_v, 2.0 * .1 + 1e-6)
+            self.assertLessEqual(
+                agent.ground_v - previous,
+                tank_spec['max_accel_mps2'] * .1 + 1e-6)
+            self.assertLessEqual(
+                previous - agent.ground_v,
+                tank_spec['max_deceleration_mps2'] * .1 + 1e-6)
             self.assertLessEqual(abs(agent.yaw - before[2]), .060001)
             self.assertLessEqual(
                 math.dist(before[:2], (agent.x, agent.y)), 1.500001)
@@ -460,7 +466,7 @@ class ProfileContractTests(unittest.TestCase):
             traffic.check(
                 'b', 'TANK', 0, 4, (0, -20, 0, 0), (0, 20, 0, 0),
                 exclude=('b',))
-        self.assertTrue(separated(
+        self.assertFalse(separated(
             (0, 0, 60, 0), (20, 0, 60, 0), 'QUAV',
             (20, 0, 100, 0), (0, 0, 100, 0), 'QUAV'))
         self.assertFalse(separated(

@@ -651,7 +651,8 @@ def _legacy_waiting_path(agent, center, free, scale=None):
     if not all(free(a,b) for a,b in zip(points,points[1:])):
         return None
     # Pre-expand enough laps for the bounded wait; no per-lap route search.
-    speed=agent.speed if agent.kind=='PLANE' else min(agent.speed,3.0)
+    from waiting_motion import wait_speed_for
+    speed=wait_speed_for(agent)
     laps=max(1,math.ceil(9*speed/max(length(points),1e-6)))
     return points[:-1]*laps+[points[0]]
 
@@ -817,7 +818,8 @@ class FormationReturns:
                     fleet.return_state[pid]=dict(status='returning',stage='formation_wait',
                         formation_id=crew['id'],home=list(fleet.home[pid]),started=crew['started'])
                     try:
-                        self._move(crew,agent,now,'formation_wait',min(agent.speed,3.0) if agent.kind!='PLANE' else agent.speed)
+                        from waiting_motion import wait_speed_for
+                        self._move(crew,agent,now,'formation_wait',wait_speed_for(agent))
                         handled.add(pid)
                     except (ConstraintViolation,ValueError):
                         self._release(crew,now,'waiting_motion_fallback'); break

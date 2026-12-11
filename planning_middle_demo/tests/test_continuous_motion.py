@@ -47,7 +47,10 @@ class ContinuousMotionTests(unittest.TestCase):
             with self.subTest(kind=kind):
                 agent = agent_for(kind, [(i*10, 0) for i in range(41)])
                 rows = self.run_route(agent)
-                speeds = [after[3] for before, after in rows if 100 < after[0] < 280]
+                limits = limits_for(agent, agent.speed)
+                ramp_end = agent.speed**2/(2*limits.max_accel)+10
+                speeds = [after[3] for before, after in rows
+                          if ramp_end < after[0] < 280]
                 self.assertGreater(min(speeds), .95*agent.speed)
                 self.assertEqual((agent.x, agent.y, agent.ground_v), (400, 0, 0))
 
@@ -185,7 +188,9 @@ class ContinuousMotionTests(unittest.TestCase):
         agent.path = [(agent.x, agent.y), (agent.x+2, agent.y)]
         agent.follow.index = 1
         advance_stoppable(agent, .1, agent.speed, segment_free=free)
-        self.assertGreaterEqual(agent.ground_v, before[2]-.2-1e-7)
+        self.assertGreaterEqual(
+            agent.ground_v,
+            before[2]-limits_for(agent, agent.speed).max_decel*.1-1e-7)
         self.assertFalse(agent.follow.done)
         self.assertGreater(agent.x, before[0])
 

@@ -11,11 +11,30 @@ AREA_TASK_KEYS = {
     'T-PTL': ('patrol_area', 'area'),
 }
 
-# Metres: bounded starter footprints, independent of the whole-map extent.
-AREA_DEFAULT_SPANS_M = {'T-RCN': 720.0, 'T-SEC': 320.0, 'T-PTL': 360.0}
-
 # Demo effective radii, separate from each device's hardware capability limit.
 TASK_SENSOR_RADII_M = {'UGV': 50.0, 'TANK': 80.0, 'PLANE': 200.0, 'QUAV': 100.0}
+
+# Starter footprint policy, in metres and seconds.  The span is not a magic
+# number: it is the largest of the ground crossing budget, the convoy length,
+# the turn diameter of any participating class and the effective sensor
+# reach.  ``min_span_m`` keeps every existing preset at least as large as its
+# historical footprint (only expanding never invalidates authored bounds).
+AREA_SPAN_RULES = {
+    'T-RCN': dict(traverse_s=38.3, formation_factor=1.0,
+                  sensor_factor=2.0, turn_factor=1.0,
+                  min_span_m=720.0, map_cap=0.36),
+    # The full-map demo keeps generated tasks at least 800 m from the parked
+    # fleet.  A 40 s TANK crossing (752 m) cannot be relocated clear of
+    # buildings together with that standoff, so containment uses a 30 s
+    # crossing budget (564 m at the tank's 18.78 m/s), still 1.76x the
+    # historical 320 m footprint.
+    'T-SEC': dict(traverse_s=30.0, formation_factor=1.0,
+                  sensor_factor=2.0, turn_factor=1.0,
+                  min_span_m=320.0, map_cap=0.45),
+    'T-PTL': dict(traverse_s=90.0, formation_factor=1.0,
+                  sensor_factor=2.0, turn_factor=1.0,
+                  min_span_m=360.0, map_cap=0.80),
+}
 
 
 def task_sensor_defaults(params):
@@ -44,6 +63,85 @@ TASK_FLEETS = {
 def task_mix(kind):
     counts=TASK_FLEETS[kind]
     return dict(mode='quota',classes=list(counts),counts=dict(counts))
+
+
+def _task_classes(task_type, task=None):
+    """Classes actually seated on the task, falling back to the preset mix."""
+    params = (task or {}).get('params') or {}
+    counts = (params.get('platform_mix') or {}).get('counts') or {}
+    classes = [kind for kind, count in counts.items() if count]
+    return classes or list(TASK_FLEETS.get(task_type, {}))
+
+
+def area_span_components_m(task_type, task=None):
+    """Physical lower bounds for one task type's starter footprint.
+
+    ``traverse`` is the fastest seated ground class crossing the whole span
+    inside its configured budget.  ``formation`` keeps one braking interval
+    between ground seats (aircraft are altitude-separated, so only their
+    footprint counts).  ``turn`` is the diameter of the largest participating
+    turning circle and ``sensor`` is twice the best effective detection
+    radius.  The caller takes their maximum; none of these numbers is
+    task-specific magic.
+    """
+    rule = AREA_SPAN_RULES.get(task_type)
+    if rule is None:
+        return dict(traverse=0.0, formation=0.0, turn=0.0, sensor=0.0)
+    classes = _task_classes(task_type, task)
+    counts = ((task or {}).get('params', {}).get('platform_mix') or {}).get(
+        'counts') or {}
+    from motion_contract import envelope
+
+    specs = {}
+    for kind in classes:
+        try:
+            specs[kind] = (motion_spec_for(kind), planning_for(kind),
+                           envelope(kind))
+        except (KeyError, ValueError):
+            continue
+    if not specs:
+        return dict(traverse=0.0, formation=0.0, turn=0.0, sensor=0.0)
+
+    ground = [kind for kind, (spec, _plan, _shape) in specs.items()
+              if float(spec.get('min_altitude_agl_m') or 0.0) == 0.0]
+    fastest = max(float(specs[kind][0]['max_speed_mps'])
+                  for kind in (ground or list(specs)))
+    traverse = fastest * float(rule['traverse_s'])
+
+    formation = 0.0
+    for kind, (spec, plan, shape) in specs.items():
+        count = max(1, int(counts.get(kind, 1) or 1))
+        spacing = 2.0 * float(shape['footprint_radius_m'])
+        if kind in ground:
+            speed = float(spec['max_speed_mps'])
+            decel = max(float(plan['max_deceleration_mps2']), 1e-6)
+            spacing += speed * speed / (2.0 * decel)
+        formation += count * spacing
+    turn = 2.0 * max(float(plan['min_turn_radius_ref_m'])
+                     for _spec, plan, _shape in specs.values())
+    sensor = max(TASK_SENSOR_RADII_M.get(kind, 0.0) for kind in specs)
+    return dict(
+        traverse=traverse,
+        formation=formation * float(rule['formation_factor']),
+        turn=turn * float(rule['turn_factor']),
+        sensor=sensor * float(rule['sensor_factor']),
+    )
+
+
+def default_span_m(task_type, task=None):
+    """Configured starter span before applying the map-size cap."""
+    rule = AREA_SPAN_RULES.get(task_type)
+    if rule is None:
+        return 0.0
+    parts = area_span_components_m(task_type, task)
+    span = max([float(rule['min_span_m'])] + list(parts.values()))
+    # Whole metres keep the editor template and the fitted polygon bit-equal.
+    return float(math.ceil(span - 1e-6))
+
+
+# Metres: bounded starter footprints, independent of the whole-map extent.
+AREA_DEFAULT_SPANS_M = {task_type: default_span_m(task_type)
+                        for task_type in AREA_SPAN_RULES}
 
 
 def recon_search_points(polygon, count):
@@ -159,14 +257,19 @@ def _record_area_defaults(message):
 
 
 def _configured_span(task, bounds):
-    """Use bounded starter sizes, with room for fixed-wing turns on small maps."""
+    """Derive the starter size from profiles, then cap it by the map."""
     short_side = min(float(bounds[2])-float(bounds[0]),
                      float(bounds[3])-float(bounds[1]))
-    task_type = task.get('task_type')
-    if task_type in AREA_DEFAULT_SPANS_M:
-        caps = {'T-RCN': .36, 'T-SEC': .45, 'T-PTL': .80}
-        return min(AREA_DEFAULT_SPANS_M[task_type], caps[task_type]*short_side)
-    return 0.0
+    rule = AREA_SPAN_RULES.get(task.get('task_type'))
+    if rule is None:
+        return 0.0
+    from .task_space import minimum_span_m
+    required = minimum_span_m(task)
+    if required > short_side:
+        raise ValueError('task_area_infeasible: required %.2f m, map %.2f m'
+                         % (required, short_side))
+    return max(required, min(default_span_m(task['task_type'], task),
+                             float(rule['map_cap']) * short_side))
 
 
 def _scale_pair(value, centre, factor):
@@ -249,8 +352,18 @@ def _fit_expanded_patrol_motion(task, record, centre=None, factor=None):
         params['cycles'] = 1
         applied['cycles'] = 1
     if untouched('air_patrol_speed_mps'):
-        spec = motion_spec_for('QUAV')
-        params['air_patrol_speed_mps'] = float(spec['max_speed_mps'])
+        # A faster aircraft finishes the lap early and then orbits in place
+        # until the ground members finish, which is the "meaningless circling"
+        # this policy removes.  Fly the shared lane at the slowest ground
+        # member's pace so every seat completes the same lap together.
+        ground_speeds = []
+        for kind in _task_classes('T-PTL', task):
+            spec = motion_spec_for(kind)
+            if float(spec.get('min_altitude_agl_m') or 0.0) == 0.0:
+                ground_speeds.append(float(spec['max_speed_mps']))
+        speed = (min(ground_speeds) if ground_speeds
+                 else float(motion_spec_for('QUAV')['max_speed_mps']))
+        params['air_patrol_speed_mps'] = speed
         applied['air_patrol_speed_mps'] = params['air_patrol_speed_mps']
     source_target = source.get('observation_target')
     scaled_source_target = (
@@ -315,10 +428,14 @@ def fit_demo_area_defaults(message, bounds, task_types=None):
                     **deepcopy(legacy),
                 }
         if not record:
+            from .task_space import validate_task_space
+            validate_task_space(task, bounds)
             continue
         applied = record.get('applied', record['source'])
         if polygon != applied:
             # The user edited the zone (or loaded a frozen historical run).
+            from .task_space import validate_task_space
+            validate_task_space(task, bounds)
             continue
         span = _configured_span(task, bounds)
         old_span = max(
@@ -326,7 +443,9 @@ def fit_demo_area_defaults(message, bounds, task_types=None):
             - min(point[i] for point in polygon)
             for i in (0, 1)
         )
-        if old_span <= 0 or abs(span-old_span) <= 1e-6:
+        inside = all(bounds[0] <= point[0] <= bounds[2]
+                     and bounds[1] <= point[1] <= bounds[3] for point in polygon)
+        if old_span <= 0 or (abs(span-old_span) <= 1e-6 and inside):
             record.update(applied=deepcopy(polygon),
                           span_m=round(old_span, 6))
             continue
@@ -336,6 +455,17 @@ def fit_demo_area_defaults(message, bounds, task_types=None):
         tracking_start = deepcopy(
             (task.get('params', {}).get('tracking_target') or {}).get('start'))
         _scale_task_geometry(task, centre, factor)
+        expanded = task['target'][key]
+        source_center = [sum(point[axis] for point in record['source']) / len(record['source'])
+                         for axis in (0, 1)]
+        shift = [max(float(bounds[axis]) - min(p[axis] for p in expanded),
+                     min(source_center[axis] - centre[axis],
+                         float(bounds[axis + 2]) - max(p[axis] for p in expanded)))
+                 for axis in (0, 1)]
+        if any(shift):
+            from .random_tasks import _translate_task
+            _translate_task(task, *shift, move_assembly=True)
+            centre = [centre[axis] + shift[axis] for axis in (0, 1)]
         if task.get('task_type') == 'T-PTL':
             _fit_expanded_patrol_motion(task, record, centre, factor)
         if task.get('task_type') == 'T-RCN':

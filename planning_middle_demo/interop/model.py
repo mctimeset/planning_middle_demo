@@ -62,6 +62,7 @@ class Platform:
     payload_kg: float = 0.0
     sensor_spec: Dict[str, Any] = field(default_factory=dict)
     motion_spec: Dict[str, Any] = field(default_factory=dict)
+    environment: str = ""
     battery: float = 100.0
     work_rate: float = 1.0
     move_cost: float = 0.0

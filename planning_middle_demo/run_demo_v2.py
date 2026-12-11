@@ -48,6 +48,14 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
     from interop.identifiers import normalize_robot_document
     scenario=normalize_robot_document(scenario)
     check_scenario_v2(scenario)
+    initial_moves = []
+    if motion == "real":
+        interop_meta = (scenario.get('_meta') or {}).get('interop') or {}
+        formation_meta = ((interop_meta.get('formation') or {}).get('meta')
+                          or {})
+        if formation_meta.get('enforce_platform_profiles'):
+            from interop.initial_spread import spread_overlapping_starts
+            initial_moves = spread_overlapping_starts(scenario, nav=nav)
     if type(max_ticks) is not int or max_ticks < 1:
         raise ValueError("max_ticks 必须 >= 1")
     if mode not in MODES:
@@ -124,6 +132,9 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
                          max_attempts=max_attempts, grace_s=grace_s,
                          H=H, K=K, dev_threshold=dev_threshold, motion=motion,
                          behavior=behavior, planner=planner)
+    if initial_moves:
+        core.audit.append(dict(kind='initial_spread', sim_s=0,
+                               moves=initial_moves))
     behavior_params = {j["job_id"]: dict(j.get("_behavior") or {}) for j in scenario["jobs"]}
     core.legacy_deviation_demo = mode == 'deviation'
     fleet = MockFleet(fail_once=fail_once, delay_once=delay_once,

@@ -143,8 +143,10 @@ class FlightPathTests(unittest.TestCase):
 
     def test_area_defaults_cover_patrol_and_containment_without_rescaling_custom_edits(self):
         import workbench_server as server
+        from interop.demo_defaults import AREA_DEFAULT_SPANS_M
         bounds = [-1881.077, -2407.743, 1881.077, 2407.743]
-        expected = {'interop_patrol': 360, 'interop_containment': 320}
+        expected = {'interop_patrol': AREA_DEFAULT_SPANS_M['T-PTL'],
+                    'interop_containment': AREA_DEFAULT_SPANS_M['T-SEC']}
         keys = {'interop_patrol': 'patrol_area',
                 'interop_containment': 'defense_area'}
         for preset, width in expected.items():
@@ -156,8 +158,10 @@ class FlightPathTests(unittest.TestCase):
             self.assertAlmostEqual(actual, width, delta=1.0)
             if preset == 'interop_patrol':
                 self.assertEqual(fitted['tasks'][0]['params']['cycles'], 1)
-                self.assertEqual(
-                    fitted['tasks'][0]['params']['air_patrol_speed_mps'], 20)
+                from interop.platform_profiles import motion_spec_for
+                self.assertAlmostEqual(
+                    fitted['tasks'][0]['params']['air_patrol_speed_mps'],
+                    float(motion_spec_for('UGV')['max_speed_mps']), places=6)
                 task = fitted['tasks'][0]
                 patrol_polygon = task['target']['patrol_area']
                 target = task['params']['observation_target']

@@ -58,7 +58,7 @@ def _put(profile,key,value):
 def _resolve(kind,encoded):
     from .platform_profiles import profile_for
     profile=profile_for(kind);changes={binding(kind,k):v for k,v in json.loads(encoded).items()}
-    valid={f'{s}.{k}' for s in ('basic_parameters','kinematic_parameters','supplementary_parameters','planning','turning_rule','envelope','terrain','flight','launch_recovery') for k in profile.get(s,{})}
+    valid={f'{s}.{k}' for s in ('basic_parameters','kinematic_parameters','supplementary_parameters','planning','turning_rule','envelope','terrain','flight','launch_recovery','environment_profiles','parameter_provenance') for k in profile.get(s,{})}
     for key,value in changes.items():
         key=binding(kind,key)
         if key not in valid or key=='envelope.footprint_radius_m':raise ValueError('未知或派生的平台参数：'+key)
@@ -89,6 +89,9 @@ def _resolve(kind,encoded):
     if r['speed_exponent']<=0 or p['min_turn_radius_ref_m']<=0:raise ValueError('转弯半径与速度指数须大于0')
     if not 0<=r['min_continuous_speed_mps']<=p['planning_speed_mps']<=p['max_speed_mps']:raise ValueError('速度应满足最低持续速度≤任务选定速度≤最高速度')
     if (p.get('min_altitude_agl_m') or 0)>(p.get('max_altitude_agl_m') or 0):raise ValueError('最低高度不能超过最高高度')
+    if changes:
+        from .platform_profiles import validate_profiles
+        validate_profiles({kind: profile},cross_platform=False)
     return profile
 
 def resolved_profile(kind,overrides=None):
@@ -97,13 +100,18 @@ def resolved_profile(kind,overrides=None):
     return _resolve(kind,json.dumps((overrides or {}).get(kind,{}) or {},sort_keys=True,ensure_ascii=False))
 
 @lru_cache(maxsize=128)
-def _runtime_resolved(kind,encoded):
+def _runtime_resolved(kind,encoded,environment=''):
     from .platform_profiles import profile_for
     spec=json.loads(encoded);profile=profile_for(kind)
     for field,(section,key) in MOTION_PATHS.items():
         if field in spec:profile[section][key]=spec[field]
     for section in ('envelope','terrain','flight','launch_recovery'):
         if section in spec:profile[section].update(spec[section])
+    if 'envelope' in spec:
+        shape = profile['envelope']
+        shape['footprint_radius_m'] = (math.hypot(shape['length_m'], shape['width_m']) / 2
+                                       + shape['horizontal_margin_m'])
+    if environment:profile['environment']=environment
     return profile
 
 def runtime_profile(platform):
@@ -112,12 +120,13 @@ def runtime_profile(platform):
     if isinstance(platform,str):return _resolve(platform,'{}')
     spec=getattr(platform,'motion_spec',None) or {}
     kind=getattr(platform,'platform_class',None) or getattr(platform,'kind','UGV')
-    if not spec:return _resolve(kind,'{}')
+    environment=str(getattr(platform,'environment',None) or spec.get('environment') or '').lower()
+    if not spec:return _runtime_resolved(kind,'{}',environment) if environment else _resolve(kind,'{}')
     cached=getattr(platform,'_runtime_profile',None)
-    if cached and cached[0] is spec:return cached[1]
+    if cached and cached[0] is spec and cached[2]==environment:return cached[1]
     relevant={k:v for k,v in spec.items() if k in MOTION_PATHS or k in ('envelope','terrain','flight','launch_recovery')}
-    profile=_runtime_resolved(kind,json.dumps(relevant,sort_keys=True))
-    if spec:platform._runtime_profile=(spec,profile)
+    profile=_runtime_resolved(kind,json.dumps(relevant,sort_keys=True),environment)
+    if spec:platform._runtime_profile=(spec,profile,environment)
     return profile
 
 def apply_configuration(formation,overrides):

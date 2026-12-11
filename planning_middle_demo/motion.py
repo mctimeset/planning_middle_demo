@@ -85,20 +85,33 @@ class AirLoiter:
     between tracking and orbit does not create a position jump.
     """
 
-    def __init__(self, center, speed, radius=None, max_yaw_rate=0.35,
-                 max_yaw_accel=0.45, safe_transition=None, min_speed=0.0,
-                 initial_speed=None, max_accel=1.0, max_decel=1.0,
-                 direction=None):
-        self.max_yaw_rate = float(max_yaw_rate)
-        self.max_yaw_accel = max(0.01, float(max_yaw_accel))
+    def __init__(self, center, speed, radius=None, max_yaw_rate=None,
+                 max_yaw_accel=None, safe_transition=None, min_speed=0.0,
+                 initial_speed=None, max_accel=None, max_decel=None,
+                 direction=None, kind=None):
+        if (kind is not None and (max_yaw_rate is None or max_yaw_accel is None
+                                  or max_accel is None or max_decel is None)):
+            from vehicle_kinematics import limits_for
+            limits = limits_for(str(kind), float(speed))
+            if max_yaw_rate is None:
+                max_yaw_rate = limits.max_yaw_rate
+            if max_yaw_accel is None:
+                max_yaw_accel = limits.max_yaw_accel
+            if max_accel is None:
+                max_accel = limits.max_accel
+            if max_decel is None:
+                max_decel = limits.max_decel
+        self.max_yaw_rate = float(0.35 if max_yaw_rate is None else max_yaw_rate)
+        self.max_yaw_accel = max(0.01, float(
+            0.45 if max_yaw_accel is None else max_yaw_accel))
         self.center = (float(center[0]), float(center[1]))
         self.speed = max(float(speed), 0.01)
         self.min_speed = float(min_speed)
         self.current_speed = initial_speed
-        self.max_accel = float(max_accel)
-        self.max_decel = float(max_decel)
+        self.max_accel = float(1.0 if max_accel is None else max_accel)
+        self.max_decel = float(1.0 if max_decel is None else max_decel)
         self.radius = (max(0.5, float(radius)) if radius is not None
-                       else max(2.0, self.speed / 0.35))
+                       else max(2.0, self.speed / self.max_yaw_rate))
         if .95*self.max_yaw_rate*self.radius + 1e-6 < self.min_speed:
             raise ValueError('air_loiter_infeasible: radius below minimum flight speed')
         self.turn_rate = 0.0
