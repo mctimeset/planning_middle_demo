@@ -24,9 +24,11 @@ InteropPlanner 每次滚动规划时：
 """
 
 import math
+from copy import deepcopy
 from typing import Any, Dict, List, Optional, Tuple
 
 from .errors import UnsupportedFeature, WireError
+from .area_coordination import derive_legacy_five_area_coordination
 from .message import (CLASS_BASE_PROFILE, CLASS_CAPABILITIES, parse_message,
                       parse_formation)
 from .model import Platform, Scenario, Task
@@ -891,7 +893,12 @@ class InteropPlanner(object):
     def __init__(self, scenario: Scenario, objective: str = "makespan",
                  data: Optional[Dict[str, Any]] = None):
         self.scenario = scenario
-        self.data = data or {}
+        self.data = data if data is not None else {}
+        # Legacy frozen five-area messages predate executable cross-area
+        # links.  Infer only that exact unlinked content shape; authored
+        # dependencies and event rules always win.
+        self.coordination_policy = derive_legacy_five_area_coordination(
+            self.scenario, self.data)
         self.objective = OBJECTIVE_MAP.get(objective, "timeliness")
         map_bounds = (scenario.meta or {}).get("map_scene_bounds")
         if isinstance(map_bounds, (list, tuple)) and len(map_bounds) == 4:
@@ -1010,6 +1017,7 @@ class InteropPlanner(object):
     def cross_area_report(self, coord):
         """Serialize authored area-event links and their execution evidence."""
         activated = getattr(coord, "_interop_cross_area_triggers", {}) or {}
+        shared = getattr(coord, "_interop_shared_states", {}) or {}
         rows = []
         for target_id, rule in sorted(self.activation_rules.items()):
             trigger = dict(activated.get(target_id) or {})
@@ -1028,11 +1036,28 @@ class InteropPlanner(object):
                 source_event_s=trigger.get("source_event_s"),
                 source_pid=trigger.get("pid"),
                 target_id=trigger.get("target_id"),
+                provenance=("derived_runtime_policy"
+                            if self.coordination_policy else "authored_input"),
+                shared_state=dict(shared.get(target_id) or {}),
             ))
         return dict(
             links=rows,
             activated=[row["link_id"] for row in rows
                        if row["status"] == "activated"],
+            policy=dict(self.coordination_policy or {}),
+        )
+
+    def area_coordination_report(self, coord):
+        """Return the derived/live cross-area state consumed by this run."""
+        return dict(
+            policy=dict(self.coordination_policy or {}),
+            links=list(self.cross_area_report(coord).get("links") or []),
+            shared_states={
+                job_id: dict(state)
+                for job_id, state in (
+                    getattr(coord, "_interop_shared_states", {}) or {}
+                ).items()
+            },
         )
 
     def task_space_report(self, coord=None):
@@ -1549,6 +1574,21 @@ class InteropPlanner(object):
             for key in ("target_id", "pid", "pos", "verdict", "overall"):
                 if key in event:
                     trigger[key] = event[key]
+            shared_state = dict(
+                source_job_id=rule["task_id"],
+                source_event=event["kind"],
+                shared_at_s=row["sim_s"],
+                status="consumed_by_target",
+            )
+            for key in ("target_id", "pid", "pos", "verdict", "overall"):
+                if key in event:
+                    shared_state[key] = deepcopy(event[key])
+            coord._interop_shared_states = getattr(
+                coord, "_interop_shared_states", {})
+            coord._interop_shared_states[job_id] = shared_state
+            target_job = coord.jobs.get(job_id)
+            if target_job is not None:
+                target_job._interop_shared_state = dict(shared_state)
             coord._interop_cross_area_triggers = getattr(
                 coord, "_interop_cross_area_triggers", {})
             coord._interop_cross_area_triggers[job_id] = dict(trigger)
@@ -1563,6 +1603,12 @@ class InteropPlanner(object):
                 if key in event:
                     handoff[key] = event[key]
             coord.audit.append(dict(kind="behavior_event", sim_s=row["sim_s"], event=handoff))
+            coord.audit.append(dict(
+                kind="behavior_event",
+                sim_s=row["sim_s"],
+                event=dict(kind="area_state_shared", job_id=job_id,
+                           **shared_state),
+            ))
             coord.pending.append(
                 ("cross_area", "%s.%s → %s" % (
                     rule["task_id"], rule["kind"], job_id)))

@@ -20,7 +20,7 @@ const kindNames = {UGV:'履带无人车',TANK:'主战坦克',PLANE:'固定翼',Q
 function buildingName(id){const k=String(id||'').replace(/^env[ _]city[ _]/,'').replace(/#\d+$/,'').replace(/_/g,' ').trim();const h=k.match(/^house\s*(\d+)/i);if(h)return '民居 '+Number(h[1]);const o=k.match(/^office\s*(\d+)/i);if(o)return '办公楼 '+Number(o[1]);return k;}
 const taskPalette=['#288d79','#bd8534','#7264cb','#c27158','#478cac','#9a6b99'];
 const events = {run_stopped:'手动结束并保存',config_updated:'配置已更新',recording_start:'专项片段开始',recording_end:'专项片段结束',plan_emitted:'生成规划方案',job_dispatched:'下发作业',job_succeeded:'作业完成',job_requeued:'作业重新排队',job_reassignment_pending:'等待重新分配',job_failed:'作业失败',member_lost:'平台失联',timeout:'作业超时',deviation:'进度偏差',cancel_sent:'发出取消请求',command_abandoned:'终止失联成员指令',feedback_ignored:'反馈未采纳',subtask_deviation:'子任务偏差',subtask_timeout:'子任务超时',subtask_failed:'子任务失败',subtask_reassigned:'子任务改派',subtask_abandoned:'子任务放弃',behavior_event:'到位行为'};
-const behaviorEvents = {task_station_started:'任务区观察巡行',task_station_hold:'任务区定点观察',target_stopped:'目标已停止 · 坐标交接',phase:'行为阶段切换',checkpoint_visited:'到达检查点',cycle_completed:'完成一圈巡逻',posts_occupied:'封控占位就绪',intrusion_detected:'发现入侵',interceptor_assigned:'指派拦截',intercepted:'拦截成功',breach:'越界',map_initialised:'地图初始化',frontier_mapped:'可侦察网格更新',coverage_reached:'可侦察网格覆盖达标',recon_tracking_phase_started:'覆盖达标·进入目标跟踪',recon_track_handoff:'目标跟踪转交',report_sent:'成果回传',recon_target_report:'侦察目标位置上报',recon_track_started:'开始跟踪目标',recon_track_report:'跟踪位置上报',recon_track_completed:'完成区外跟踪',relay_handoff:'任务接力',air_recovery_selected:'分配空中回收区',return_started:'开始返航',return_completed:'返航/安全回收完成',return_failed:'返航失败',return_interrupted:'返航中接到新任务',patrol_position_report:'模拟上报目标位置',patrol_target_started:'移动目标进入场景',patrol_target_lost:'目标离开感知范围',map_shared:'共享地图更新',all_staged:'全员到位',assault_started:'突击开始',effect_started:'效果施加开始',effect_applied:'动作结束',confirmed:'结果确认',salvo_fired:'齐射',ammo_depleted:'平台弹药耗尽',ammo_exhausted:'弹药耗尽终止',restrike_needed:'需要二次打击',control_established:'控制建立',control_lost:'控制丢失',suppression_gap:'压制中断',handover:'移交',assessment_requested:'评估发起',assessment_received:'评估回传',effect_achieved:'效果达成',deadline_exceeded:'执行超时',terminate:'任务终止',behavior_result:'效果判定结果',result_failed:'结果未达成',result_pending:'结果待评估',on_post:'上岗',handover_start:'接替开始',handover_complete:'接替完成',relief:'换班',behavior_complete:'行为完成',arrived_area:'进入作业区',route_failed:'路径失败',command_received:'受领任务',target_designated:'目标指示',all_in_position:'全员到位执行位',withdraw_started:'撤离开始',withdrawn:'撤离完成',withdraw_timeout:'撤离超时',confirmation_timeout:'确认超时',attack_window_missed:'错过攻击窗口',task_timeout:'任务超时',arrived:'到达点位',energy_depleted:'电量耗尽',start_snapped:'出发点吸附',target_appeared:'目标出现',target_detected:'发现目标',target_authorized:'识别为已授权',target_unauthorized:'识别为未授权',warning_issued:'发出警告',warning_effective:'警告有效·目标撤离',intercept_assigned:'指派拦阻',intercept_denied:'授权不足未拦阻',intercepted:'拦阻到位',breach:'未授权进入',authorized_pass:'授权放行',control_established:'控制建立',control_interrupted:'控制中断',control_restored:'控制恢复',containment_result:'封控结果'};
+const behaviorEvents = {task_station_started:'任务区观察巡行',task_station_hold:'任务区定点观察',target_stopped:'目标已停止 · 坐标交接',phase:'行为阶段切换',checkpoint_visited:'到达检查点',cycle_completed:'完成一圈巡逻',posts_occupied:'封控占位就绪',intrusion_detected:'发现入侵',interceptor_assigned:'指派拦截',intercepted:'拦截成功',breach:'越界',map_initialised:'地图初始化',frontier_mapped:'可侦察网格更新',coverage_reached:'可侦察网格覆盖达标',recon_tracking_phase_started:'覆盖达标·进入目标跟踪',recon_track_handoff:'目标跟踪转交',report_sent:'成果回传',recon_target_report:'侦察目标位置上报',recon_track_started:'开始跟踪目标',recon_track_report:'跟踪位置上报',recon_track_completed:'完成区外跟踪',relay_handoff:'任务接力',air_recovery_selected:'分配空中回收区',return_started:'开始返航',return_completed:'返航/安全回收完成',return_failed:'返航失败',return_interrupted:'返航中接到新任务',patrol_position_report:'模拟上报目标位置',patrol_target_started:'移动目标进入场景',patrol_target_lost:'目标离开感知范围',map_shared:'共享地图更新',cross_area_trigger:'跨区域事件触发',area_state_shared:'共享区域状态',all_staged:'全员到位',assault_started:'突击开始',effect_started:'效果施加开始',effect_applied:'动作结束',confirmed:'结果确认',salvo_fired:'齐射',ammo_depleted:'平台弹药耗尽',ammo_exhausted:'弹药耗尽终止',restrike_needed:'需要二次打击',control_established:'控制建立',control_lost:'控制丢失',suppression_gap:'压制中断',handover:'移交',assessment_requested:'评估发起',assessment_received:'评估回传',effect_achieved:'效果达成',deadline_exceeded:'执行超时',terminate:'任务终止',behavior_result:'效果判定结果',result_failed:'结果未达成',result_pending:'结果待评估',on_post:'上岗',handover_start:'接替开始',handover_complete:'接替完成',relief:'换班',behavior_complete:'行为完成',arrived_area:'进入作业区',route_failed:'路径失败',command_received:'受领任务',target_designated:'目标指示',all_in_position:'全员到位执行位',withdraw_started:'撤离开始',withdrawn:'撤离完成',withdraw_timeout:'撤离超时',confirmation_timeout:'确认超时',attack_window_missed:'错过攻击窗口',task_timeout:'任务超时',arrived:'到达点位',energy_depleted:'电量耗尽',start_snapped:'出发点吸附',target_appeared:'目标出现',target_detected:'发现目标',target_authorized:'识别为已授权',target_unauthorized:'识别为未授权',warning_issued:'发出警告',warning_effective:'警告有效·目标撤离',intercept_assigned:'指派拦阻',intercept_denied:'授权不足未拦阻',intercepted:'拦阻到位',breach:'未授权进入',authorized_pass:'授权放行',control_established:'控制建立',control_interrupted:'控制中断',control_restored:'控制恢复',containment_result:'封控结果'};
 const triggerNames = {init:'首次规划',periodic:'周期更新',member_change:'成员变化',exec_fail:'执行失败',timeout:'超时',deviation:'进度偏差',subtask_fail:'子任务改派',timing:'时序冲突修复'};
 const titles = {overview:'演示总览',tasks:'任务与分配',platforms:'平台状态',runs:'实验与报告',files:'项目文件'};
 const sourceFiles = [['entry','README.md','融合版工程入口'],['interop_readme','interop/README.md','融合层接口与使用说明'],['readme','README_v2.md','项目说明与运行方式'],['planner','planner_v2.py','六步规则规划器'],['coordinator','coordinator_v2.py','反馈、调度与重规划'],['fleet','mock_fleet.py','本地执行与反馈替身'],['contracts','contracts_v2.py','场景与消息数据契约']];
@@ -129,6 +129,8 @@ function eventDetail(e){if(e.kind==='run_stopped')return '已保存当前进度�
   if(['patrol_position_report','recon_target_report','recon_track_report','recon_track_completed'].includes(sub))d+=' · '+ev.target_id+' ('+ev.pos.map(x=>num(x)).join(', ')+')';
   if(ev.tracked_outside_s!=null)d+=' · 区外连续跟踪 '+num(ev.tracked_outside_s,1)+' s';
   if(sub==='relay_handoff')d+=' · '+ev.from_job_id+' → '+ev.job_id+(ev.pos?' · ('+ev.pos.map(x=>num(x)).join(', ')+')':'');
+  if(sub==='cross_area_trigger')d+=' · '+ev.from_job_id+' → '+ev.to_job_id+' · 源事件 '+num(ev.source_event_s)+' s';
+  if(sub==='area_state_shared')d+=' · '+ev.source_job_id+' → '+ev.job_id+' · '+ev.status;
   if(ev.source)d+=' · '+ev.source;
   if(ev.overall)d+=' · '+(resultStatusNames[ev.overall]||ev.overall);
   if(sub==='recon_search_started')d+=' · 搜索预算 '+num(ev.budget_s,0)+' s';
@@ -400,8 +402,57 @@ function recordInfo(record){
     +' · 开始 '+DisplayFormat.date(record.started_at)+' · 结束 '+DisplayFormat.date(record.finished_at)
     +' · 报告生成 '+DisplayFormat.date(record.report_generated_at);
 }
+function renderAreaCoordination(){
+  const card=$('#area-coordination-card'),body=$('#area-coordination-body'),pill=$('#area-coordination-status');
+  if(!card||!body||!pill)return;
+  if(!state.run){card.hidden=true;return;}
+  card.hidden=false;
+  const report=state.run.report||{},coordination=report.area_coordination||{};
+  const links=report.cross_area_links||coordination.links||[];
+  const transfers=report.wave_transfers||[];
+  const states=coordination.shared_states||{};
+  const policy=coordination.policy||{};
+  const routes=transfers.flatMap(transfer=>(transfer.routes||[]).map(route=>({...route,transfer})));
+  const activated=links.filter(link=>link.status==='activated').length;
+  pill.className='pill'+(links.length?'':' warning');
+  pill.textContent=links.length
+    ?`${activated}/${links.length} 条事件已触发 · ${routes.length} 台实际跨区转移`
+    :'未记录跨区域事件或依赖';
+  const provenance=policy.mode==='derived_execution_linkage'
+    ?'运行时派生策略（冻结输入未修改）'
+    :policy.mode?`来源策略：${policy.mode}`:'未记录策略来源';
+  const linkRows=links.map(link=>{
+    const shared=link.shared_state||states[link.target_task_id]||{};
+    return `<div class="coordination-link">
+      <div><b>${esc(link.source_task_id)} → ${esc(link.target_task_id)}</b>
+      <span class="pill ${link.status==='activated'?'':'warning'}">${esc(link.status||'pending')}</span></div>
+      <small>触发事件：${esc(behaviorEvents[link.event_kind]||link.event_kind||'未记录')}
+      · 源事件 ${link.source_event_s==null?'—':num(link.source_event_s)+' s'}
+      · 激活 ${link.activated_s==null?'—':num(link.activated_s)+' s'}</small>
+      <small>共享状态：${shared.status?esc(shared.status)+' · '+num(shared.shared_at_s)+' s':'尚未共享'}</small>
+    </div>`;
+  }).join('');
+  const transferRows=routes.map(route=>`<div class="coordination-transfer">
+    <b>${esc(no(route.pid))} · ${esc(route.transfer.job_id)}</b>
+    <span>W${num(route.transfer.from_wave)} → W${num(route.transfer.to_wave)}</span>
+    <small>来自 ${esc((route.from_tasks||[]).join(' / ')||'未记录')}
+    · 路线 ${num(route.route_points)} 点 / ${num(route.route_length_m)} m
+    · 出发 ${num(route.departure_s)} s · 计划到达 ${num(route.planned_end_s)} s</small>
+  </div>`).join('');
+  const waveRows=(report.waves||[]).map(wave=>`<span class="coordination-wave">
+    W${num(wave.wave)} · ${esc((wave.task_ids||[]).join(' / '))}
+    <small>${esc(wave.state||'')} · 放行 ${wave.release_s==null?'—':num(wave.release_s)+' s'}</small>
+  </span>`).join('');
+  body.innerHTML=`<p class="coordination-provenance">${esc(provenance)}</p>
+    <div class="coordination-grid">
+      <section><h3>事件触发与状态共享</h3>${linkRows||'<p class="empty">没有跨区域事件、依赖或状态共享证据。</p>'}</section>
+      <section><h3>实际平台接替</h3>${transferRows||'<p class="empty">没有平台在不同区域波次间实际转移。</p>'}</section>
+    </div>
+    <div class="coordination-waves"><h3>波次门禁</h3>${waveRows||'<p class="empty">没有波次记录。</p>'}</div>`;
+}
 function renderTasks(){
   if(!state.run){$('#task-table').innerHTML='<tr><td colspan="7">尚未载入运行记录</td></tr>';return;}
+  renderAreaCoordination();
   const record=state.run.record,latest=state.run.live?state.liveFrame:state.frames.at(-1);
   $('#page-tasks .card-heading p').textContent=(record?.title||'任务名称未记录')+' · '+state.run.id+' · '+(record?.status_label||'状态未记录')+'。'+recordInfo(record)+'。表内显示保存结果；地图按回放时钟显示。';
   $('#task-table').innerHTML=state.run.report.jobs.map(j=>{

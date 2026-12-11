@@ -234,6 +234,39 @@ class ContainmentBehaviorTests(unittest.TestCase):
                 self.assertEqual(b.control_established_at, 30)
                 self.assertEqual(appeared['t'], release_s)
 
+    def test_legacy_deny_entry_waits_for_late_control_and_keeps_hold_window(self):
+        """Missing target_start_mode must not release intruders during ingress."""
+        params = _params(
+            intruders=[_intruder(t_start_s=5)],
+            duration_s=20.0,
+            max_steps=30,
+        )
+        params.pop('target_start_mode', None)
+        behavior = ContainmentBehavior(
+            dict(job_id="T1", pos=[50, 50]), _Nav(),
+            ["p1", "p2", "p3"], params)
+        poses = dict.fromkeys(behavior.pids, (-200, -200, 0.0))
+        for t in range(90):
+            if t == 30:
+                poses = {
+                    pid: (*behavior.posts[pid], 0.0)
+                    for pid in behavior.pids
+                }
+            behavior.step(poses, float(t), 1.0)
+            if behavior.done:
+                break
+
+        self.assertEqual(behavior.control_established_at, 30.0)
+        appeared = next(
+            event for event in behavior.history
+            if event["kind"] == "target_appeared")
+        self.assertEqual(appeared["t"], 35.0)
+        self.assertNotIn("breach", _kinds(behavior))
+        self.assertEqual(behavior.metrics["unauthorized_entries"], 0)
+        self.assertEqual(behavior.metrics["leak_rate"], 0.0)
+        self.assertTrue(behavior.done)
+        self.assertGreaterEqual(behavior.control_released_at, 50.0)
+
     def test_expired_staging_does_not_release_targets(self):
         b = ContainmentBehavior(
             dict(job_id='T1', pos=[50, 50]), _Nav(), ['p1', 'p2', 'p3'],

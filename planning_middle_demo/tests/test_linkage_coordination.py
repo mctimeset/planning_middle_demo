@@ -1,13 +1,24 @@
 """Execution regressions for dynamic assault ingress and area-event linkage."""
 import math
+from types import SimpleNamespace
 
 from behavior_runtime import BehaviorRunner
 from behaviors import AssaultBehavior
 from city_nav import NavMap
+from contracts_v2 import check_scenario_v2
+from interop.benchmark_scenarios import build_suite
 from interop.message import parse_message
 from interop.runtime import InteropPlanner, to_v2_dict
 from run_demo_v2 import simulate
 from tests.test_wave_coordination import _formation, _message, _task
+
+
+def _legacy_five_area_planner():
+    bundle = build_suite()["interop_bench_multitask"]
+    scene = parse_message(bundle.message, bundle.formation)
+    data = to_v2_dict(scene, bundle.message, bundle.formation)
+    planner = InteropPlanner(scene, data=data)
+    return scene, data, planner
 
 
 def test_ground_ingress_advances_with_air_scout_before_designation():
@@ -170,3 +181,70 @@ def test_cross_area_event_releases_target_only_after_source_state():
     assert link["source_event_s"] == 10
     assert link["activated_s"] == 10
     assert report["task_space_audit"]["point_tasks_unchanged"] == 2
+
+
+def test_legacy_five_area_bundle_derives_waves_without_breaking_job_contract():
+    scene, data, planner = _legacy_five_area_planner()
+
+    assert planner.coordination_policy["mode"] == "derived_execution_linkage"
+    assert scene.meta["area_coordination"]["source_inference_not_wire_mutation"]
+    assert planner.activation_rules == {
+        "BENCH-ASL": {
+            "task_id": "BENCH-SEC",
+            "kind": "control_established",
+        }
+    }
+    assert [wave.task_ids for wave in planner.wave_book.waves] == [
+        ["BENCH-SEC", "BENCH-PTL", "BENCH-RCN", "BENCH-HLD"],
+        ["BENCH-ASL"],
+    ]
+    check_scenario_v2(data)
+    assert "depends_on" not in data["jobs"][-1]
+
+
+def test_legacy_five_area_control_event_shares_state_and_activates_target():
+    _, _, planner = _legacy_five_area_planner()
+    target_job = SimpleNamespace()
+    coord = SimpleNamespace(
+        jobs={"BENCH-ASL": target_job},
+        audit=[],
+        pending=[],
+    )
+
+    planner.observe_behavior_event(
+        coord,
+        {
+            "kind": "behavior_event",
+            "sim_s": 474,
+            "event": {
+                "job_id": "BENCH-SEC",
+                "kind": "control_established",
+                "pid": "rover_16",
+                "pos": [760.0, 950.0],
+            },
+        },
+    )
+
+    trigger = next(
+        row["event"] for row in coord.audit
+        if row["kind"] == "behavior_event"
+        and row["event"]["kind"] == "cross_area_trigger"
+    )
+    shared = next(
+        row["event"] for row in coord.audit
+        if row["kind"] == "behavior_event"
+        and row["event"]["kind"] == "area_state_shared"
+    )
+    assert trigger["from_job_id"] == "BENCH-SEC"
+    assert trigger["to_job_id"] == "BENCH-ASL"
+    assert trigger["activated_s"] == 474
+    assert shared["source_job_id"] == "BENCH-SEC"
+    assert shared["shared_at_s"] == 474
+    assert target_job._interop_shared_state == {
+        key: value for key, value in shared.items()
+        if key not in ("kind", "job_id")
+    }
+    report = planner.cross_area_report(coord)
+    assert report["policy"]["mode"] == "derived_execution_linkage"
+    assert report["links"][0]["provenance"] == "derived_runtime_policy"
+    assert report["links"][0]["shared_state"]["status"] == "consumed_by_target"

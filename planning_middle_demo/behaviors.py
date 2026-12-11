@@ -2857,6 +2857,10 @@ class ContainmentBehavior(Behavior):
         control_level="block",
         engagement_authority="on_order",
         control_objective="deny_entry",
+        # A deny-entry operation must not let synthetic intruders cross while
+        # its own sentries are still in transit.  Explicit ``task_clock``
+        # callers retain the legacy absolute-clock semantics.
+        target_start_mode="after_control",
         max_leak_rate=0.0,
         min_coverage=0.5,
         min_intercept_rate=0.8,
@@ -3375,7 +3379,15 @@ class ContainmentBehavior(Behavior):
         if self.control_established_at is not None and not self.done:
             if t - self.control_established_at >= float(p['duration_s']):
                 self._finalize(t)
-        if t > float(p['max_steps']):
+        # ``max_steps`` includes the ingress budget.  Once control is
+        # established, the configured hold/control duration must still be
+        # observable; otherwise a late but valid arrival is cut off merely
+        # because transit consumed the old local timeout.
+        deadline = float(p['max_steps'])
+        if self.control_established_at is not None:
+            deadline = max(deadline, self.control_established_at
+                           + float(p['duration_s']) + 1.0)
+        if t > deadline:
             self._finalize(t, timeout=True)
         # 巡视/待机时把平台限速到巡逻速度：跟随器按"距离越近越慢"走，
         # 全速追一个 2 m/s 的慢移目标会一顿一顿地超调，看起来像抽搐。

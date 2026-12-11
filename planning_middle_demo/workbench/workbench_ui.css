@@ -98,5 +98,24 @@ main{margin:0 auto;max-width:1800px;padding:16px 24px 0}.run-strip{margin-bottom
 .platform-duty{font-size:12px;line-height:1.7;margin:12px 0;padding:10px 12px;border-left:3px solid #9bbfab;background:#f6f9f6;border-radius:0 7px 7px 0;color:#426e5f;overflow-wrap:anywhere}
 .platform-duty>span{margin-left:8px;color:#7d9185;font-size:11px}
 .platform-duty p{margin:4px 0}
+
+/* Cross-area event, shared-state and resource-transfer evidence. */
+.area-coordination-body{padding:0 20px 20px}
+.coordination-provenance{margin:0 0 14px;padding:9px 12px;background:#f2f7f3;border-left:3px solid #4d9272;border-radius:0 6px 6px 0;color:#587366}
+.coordination-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.coordination-grid section,.coordination-waves{border:1px solid #e0e9e3;border-radius:8px;padding:14px;background:#fbfdfb;min-width:0}
+.coordination-grid h3,.coordination-waves h3{margin:0 0 10px;color:#315d4e;font-size:13px}
+.coordination-link,.coordination-transfer{display:grid;gap:4px;padding:10px 0;border-top:1px solid #e7eee9;color:#526d60}
+.coordination-link:first-of-type,.coordination-transfer:first-of-type{border-top:0;padding-top:0}
+.coordination-link>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.coordination-link small,.coordination-transfer small{color:#7f9287;overflow-wrap:anywhere}
+.coordination-transfer{grid-template-columns:minmax(0,1fr) auto}
+.coordination-transfer>span{color:#2c765e;font-weight:600}
+.coordination-transfer small{grid-column:1/-1}
+.coordination-waves{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;align-items:center}
+.coordination-waves h3{flex:0 0 100%;margin-bottom:2px}
+.coordination-wave{display:grid;gap:2px;padding:8px 10px;border-radius:6px;background:#eef5f0;color:#48695b;font-size:11px}
+.coordination-wave small{color:#7f9287}
+@media(max-width:800px){.coordination-grid{grid-template-columns:1fr}}
 .platform-duty small{font-size:10px;color:#86978b}
 .platform-task-order .order-head{flex-direction:row;justify-content:space-between;align-items:center}

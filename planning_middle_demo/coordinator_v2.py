@@ -1085,6 +1085,11 @@ class CoordinatorV2:
         cross_area_report = (
             cross_area_hook(self) if cross_area_hook is not None
             else dict(links=[], activated=[]))
+        coordination_hook = getattr(
+            self.custom_planner, "area_coordination_report", None)
+        coordination_report = (
+            coordination_hook(self) if coordination_hook is not None
+            else dict(policy={}, links=[], shared_states={}))
         task_space_hook = getattr(self.custom_planner, "task_space_report", None)
         task_space_report = (
             task_space_hook(self) if task_space_hook is not None
@@ -1139,6 +1144,7 @@ class CoordinatorV2:
             waves=wave_report.get("waves", []),
             wave_transfers=wave_report.get("transfers", []),
             cross_area_links=cross_area_report.get("links", []),
+            area_coordination=coordination_report,
             task_space_audit=task_space_report,
             scheduler_timing_resolution=(self.timing_tracker.result(self.now)
                                          if self.timing_tracker is not None else None),

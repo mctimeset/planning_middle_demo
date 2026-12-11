@@ -22,6 +22,7 @@ EVIDENCE_KINDS = {
     "control_established",
     "cross_area_trigger",
     "relay_handoff",
+    "area_state_shared",
     "rendezvous_started",
     "rendezvous_advanced",
     "rendezvous_established",
@@ -320,6 +321,54 @@ def summarize(run: Path) -> dict[str, Any]:
     containment_last = containment[-1] if containment else {}
     containment_metrics = containment_last.get("metrics") or {}
     cross_links = report.get("cross_area_links") or []
+    transfer_evidence = []
+    for transfer in report.get("wave_transfers") or []:
+        enriched = dict(transfer)
+        enriched_routes = []
+        for route in transfer.get("routes") or []:
+            row = dict(route)
+            pid = row.get("pid")
+            seat = (formation.get("seats") or {}).get(pid)
+            destination = seat or row.get("route_end")
+            departure_s = row.get("departure_s")
+            if destination and departure_s is not None:
+                samples = [
+                    sample for sample in tracks.get(pid, [])
+                    if float(sample["t"]) >= float(departure_s)
+                ]
+                arrivals = [
+                    {
+                        "t": float(sample["t"]),
+                        "distance_m": math.hypot(
+                            float(sample["pos"][0]) - float(destination[0]),
+                            float(sample["pos"][1]) - float(destination[1]),
+                        ),
+                        "pos": sample["pos"],
+                    }
+                    for sample in samples
+                ]
+                within_one = next(
+                    (item for item in arrivals if item["distance_m"] <= 1.0),
+                    None,
+                )
+                row["destination_basis"] = "formation_seat" if seat else "route_end"
+                row["actual_arrival_s"] = (
+                    within_one["t"] if within_one is not None else None
+                )
+                row["actual_arrival_pos"] = (
+                    within_one["pos"] if within_one is not None else None
+                )
+                row["actual_travel_s"] = (
+                    round(within_one["t"] - float(departure_s), 3)
+                    if within_one is not None else None
+                )
+                row["min_destination_distance_m"] = (
+                    round(min(item["distance_m"] for item in arrivals), 3)
+                    if arrivals else None
+                )
+            enriched_routes.append(row)
+        enriched["routes"] = enriched_routes
+        transfer_evidence.append(enriched)
     patrol_dispatches = [
         row for row in dispatches if row.get("job_id") == "BENCH-PTL"
     ]
@@ -336,6 +385,12 @@ def summarize(run: Path) -> dict[str, Any]:
         for event in by_kind.get("cross_area_trigger", [])
         if event.get("from_job_id") == "BENCH-SEC"
         and event.get("to_job_id") == "BENCH-ASL"
+    ]
+    shared_events = [
+        event
+        for event in by_kind.get("area_state_shared", [])
+        if event.get("source_job_id") == "BENCH-SEC"
+        and event.get("job_id") == "BENCH-ASL"
     ]
     dispatched_pairs = {
         (row["job_id"], pid)
@@ -402,9 +457,11 @@ def summarize(run: Path) -> dict[str, Any]:
         "cross_area": {
             "source_control_established_s": sec_control[-1]["sim_s"] if sec_control else None,
             "trigger": cross_triggers[-1] if cross_triggers else None,
+            "shared_state": shared_events[-1] if shared_events else None,
             "target_dispatches": asl_dispatches,
             "report_links": cross_links,
-            "wave_transfers": report.get("wave_transfers") or [],
+            "report_policy": (report.get("area_coordination") or {}).get("policy"),
+            "wave_transfers": transfer_evidence,
         },
         "sensor_consistency": {
             "dispatch_pairs": len(dispatched_pairs),
