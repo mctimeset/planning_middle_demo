@@ -89,6 +89,12 @@ class ReturnTrafficYieldTests(unittest.TestCase):
         fleet = self.fleet({'plane-b': (1200, 0)})
         fleet.platforms['plane-b']['pos'] = (800.0, 0.0)
         fleet.platforms['plane-b']['yaw'] = math.pi
+        fleet.platforms['plane-b']['return_profile']['speed'] = 40.0
+        fleet.platforms['plane-b']['_motion_v'] = 40.0
+        self.motion_samples = []
+        fleet.motion_recorder = lambda pid, t, dt, phase, before, after, _: (
+            self.motion_samples.append(dict(pid=pid, t=t, dt=dt, phase=phase,
+                                            before=before, after=after)))
         original_check = traffic_contract.Traffic.check
         peer = NS(pid='ghost', kind='PLANE', x=700.0, y=0.0, z=300.0,
                   yaw=math.pi, speed=60, ground_v=0.0, air_v=0.0,
@@ -133,6 +139,27 @@ class ReturnTrafficYieldTests(unittest.TestCase):
         self.assertTrue(any(
             e['kind'] == 'traffic_yield' and e.get('loiter')
             for e in fleet.behavior_events))
+        resumed = [e for e in fleet.behavior_events
+                   if e['kind'] == 'traffic_loiter_resumed']
+        self.assertTrue(resumed)
+        state = fleet.return_state['plane-b']
+        agent = fleet.platforms['plane-b']['_return_agent']
+        self.motion_context = dict(state=state, events=fleet.behavior_events)
+        self.assertEqual(tuple(state['landing_center']), agent.loiter.center)
+        self.assertEqual(state['landing_radius'], agent.loiter.radius)
+        self.assertFalse(agent._return_loiter)
+        self.assertGreaterEqual(state['hold_stable_s'], 5.0)
+        # The injected window rejects every moving candidate; after it ends
+        # the aircraft must fly continuously back to the original orbit.
+        limits = limits_for(agent, 40.0)
+        for sample in self.motion_samples:
+            if sample['t'] < 6.0:
+                continue
+            a, b, dt = sample['before'], sample['after'], sample['dt']
+            self.assertGreaterEqual(math.dist(a[:2], b[:2]) / dt,
+                                    limits.min_continuous_speed - 1e-6)
+            self.assertLessEqual(math.dist(a[:2], b[:2]) / dt,
+                                 40.0 + 1e-6)
 
     def test_recovery_approach_enters_reserved_band_before_nearby_hold(self):
         # Frozen multitask case: the second aircraft approached at 460 m,
@@ -486,7 +513,7 @@ class ReturnTrafficYieldTests(unittest.TestCase):
         self.assertEqual(fleet.return_state['tank']['status'], 'returned')
         self.assertLess(math.dist(fleet.platforms['tank']['pos'], home), 1.0)
 
-    def test_task_fixed_wing_yields_to_returning_peer_without_task_failure(self):
+    def _task_return_encounter(self):
         nav = NavMap((-2000, -2000, 2000, 2000), [])
         from behaviors import PatrolBehavior
         loop = [[300, 0], [900, 0], [900, 300], [300, 300]]
@@ -494,27 +521,49 @@ class ReturnTrafficYieldTests(unittest.TestCase):
             dict(job_id='patrol', pos=[600, 150]), nav, ['task-plane'],
             dict(waypoints=loop, cycles=1,
                  roles={'task-plane': 'patrol:2'},
-                 air_patrol_speed_mps=60, enforce_platform_profiles=True))
+                 air_patrol_speed_mps=40, enforce_platform_profiles=True))
         behavior.set_platform_caps(
             {'task-plane': dict(kind='PLANE', can_climb=True, start_z=300)})
         runner = BehaviorRunner(nav, behavior, {'task-plane': (0, 0, 0)},
-                                speeds={'task-plane': 60},
+                                speeds={'task-plane': 40},
                                 caps={'task-plane': dict(
                                     kind='PLANE', can_climb=True, start_z=300)})
         agent = runner.agents['task-plane']
-        agent.air_v = 60
-        peer = NS(pid='return-plane', kind='PLANE', x=240.0, y=59.5,
-                  z=300.0, yaw=math.pi, speed=60, ground_v=0.0, air_v=60.0,
+        # 60 m/s needs a 787 m turn radius and cannot fit this loop even
+        # with its permitted expansion.  Use the unchanged profile's legal
+        # 40 m/s speed, then put the returning peer across its actual ingress.
+        agent.air_v = 40
+        agent.heading_initialized = True
+        peer = NS(pid='return-plane', kind='PLANE', x=240.0, y=-45.0,
+                  z=300.0, yaw=math.pi, speed=40, ground_v=0.0, air_v=40.0,
                   target=(0.0, 0.0))
         runner.traffic_peers = lambda: [peer]
+        return runner, peer
+
+    def test_task_fixed_wing_yields_to_returning_peer_without_task_failure(self):
+        runner, peer = self._task_return_encounter()
+        agent, behavior = runner.agents['task-plane'], runner.behavior
+        self.motion_samples = []
+        initial = (peer.x, peer.y)
+        from quad_coordination import swept_distance
+        from motion_contract import envelope
+        minimum_spacing = envelope(agent)['footprint_radius_m'] + envelope(peer)['footprint_radius_m']
 
         def guard(pid, offset, duration, before, after, commit=False):
+            peer_before = (peer.x, peer.y, peer.z, peer.yaw)
+            end = (peer.x - duration * peer.speed, peer.y, peer.z, peer.yaw)
             if commit:
+                self.assertTrue(separated(before, after, agent,
+                                          peer_before, end, peer))
+                self.motion_samples.append(dict(
+                    pid=pid, t=runner.time + offset, dt=duration,
+                    before=before, after=after, peer_before=peer_before,
+                    peer_after=end,
+                    spacing_m=swept_distance(before, after, peer_before, end)))
                 peer.x -= duration * peer.speed
                 return
-            end = (peer.x - duration * peer.speed, peer.y, peer.z, peer.yaw)
             if not separated(before, after, 'PLANE',
-                             (peer.x, peer.y, peer.z, peer.yaw), end, 'PLANE'):
+                             peer_before, end, 'PLANE'):
                 raise TrafficConflict(peer.pid)
 
         runner.transition_guard = guard
@@ -529,6 +578,58 @@ class ReturnTrafficYieldTests(unittest.TestCase):
         self.assertTrue(any(event['kind'] == 'traffic_avoidance'
                             and event['other_pid'] == 'return-plane'
                             for event in runner.events))
+        limits = limits_for(agent, 40.0)
+        previous_rate = 0.0
+        previous_speed = 40.0
+        for sample in self.motion_samples:
+            a, b, dt = sample['before'], sample['after'], sample['dt']
+            speed = math.dist(a[:2], b[:2]) / dt
+            rate = math.atan2(math.sin(b[3] - a[3]), math.cos(b[3] - a[3])) / dt
+            self.assertGreaterEqual(sample['spacing_m'], minimum_spacing - 1e-6)
+            self.assertGreaterEqual(speed, limits.min_continuous_speed - 1e-6)
+            self.assertLessEqual(speed, 40.0 + 1e-6)
+            self.assertLessEqual(abs(speed - previous_speed), limits.max_accel * dt + 1e-6)
+            self.assertLessEqual(abs(rate), limits.max_yaw_rate + 1e-6)
+            self.assertLessEqual(abs(rate - previous_rate), limits.max_yaw_accel * dt + 1e-6)
+            previous_speed, previous_rate = speed, rate
+        self.assertLess(peer.x, initial[0])
+        self.motion_context = dict(events=runner.events,
+                                   minimum_spacing_m=minimum_spacing)
+
+    def test_predictive_conflict_alone_does_not_fail_a_clear_motion_tick(self):
+        from unittest.mock import patch
+        runner, peer = self._task_return_encounter()
+
+        def guard(pid, offset, duration, before, after, commit=False):
+            end = (peer.x - duration * peer.speed, peer.y, peer.z, peer.yaw)
+            if commit:
+                peer.x = end[0]
+            elif not separated(before, after, 'PLANE',
+                               (peer.x, peer.y, peer.z, peer.yaw), end, peer):
+                raise TrafficConflict(peer.pid)
+
+        runner.transition_guard = guard
+        with patch.object(runner, '_avoid_fixed_wing_traffic', return_value=None) as avoid:
+            self.assertFalse(runner.step())
+        self.assertTrue(avoid.called)
+        self.assertFalse(runner.behavior.done)
+        self.assertGreater(runner.agents['task-plane'].odometer, 28.3)
+
+    def test_infeasible_fixed_wing_patrol_still_rejects_oversized_turn(self):
+        from behaviors import PatrolBehavior
+        nav = NavMap((-2000, -2000, 2000, 2000), [])
+        behavior = PatrolBehavior(
+            dict(job_id='patrol', pos=[600, 150]), nav, ['task-plane'],
+            dict(waypoints=[[300, 0], [900, 0], [900, 300], [300, 300]],
+                 air_patrol_speed_mps=60, enforce_platform_profiles=True))
+        runner = BehaviorRunner(
+            nav, behavior, {'task-plane': (0, 0, 0)},
+            speeds={'task-plane': 60}, caps={'task-plane': dict(
+                kind='PLANE', can_climb=True, start_z=300)})
+        behavior.set_platform_caps(
+            {'task-plane': dict(kind='PLANE', can_climb=True, start_z=300)})
+        self.assertTrue(runner.step())
+        self.assertEqual(behavior.result['termination'], 'air_patrol_turn_infeasible')
 
 
 if __name__ == '__main__':

@@ -988,12 +988,20 @@ def step_return(fleet, pid, st, now, reserved):
                             recorded_at_sim_s=now,path=agent.path,
                             mode='traffic_yield'))
                     else:
-                        # A recovery/capture orbit is the stage's own motion
-                        # generator.  Clearing it here left safe_loiter with
-                        # loiter=None and crashed the next tick; the detour
-                        # only matters once the orbit completes or the stage
-                        # goes back to approach.
+                        # The traffic orbit is temporary.  Recovery must resume
+                        # the certified stage orbit, not circle the avoidance
+                        # centre while checking the original landing centre.
+                        resume = agent._return_resume_loiter
+                        resume.current_speed = agent.air_v
+                        resume.turn_rate = agent.loiter.turn_rate
+                        agent.loiter = resume
+                        agent._return_resume_loiter = None
+                        agent._return_loiter = False
                         agent._traffic_wait=0.0
+                        fleet.behavior_events.append(dict(
+                            kind='traffic_loiter_resumed', pid=pid,
+                            recorded_at_sim_s=now,
+                            center=list(resume.center), radius_m=resume.radius))
             if waiting:
                 if fixed:
                     if agent.loiter is None:
@@ -1280,6 +1288,7 @@ def step_return(fleet, pid, st, now, reserved):
                         agent._traffic_wait=(
                             getattr(agent,'_traffic_wait',0.0)+.1)
                         if not getattr(agent,'_return_loiter',False):
+                            agent._return_resume_loiter = agent.loiter
                             loiter_limits=limits_for(agent,limits.min_continuous_speed)
                             loiter_radius=max(
                                 1.0,loiter_limits.min_turn_radius,

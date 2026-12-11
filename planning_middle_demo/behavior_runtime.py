@@ -1894,6 +1894,45 @@ class BehaviorRunner:
             reason=str(error), t=self.time + offset))
         return True
 
+    def _fixed_wing_peer_conflict(self, agent, before, after, rate):
+        """Check a short forward arc before a cross-job encounter is imminent.
+
+        The actual tick still goes through the transition guard.  This preview
+        only starts steering early enough for a non-pivoting aircraft; waiting
+        for the first intersecting 0.1 s sweep leaves no feasible turn.
+        """
+        from traffic_contract import separated
+        from motion_contract import envelope
+        horizon = 4.0
+        speed = distance(before[:2], after[:2]) / self.dt
+        for peer in self.traffic_peers():
+            if peer.pid == agent.pid or peer.kind != 'PLANE':
+                continue
+            peer_speed = float(getattr(peer, 'air_v', 0.0) or 0.0)
+            clearance = (envelope(agent)['footprint_radius_m']
+                         + envelope(peer)['footprint_radius_m'])
+            if distance(before[:2], (peer.x, peer.y)) > (
+                    horizon * (speed + peer_speed) + clearance):
+                continue
+            own = before
+            other = (peer.x, peer.y, peer.z, peer.yaw)
+            for tick in range(int(math.ceil(horizon / self.dt))):
+                if tick == 0:
+                    candidate = after
+                else:
+                    yaw = clamp_angle(own[3] + rate * self.dt)
+                    candidate = (own[0] + speed * self.dt * math.cos(yaw),
+                                 own[1] + speed * self.dt * math.sin(yaw),
+                                 own[2], yaw)
+                next_other = (
+                    other[0] + peer_speed * self.dt * math.cos(peer.yaw),
+                    other[1] + peer_speed * self.dt * math.sin(peer.yaw),
+                    other[2], other[3])
+                if not separated(own, candidate, agent, other, next_other, peer):
+                    return peer.pid
+                own, other = candidate, next_other
+        return None
+
     def _avoid_fixed_wing_traffic(self, agent, before_states, accepted, offset):
         from traffic_contract import separated
         from motion_contract import ConstraintViolation
@@ -1904,20 +1943,18 @@ class BehaviorRunner:
         previous_rate = float(getattr(agent, 'air_turn_rate', 0.0))
         rates = [previous_rate]
         for direction in (1.0, -1.0):
-            rate = previous_rate
-            while True:
-                rate = approach(rate, direction * limits.max_yaw_rate,
-                                limits.max_yaw_accel * self.dt)
-                if rate not in rates:
-                    rates.append(rate)
-                if abs(rate - direction * limits.max_yaw_rate) < 1e-9:
-                    break
+            rate = approach(previous_rate, direction * limits.max_yaw_rate,
+                            limits.max_yaw_accel * self.dt)
+            if rate not in rates:
+                rates.append(rate)
         for rate in rates:
             yaw = clamp_angle(agent.yaw + rate * self.dt)
             after = (agent.x + speed * self.dt * math.cos(yaw),
                      agent.y + speed * self.dt * math.sin(yaw),
                      agent.z, yaw)
             if not self._air_segment_clear(agent, before[:2], after[:2]):
+                continue
+            if self._fixed_wing_peer_conflict(agent, before, after, rate):
                 continue
             if any(not separated(
                     before, after, agent.kind, state['pose'],
@@ -2144,6 +2181,27 @@ class BehaviorRunner:
                             self.transition_guard(
                                 pid, k * self.dt, self.dt,
                                 before, after, commit=False)
+                        if not limits_for(agent, agent.speed).can_pivot:
+                            rate = clamp_angle(after[3] - before[3]) / self.dt
+                            other_id = self._fixed_wing_peer_conflict(
+                                agent, before, after, rate)
+                            if other_id is not None:
+                                proposed = snapshot_motion(agent)
+                                restore_motion(agent, before_states[pid])
+                                avoided = self._avoid_fixed_wing_traffic(
+                                    agent, before_states, accepted, k * self.dt)
+                                if avoided is None:
+                                    # A constant-velocity forecast is advisory.
+                                    # It must not reject a currently certified
+                                    # sweep just because no preview arc clears.
+                                    restore_motion(agent, proposed)
+                                else:
+                                    after = avoided
+                                    self.events.append(dict(
+                                        kind='traffic_avoidance', pid=pid,
+                                        other_pid=other_id, held=False,
+                                        predictive=True,
+                                        t=self.time + k * self.dt))
                     except TrafficConflict as exc:
                         restore_motion(agent, before_states[pid])
                         if not limits_for(agent, agent.speed).can_pivot:
