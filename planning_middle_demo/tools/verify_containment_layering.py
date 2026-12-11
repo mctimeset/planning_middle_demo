@@ -69,6 +69,9 @@ def main(seconds=150):
     # The north sentry starts well south of the box, behind the parked
     # boundary seat, so the run exercises gate coverage and sentry movement.
     starts["p3"] = (-2.0, -120.0, math.pi / 2.0)
+    # Feed the same capabilities to decision and motion layers, as the real
+    # fleet adapter does. Otherwise the decision layer cannot identify QUAV.
+    behavior.set_platform_caps({"p7": dict(can_climb=True, kind="QUAV")})
     runner = BehaviorRunner(
         nav, behavior, starts,
         speeds={pid: (16.0 if pid == "p7" else 8.0) for pid in ROLES},
@@ -91,6 +94,10 @@ def main(seconds=150):
     outer_clearance = min(
         math.dist(sample["point"], behavior.air_orbit_center)
         for sample in behavior.outer_samples)
+    # Configured sample geometry alone cannot prove airborne execution.
+    steady = [row for row in runner.samples if row['t'] >= 60.0]
+    actual_radii = [math.dist(row['agents']['p7'][:2], behavior.air_orbit_center)
+                    for row in steady]
     payload = dict(
         control_established_at_s=behavior.control_established_at,
         gate_coverage=behavior.gate_coverage,
@@ -104,6 +111,12 @@ def main(seconds=150):
             effective_radius_m=round(behavior.air_orbit_radius_m, 2),
             min_outer_clearance_m=round(outer_clearance, 2),
             outside_envelope=outer_clearance > envelope),
+        actual_outer_layer=dict(
+            measured_from_s=60.0,
+            min_radius_m=round(min(actual_radii), 2),
+            max_radius_m=round(max(actual_radii), 2),
+            travel_m=travel['p7'],
+            outside_envelope=min(actual_radii) > envelope),
         events=[kind for kind in kinds if kind in (
             "control_established", "gate_coverage_changed",
             "gate_sentry_rerouted", "target_appeared", "warning_issued",

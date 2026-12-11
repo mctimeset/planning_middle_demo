@@ -3333,6 +3333,12 @@ class ContainmentBehavior(Behavior):
                     targets_out[pid] = point
                 continue
             if str(self.roles.get(pid, '')).split(':')[0] == 'air':
+                if (self.platform_caps.get(pid) or {}).get('kind') == 'QUAV':
+                    # Surveillance is a mission route, not an idle station
+                    # orbit. Quadrotors otherwise keep the hover-slot policy.
+                    targets_out[pid] = self._quad_surveillance_waypoint(
+                        pid, tuple(poses[pid])[:2])
+                    continue
                 # The fixed-wing runner uses its own bounded orbit controller.
                 # Keep the logical target stable at the containment centre and
                 # request the circle only when the aircraft arrives at its
@@ -3631,6 +3637,30 @@ class ContainmentBehavior(Behavior):
             center = getattr(self, 'air_orbit_center', None) or self.center
             return distance(point, tuple(center)) <= radius
         return distance(point, self.posts.get(pid, point)) <= float(p['occupy_tol'])
+
+    def _quad_surveillance_waypoint(self, pid, pose):
+        radius = float(self.air_orbit_radius_effective_m)
+        center = self.air_orbit_center
+        indices = getattr(self, '_quad_surveillance_indices', None)
+        if indices is None:
+            indices = self._quad_surveillance_indices = {}
+        count = 64
+        if pid not in indices:
+            angle = math.atan2(pose[1] - center[1], pose[0] - center[0])
+            if distance(pose, center) < 1.0:
+                peers = sorted(self.air_pids)
+                angle = 2.0 * math.pi * peers.index(pid) / max(1, len(peers))
+            indices[pid] = int(round(angle * count / (2.0 * math.pi))) % count
+            self.emit('quad_surveillance_started', pid=pid,
+                      center=list(center), radius_m=radius,
+                      reason='封控空中警戒任务航路；等待仍使用独立悬停槽位')
+        def point(index):
+            return _polar(center, radius, 2.0 * math.pi * index / count)
+        target = point(indices[pid])
+        if distance(pose, target) <= max(1.5, float(self.params['occupy_tol'])):
+            indices[pid] = (indices[pid] + 1) % count
+            target = point(indices[pid])
+        return target
 
     def _patrol_target(self, pid, t):
         """在岗时的巡逻目标：边界段来回巡视、通道口横向游走、待机点小圈。"""

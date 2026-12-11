@@ -59,6 +59,12 @@ class QuadSlots:
             return False
         behavior = self.runner.behavior
         area = getattr(behavior, 'area', None) or behavior.params.get('area') or behavior.params.get('patrol_area') or behavior.params.get('defense_area')
+        if (behavior.kind == 'blockade'
+                and agent.pid in getattr(behavior, 'air_pids', ())):
+            # The containment polygon defines the ground control core. Its
+            # explicitly configured airborne surveillance ring lies outside.
+            # Known map bounds, threats and swept separation still apply.
+            area = None
         if isinstance(area, dict):
             area = area.get('polygon')
         if area and (not point_in_polygon(point, area) or any(
