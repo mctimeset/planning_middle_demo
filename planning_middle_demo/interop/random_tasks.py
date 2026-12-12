@@ -734,7 +734,12 @@ def task_reachability(scenario):
     def reachable(task):
         parent = replace(originals[task['task_id']], target=task['target'],
                          params=task.get('params') or {})
-        scene = replace(scenario, tasks=[parent])
+        # This preflight checks whether this one candidate target is reachable.
+        # Cross-area task gates are evaluated by WaveBook after all five areas
+        # have been placed; requiring their predecessor subtasks here rejects
+        # every later-wave task before the dependency itself has a trial target.
+        probe_parent = replace(parent, depends_on=[])
+        scene = replace(scenario, tasks=[probe_parent])
         scene._task_access_router = router
         slots = decompose(scene)
         if parent.task_type == 'T-PTL':

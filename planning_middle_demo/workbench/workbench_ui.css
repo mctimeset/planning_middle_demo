@@ -109,9 +109,16 @@ main{margin:0 auto;max-width:1800px;padding:16px 24px 0}.run-strip{margin-bottom
 .coordination-link:first-of-type,.coordination-transfer:first-of-type{border-top:0;padding-top:0}
 .coordination-link>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .coordination-link small,.coordination-transfer small{color:#7f9287;overflow-wrap:anywhere}
+.coordination-transfer-group{display:grid;gap:5px;padding:10px 12px;margin-bottom:10px;border:1px solid #dce9e1;border-left:3px solid #4d9272;border-radius:7px;background:#f4f9f5;color:#48695b}
+.coordination-transfer-group>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.coordination-transfer-group small{color:#6e8377;overflow-wrap:anywhere}
+.coordination-transfer-group .coordination-formation{color:#286a55;font-weight:600}
+.coordination-routes{margin-top:10px;border-top:1px solid #e3ebe6;padding-top:8px}
+.coordination-routes summary{cursor:pointer;color:#3f735f;font-weight:600}
 .coordination-transfer{grid-template-columns:minmax(0,1fr) auto}
 .coordination-transfer>span{color:#2c765e;font-weight:600}
 .coordination-transfer small{grid-column:1/-1}
+.task-coordination{color:#39715d!important;font-weight:600}
 .coordination-waves{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;align-items:center}
 .coordination-waves h3{flex:0 0 100%;margin-bottom:2px}
 .coordination-wave{display:grid;gap:2px;padding:8px 10px;border-radius:6px;background:#eef5f0;color:#48695b;font-size:11px}

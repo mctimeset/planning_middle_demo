@@ -129,7 +129,11 @@ def task_geometry_error(task, scenario, obstacles, prepared_obstacles=None, *,
     if scenario.meta.get('map_id') in ('overture_local', 'overture_full'):
         from interop.mesh_maps import validate_positions
         try:
-            validate_positions(replace(scenario, tasks=[task]), platforms=False)
+            # Geometry validation is deliberately isolated from execution
+            # gating; the full message is validated separately after editing.
+            validate_positions(
+                replace(scenario, tasks=[replace(task, depends_on=[])]),
+                platforms=False)
         except ValueError as error:
             return str(error)
     points = target_points(task.target)

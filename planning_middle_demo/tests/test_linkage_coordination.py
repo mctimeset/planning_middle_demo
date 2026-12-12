@@ -1,5 +1,6 @@
 """Execution regressions for dynamic assault ingress and area-event linkage."""
 import math
+from copy import deepcopy
 from types import SimpleNamespace
 
 from behavior_runtime import BehaviorRunner
@@ -15,8 +16,14 @@ from tests.test_wave_coordination import _formation, _message, _task
 
 def _legacy_five_area_planner():
     bundle = build_suite()["interop_bench_multitask"]
-    scene = parse_message(bundle.message, bundle.formation)
-    data = to_v2_dict(scene, bundle.message, bundle.formation)
+    message = deepcopy(bundle.message)
+    for task in message["tasks"]:
+        task.pop("depends_on", None)
+        task["params"].pop("after_event", None)
+        task["params"].pop("advance_gate", None)
+    formation = deepcopy(bundle.formation)
+    scene = parse_message(message, formation)
+    data = to_v2_dict(scene, message, formation)
     planner = InteropPlanner(scene, data=data)
     return scene, data, planner
 
@@ -189,17 +196,54 @@ def test_legacy_five_area_bundle_derives_waves_without_breaking_job_contract():
     assert planner.coordination_policy["mode"] == "derived_execution_linkage"
     assert scene.meta["area_coordination"]["source_inference_not_wire_mutation"]
     assert planner.activation_rules == {
+        "BENCH-PTL": {
+            "task_id": "BENCH-RCN",
+            "kind": "coverage_reached",
+        },
+        "BENCH-HLD": {
+            "task_id": "BENCH-RCN",
+            "kind": "coverage_reached",
+        },
         "BENCH-ASL": {
             "task_id": "BENCH-SEC",
             "kind": "control_established",
         }
     }
     assert [wave.task_ids for wave in planner.wave_book.waves] == [
-        ["BENCH-SEC", "BENCH-PTL", "BENCH-RCN", "BENCH-HLD"],
-        ["BENCH-ASL"],
+        ["BENCH-SEC", "BENCH-RCN"],
+        ["BENCH-PTL", "BENCH-HLD", "BENCH-ASL"],
     ]
     check_scenario_v2(data)
     assert "depends_on" not in data["jobs"][-1]
+
+
+def test_legacy_bundle_preserves_authored_wave_gate_and_does_not_infer_graph():
+    bundle = build_suite()["interop_bench_multitask"]
+    message = deepcopy(bundle.message)
+    for task in message["tasks"]:
+        task.pop("depends_on", None)
+        task["params"].pop("after_event", None)
+        task["params"].pop("advance_gate", None)
+    patrol = next(task for task in message["tasks"]
+                  if task["task_id"] == "BENCH-PTL")
+    patrol["params"]["advance_gate"] = {
+        "kind": "ratio",
+        "ratio": 0.5,
+        "on_failure": "degrade",
+    }
+    formation = deepcopy(bundle.formation)
+    scene = parse_message(message, formation)
+    data = to_v2_dict(scene, message, formation)
+    planner = InteropPlanner(scene, data=data)
+
+    assert planner.coordination_policy is None
+    assert planner.activation_rules == {}
+    assert next(task for task in scene.tasks
+                if task.task_id == "BENCH-PTL").params["advance_gate"] == {
+                    "kind": "ratio",
+                    "ratio": 0.5,
+                    "on_failure": "degrade",
+                }
 
 
 def test_legacy_five_area_control_event_shares_state_and_activates_target():
@@ -246,5 +290,7 @@ def test_legacy_five_area_control_event_shares_state_and_activates_target():
     }
     report = planner.cross_area_report(coord)
     assert report["policy"]["mode"] == "derived_execution_linkage"
-    assert report["links"][0]["provenance"] == "derived_runtime_policy"
-    assert report["links"][0]["shared_state"]["status"] == "consumed_by_target"
+    assault_link = next(
+        row for row in report["links"] if row["target_task_id"] == "BENCH-ASL")
+    assert assault_link["provenance"] == "derived_runtime_policy"
+    assert assault_link["shared_state"]["status"] == "consumed_by_target"

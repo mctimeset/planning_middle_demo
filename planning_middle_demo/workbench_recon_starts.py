@@ -37,7 +37,11 @@ class ReconStartSpace:
         self.task, self.scenario, self.check_routes = task, scenario, check_routes
         self.starts = [list(point) for _, point in recon_start_points(task)]
         self.area = task_polygon(task, ('area',))
-        self.slots = decompose(replace(scenario, tasks=[task]))
+        # Per-task station repair does not execute the cross-area task graph.
+        # Keeping a predecessor reference here would make an isolated geometry
+        # scene fail before the full five-task scenario reaches WaveBook.
+        isolated = replace(task, depends_on=[])
+        self.slots = decompose(replace(scenario, tasks=[isolated]))
         self.bounds = scenario.meta.get('map_scene_bounds') or scenario.meta.get('scene_bounds')
         self.obstacles = _prepare_obstacles([
             zone['area'].get('polygon', []) if isinstance(zone.get('area'), dict) else zone.get('area', [])

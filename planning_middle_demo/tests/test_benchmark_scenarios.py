@@ -74,6 +74,48 @@ class BenchmarkScenarioTests(unittest.TestCase):
             for task_id in windows if task_id != "BENCH-PTL"
         ))
 
+    def test_showcase_authors_cross_area_event_graph(self):
+        bundle = build_suite()["interop_bench_multitask"]
+        tasks = {task["task_id"]: task for task in bundle.message["tasks"]}
+        expected = {
+            "BENCH-PTL": {
+                "depends_on": ["BENCH-RCN"],
+                "after_event": {
+                    "task_id": "BENCH-RCN",
+                    "kind": "coverage_reached",
+                },
+            },
+            "BENCH-HLD": {
+                "depends_on": ["BENCH-RCN"],
+                "after_event": {
+                    "task_id": "BENCH-RCN",
+                    "kind": "coverage_reached",
+                },
+            },
+            "BENCH-ASL": {
+                "depends_on": ["BENCH-SEC"],
+                "after_event": {
+                    "task_id": "BENCH-SEC",
+                    "kind": "control_established",
+                },
+            },
+        }
+        for task_id, contract in expected.items():
+            self.assertEqual(tasks[task_id]["depends_on"], contract["depends_on"])
+            self.assertEqual(
+                tasks[task_id]["params"]["after_event"],
+                contract["after_event"],
+            )
+        for task_id in ("BENCH-RCN", "BENCH-SEC"):
+            self.assertEqual(
+                tasks[task_id]["params"]["advance_gate"],
+                {
+                    "kind": "key",
+                    "tasks": [task_id],
+                    "on_failure": "block",
+                },
+            )
+
     def test_suite_uses_packaged_maps_for_planner_and_display(self):
         expected = {
             "interop_bench_multitask": "residential",

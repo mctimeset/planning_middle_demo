@@ -544,11 +544,20 @@ class PatrolBehavior(Behavior):
             y0 = y1 = (min_y + max_y) * 0.5
         self.air_route_expansion_m = 0.0
         min_span = 2.0 * (turn_radius + 1.0)
-        if (strict and min(x1 - x0, y1 - y0) + 1e-6 < min_span):
+        expand_allowed = bool(
+            self.params.get('allow_air_route_expand')
+            or str(self.params.get('air_recovery_mode', '')).lower()
+            == 'air_hold'
+            or str(getattr(self.nav, 'air_recovery_mode', '')).lower()
+            == 'air_hold'
+        )
+        if (strict and expand_allowed
+                and min(x1 - x0, y1 - y0) + 1e-6 < min_span):
             # A certified fixed wing cannot fly a loop whose corners are
             # tighter than its radius.  A 120 x 90 m patrol box, for example,
-            # needs the orbit to extend outside the box.  Keep the task area
-            # unchanged, expand only the observation loop and report it.
+            # could be handled by extending the orbit.  That policy is only
+            # valid for explicitly enabled air-recovery operations; ordinary
+            # frozen patrol geometry must fail instead of silently growing.
             max_expand = max(0.0, float(
                 self.params.get('air_route_expand_max_m', 400.0) or 0.0))
             cx, cy = (x0 + x1) * 0.5, (y0 + y1) * 0.5
@@ -1056,6 +1065,34 @@ class PatrolBehavior(Behavior):
                 route, kind, scoped, span, profile_checks=profile_checks)
             route, simplified = self._simplify_ground_route(
                 route, kind, scoped, profile_checks=profile_checks)
+            topology = self._ground_route_topology(
+                route, kind, scoped, profile_checks=profile_checks)
+            if profile_checks and not topology['valid']:
+                # A profile-clear route can still be unusable when its own
+                # close parallel legs make arc projection jump branches.
+                # Compare it with the validated corner-to-corner tour.
+                tour = self._ground_tour_route(kind, scoped, inset)
+                if tour:
+                    tour, tour_spacing = self._thin_ground_route(
+                        tour, kind, scoped, span, profile_checks=True)
+                    tour, tour_simplified = self._simplify_ground_route(
+                        tour, kind, scoped, profile_checks=True)
+                    tour_topology = self._ground_route_topology(
+                        tour, kind, scoped, profile_checks=True)
+                    current_score = (
+                        topology['short_segments']
+                        + 10 * topology['reversals']
+                        + 20 * topology['self_intersections']
+                        + 3 * topology['near_parallel_segments'])
+                    tour_score = (
+                        tour_topology['short_segments']
+                        + 10 * tour_topology['reversals']
+                        + 20 * tour_topology['self_intersections']
+                        + 3 * tour_topology['near_parallel_segments'])
+                    if tour_score < current_score:
+                        route, spacing = tour, tour_spacing
+                        simplified = tour_simplified
+                        topology = tour_topology
             if simplified or repaired:
                 raw_spacing = [distance(a, b) for a, b in
                                zip(route, route[1:] + route[:1])]
@@ -1086,13 +1123,14 @@ class PatrolBehavior(Behavior):
             self.idx[pid] = int(
                 round(corner * len(route) / float(max(1, len(group))))
             ) % len(route)
-            if blocked or repaired or simplified:
+            if blocked or repaired or simplified or not topology['valid']:
                 self.emit('ground_patrol_route_adjusted', pid=pid,
                           inset_m=round(inset, 2),
                           blocked_segments=blocked,
                           repaired=bool(repaired),
                           simplified=bool(simplified),
-                          points=len(route))
+                          points=len(route),
+                          topology=topology)
         self.metrics['ground_patrol'] = dict(
             routes={pid: [[round(point[0], 2), round(point[1], 2)]
                           for point in route]
@@ -1100,6 +1138,16 @@ class PatrolBehavior(Behavior):
             insets_m=dict(self.ground_route_insets),
             spacing_m=dict(self.ground_route_spacing),
             blocked_segments=dict(self._ground_route_blocked),
+            topology={
+                pid: self._ground_route_topology(
+                    route,
+                    str((self.platform_caps.get(pid) or {}).get(
+                        'kind') or 'UGV'),
+                    scoped,
+                    profile_checks=str((self.platform_caps.get(pid) or {}).get(
+                        'kind') or 'UGV') != 'QUAV')
+                for pid, route in self.ground_routes.items()
+            },
         )
 
     def _thin_ground_route(self, route, kind, scoped, span,
@@ -1137,6 +1185,134 @@ class PatrolBehavior(Behavior):
         legs.sort()
         return points, (legs[len(legs) // 2] if legs else 0.0)
 
+    @staticmethod
+    def _rdp_open_route(points, free, tolerance=0.35):
+        """Ramer-Douglas-Peucker simplification for one open polyline."""
+        if len(points) <= 2:
+            return list(points)
+        start, end = points[0], points[-1]
+        dx, dy = end[0] - start[0], end[1] - start[1]
+        length2 = dx * dx + dy * dy
+        worst, split = -1.0, 0
+        for index, point in enumerate(points[1:-1], 1):
+            if length2 <= 1e-12:
+                gap = distance(point, start)
+            else:
+                u = max(0.0, min(1.0, (
+                    (point[0] - start[0]) * dx
+                    + (point[1] - start[1]) * dy) / length2))
+                gap = math.hypot(
+                    point[0] - (start[0] + u * dx),
+                    point[1] - (start[1] + u * dy),
+                )
+            if gap > worst:
+                worst, split = gap, index
+        if worst <= tolerance and free(start, end):
+            return [start, end]
+        if split <= 0:
+            return list(points)
+        left = PatrolBehavior._rdp_open_route(
+            points[:split + 1], free, tolerance)
+        right = PatrolBehavior._rdp_open_route(
+            points[split:], free, tolerance)
+        return left[:-1] + right
+
+    @staticmethod
+    def _segment_distance(first, second, third, fourth):
+        """Minimum distance between two 2-D line segments."""
+        def cross(a, b, c):
+            return ((b[0] - a[0]) * (c[1] - a[1])
+                    - (b[1] - a[1]) * (c[0] - a[0]))
+
+        def point_segment(point, start, end):
+            dx, dy = end[0] - start[0], end[1] - start[1]
+            length2 = dx * dx + dy * dy
+            if length2 <= 1e-12:
+                return distance(point, start)
+            u = max(0.0, min(1.0, (
+                (point[0] - start[0]) * dx
+                + (point[1] - start[1]) * dy) / length2))
+            return distance(
+                point, (start[0] + u * dx, start[1] + u * dy))
+
+        first_side = cross(first, second, third)
+        second_side = cross(first, second, fourth)
+        third_side = cross(third, fourth, first)
+        fourth_side = cross(third, fourth, second)
+        if ((first_side > 1e-9) != (second_side > 1e-9)
+                and (third_side > 1e-9) != (fourth_side > 1e-9)):
+            return 0.0
+        return min(
+            point_segment(first, third, fourth),
+            point_segment(second, third, fourth),
+            point_segment(third, first, second),
+            point_segment(fourth, first, second),
+        )
+
+    def _ground_route_topology(self, route, kind, scoped,
+                               profile_checks=True):
+        """Report route defects that make pure-pursuit ambiguous."""
+        route = [(float(point[0]), float(point[1])) for point in route]
+        if len(route) < 4:
+            return dict(valid=False, short_segments=0, reversals=0,
+                        self_intersections=0, near_parallel_segments=0,
+                        minimum_nonlocal_gap_m=0.0)
+        try:
+            from motion_contract import envelope
+            footprint = float(envelope(kind)['footprint_radius_m'])
+        except Exception:          # noqa: BLE001
+            footprint = 1.0
+        # Two nearby non-local legs make online arc projection jump between
+        # branches. The movement certificate still applies the full envelope.
+        nonlocal_gap = max(0.5, 0.5 * footprint)
+        short_segments = sum(
+            distance(a, b) <= max(0.05, 0.08 * nonlocal_gap)
+            for a, b in zip(route, route[1:] + route[:1]))
+        reversals = 0
+        count = len(route)
+        for index in range(count):
+            before = route[index - 1]
+            corner = route[index]
+            after = route[(index + 1) % count]
+            first = (corner[0] - before[0], corner[1] - before[1])
+            second = (after[0] - corner[0], after[1] - corner[1])
+            first_length = math.hypot(*first)
+            second_length = math.hypot(*second)
+            if first_length <= 1e-9 or second_length <= 1e-9:
+                continue
+            if ((first[0] * second[0] + first[1] * second[1])
+                    / (first_length * second_length) < -0.5):
+                reversals += 1
+        intersections = 0
+        near_parallel = 0
+        minimum_gap = math.inf
+        for first_index in range(count):
+            first_second = (first_index + 1) % count
+            for second_index in range(first_index + 1, count):
+                second_second = (second_index + 1) % count
+                if len({first_index, first_second,
+                        second_index, second_second}) < 4:
+                    continue
+                gap = self._segment_distance(
+                    route[first_index], route[first_second],
+                    route[second_index], route[second_second])
+                minimum_gap = min(minimum_gap, gap)
+                if gap <= 1e-6:
+                    intersections += 1
+                elif gap < nonlocal_gap:
+                    near_parallel += 1
+        if not math.isfinite(minimum_gap):
+            minimum_gap = 0.0
+        return dict(
+            valid=not (short_segments or reversals or intersections
+                       or near_parallel),
+            short_segments=short_segments,
+            reversals=reversals,
+            self_intersections=intersections,
+            near_parallel_segments=near_parallel,
+            minimum_nonlocal_gap_m=round(minimum_gap, 3),
+        )
+
     def _simplify_ground_route(self, route, kind, scoped, profile_checks=True):
         """Remove snap artefacts that force an impossible reversal.
 
@@ -1149,10 +1325,46 @@ class PatrolBehavior(Behavior):
         a manoeuvre: remove it whenever the direct chord still fits inside
         this platform's own swept envelope.
         """
-        points = [(float(p[0]), float(p[1])) for p in route]
+        points = []
+        for point in route:
+            candidate = (float(point[0]), float(point[1]))
+            if not points or distance(points[-1], candidate) > 1e-6:
+                points.append(candidate)
+        while len(points) > 1 and distance(points[0], points[-1]) <= 1e-6:
+            points.pop()
+        changed = len(points) != len(route)
         if not profile_checks or scoped is None or len(points) < 6:
-            return points, False
-        changed = False
+            return points, changed
+
+        def free(start, end):
+            try:
+                return scoped.profile_segment_free(start, end, kind)
+            except Exception:      # noqa: BLE001
+                return False
+
+        # Split the closed loop at opposite vertices and simplify each half
+        # independently. This removes dense A* samples and tiny hooks while
+        # every shortcut is rechecked against this platform's envelope.
+        split = len(points) // 2
+        first_half = self._rdp_open_route(
+            points[:split + 1] + [points[0]], free)
+        second_half = self._rdp_open_route(
+            points[split:] + [points[0]], free)
+        simplified = first_half[:-1] + second_half[:-1]
+        compacted = []
+        for point in simplified:
+            if not compacted or distance(compacted[-1], point) > 1e-6:
+                compacted.append(point)
+        while (len(compacted) > 1
+               and distance(compacted[0], compacted[-1]) <= 1e-6):
+            compacted.pop()
+        simplified = compacted
+        if (len(simplified) >= 4
+                and all(free(a, b) for a, b in
+                        zip(simplified,
+                            simplified[1:] + simplified[:1]))):
+            changed = changed or len(simplified) != len(points)
+            points = simplified
         while len(points) > 5:
             count = len(points)
             removed = False

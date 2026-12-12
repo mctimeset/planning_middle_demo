@@ -200,10 +200,26 @@ class Router(object):
         if fixed_bounds is None:
             map_bounds = meta.get('map_scene_bounds')
             if isinstance(map_bounds, (list, tuple)) and len(map_bounds) == 4:
-                fixed_bounds = [float(map_bounds[0]) - DEFAULT_PADDING_M,
-                                float(map_bounds[1]) - DEFAULT_PADDING_M,
-                                float(map_bounds[2]) + DEFAULT_PADDING_M,
-                                float(map_bounds[3]) + DEFAULT_PADDING_M]
+                # The displayed map can be smaller than the operating scene.
+                # Imported benchmarks legitimately place the fleet and some
+                # targets outside its visible rectangle.  Use the map as the
+                # authoritative obstacle domain, but retain every actual
+                # endpoint in the route grid so valid missions do not become
+                # "outside bounds" merely because they are off the canvas.
+                fixed_bounds = [
+                    min(float(map_bounds[0]) - DEFAULT_PADDING_M,
+                        (min(xs) if xs else float(map_bounds[0]))
+                        - DEFAULT_PADDING_M),
+                    min(float(map_bounds[1]) - DEFAULT_PADDING_M,
+                        (min(ys) if ys else float(map_bounds[1]))
+                        - DEFAULT_PADDING_M),
+                    max(float(map_bounds[2]) + DEFAULT_PADDING_M,
+                        (max(xs) if xs else float(map_bounds[2]))
+                        + DEFAULT_PADDING_M),
+                    max(float(map_bounds[3]) + DEFAULT_PADDING_M,
+                        (max(ys) if ys else float(map_bounds[3]))
+                        + DEFAULT_PADDING_M),
+                ]
         if (isinstance(fixed_bounds, (list, tuple))
                 and len(fixed_bounds) == 4
                 and float(fixed_bounds[2]) > float(fixed_bounds[0])

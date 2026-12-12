@@ -407,6 +407,8 @@ function renderAreaCoordination(){
   if(!card||!body||!pill)return;
   if(!state.run){card.hidden=true;return;}
   card.hidden=false;
+  const taskCard=document.querySelector('#page-tasks > .card:not(.area-coordination-card)');
+  if(taskCard&&taskCard.nextElementSibling===card)taskCard.before(card);
   const report=state.run.report||{},coordination=report.area_coordination||{};
   const links=report.cross_area_links||coordination.links||[];
   const transfers=report.wave_transfers||[];
@@ -414,9 +416,10 @@ function renderAreaCoordination(){
   const policy=coordination.policy||{};
   const routes=transfers.flatMap(transfer=>(transfer.routes||[]).map(route=>({...route,transfer})));
   const activated=links.filter(link=>link.status==='activated').length;
+  const formationStarted=state.eventRows.filter(e=>e.kind==='behavior_event'&&e.event?.kind==='formation_started'&&String(e.event?.formation_id||'').startsWith('W'));
   pill.className='pill'+(links.length?'':' warning');
   pill.textContent=links.length
-    ?`${activated}/${links.length} 条事件已触发 · ${routes.length} 台实际跨区转移`
+    ?`${activated}/${links.length} 条事件已触发 · ${routes.length} 台实际跨区转移 · ${formationStarted.length} 个行进编队`
     :'未记录跨区域事件或依赖';
   const provenance=policy.mode==='derived_execution_linkage'
     ?'运行时派生策略（冻结输入未修改）'
@@ -430,6 +433,22 @@ function renderAreaCoordination(){
       · 源事件 ${link.source_event_s==null?'—':num(link.source_event_s)+' s'}
       · 激活 ${link.activated_s==null?'—':num(link.activated_s)+' s'}</small>
       <small>共享状态：${shared.status?esc(shared.status)+' · '+num(shared.shared_at_s)+' s':'尚未共享'}</small>
+    </div>`;
+  }).join('');
+  const transferGroups=transfers.map(transfer=>{
+    const jobRoutes=transfer.routes||[];
+    const formationIds=transfer.mode!=='formation'?[]:(transfer.formation_ids?.length?transfer.formation_ids:(transfer.formation_id?[transfer.formation_id]:[]));
+    const formations=(transfer.formations||[]).map(item=>{
+      const started=formationStarted.find(e=>e.event?.formation_id===item.formation_id);
+      const members=started?.event?.members||[];
+      return `${item.formation_id} · ${item.shape||'编队'}${members.length?` · ${members.map(no).join(' + ')}`:''}`;
+    });
+    const sources=[...new Set(jobRoutes.flatMap(route=>route.from_tasks||[]))];
+    return `<div class="coordination-transfer-group">
+      <div><b>${esc(transfer.job_id)}</b><span class="pill ${transfer.mode==='formation'?'':'warning'}">${transfer.mode==='formation'?'实际编队接替':'独立路线接替'}</span></div>
+      <small>W${num(transfer.from_wave)} → W${num(transfer.to_wave)} · 来源 ${esc(sources.join(' / ')||'未记录')} · ${jobRoutes.length} 台平台</small>
+      ${formations.length?`<small class="coordination-formation">编队：${esc(formations.join('；'))}</small>`:''}
+      ${formationIds.length&&formations.length<formationIds.length?`<small>报告编队：${esc(formationIds.join(' / '))}</small>`:''}
     </div>`;
   }).join('');
   const transferRows=routes.map(route=>`<div class="coordination-transfer">
@@ -446,7 +465,9 @@ function renderAreaCoordination(){
   body.innerHTML=`<p class="coordination-provenance">${esc(provenance)}</p>
     <div class="coordination-grid">
       <section><h3>事件触发与状态共享</h3>${linkRows||'<p class="empty">没有跨区域事件、依赖或状态共享证据。</p>'}</section>
-      <section><h3>实际平台接替</h3>${transferRows||'<p class="empty">没有平台在不同区域波次间实际转移。</p>'}</section>
+      <section><h3>实际平台接替</h3>${transferGroups||'<p class="empty">没有平台在不同区域波次间实际转移。</p>'}
+        ${transferRows?`<details class="coordination-routes"><summary>查看逐台路线</summary>${transferRows}</details>`:''}
+      </section>
     </div>
     <div class="coordination-waves"><h3>波次门禁</h3>${waveRows||'<p class="empty">没有波次记录。</p>'}</div>`;
 }
@@ -459,7 +480,14 @@ function renderTasks(){
     const actual=record?.tasks.find(t=>t.task_id===j.job_id),snapshot=latest?.jobs?.[j.job_id]||{};
     const saved={...snapshot,...j},pct=j.work>0?Math.min(100,100*j.progress/j.work):0;
     const status=['running','pending','cancelling','reassigning'].includes(j.status)&&record?.state!=='running'?'记录末态：'+statusLabel(saved)+'（运行已中断或未结算）':statusLabel(saved);
-    return `<tr class="${selectedJobId()===j.job_id?'selected':''}"><td><button class="text-button" data-job="${esc(j.job_id)}" data-locate>${esc(actual?.name||j.job_id)} · ${esc(actual?.type_label||taskLabel(j))}</button><small>${esc(j.job_id)} · 协同需求 ${num(j.crew)} 台</small><small>下发 ${num(actual?.dispatched_s)} / 结束 ${num(actual?.finished_s)} 仿真秒</small></td><td>${j.pos.map(x=>num(x)).join(', ')}</td><td><span class="pill ${j.status==='failed'?'warning':''}">${esc(status)}</span></td><td>${state.run.report.recording?'按记录阶段':num(j.progress)+' / '+num(j.work)}<div class="progress-track table-progress"><i style="width:${Number.isFinite(pct)?pct:0}%"></i></div></td><td>${(snapshot.pids||[]).map(no).join(' · ')||'未记录'}</td><td>${num(j.attempts)}</td><td>${j.window.map(x=>num(x)).join(' – ')} s</td></tr>`;
+    const inbound=(state.run.report.cross_area_links||[]).filter(link=>link.target_task_id===j.job_id);
+    const outbound=(state.run.report.cross_area_links||[]).filter(link=>link.source_task_id===j.job_id);
+    const transfer=(state.run.report.wave_transfers||[]).find(row=>row.job_id===j.job_id);
+    const relation=[
+      inbound.length?'接收 '+inbound.map(link=>`${link.source_task_id} ${behaviorEvents[link.event_kind]||link.event_kind}${link.activated_s==null?'':` ${num(link.activated_s)} s`}`).join(' / '):'',
+      outbound.length?'触发 '+outbound.map(link=>`${link.target_task_id} ${behaviorEvents[link.event_kind]||link.event_kind}`).join(' / '):'',
+      transfer?`W${num(transfer.from_wave)} 接替 ${(transfer.routes||[]).length} 台（${transfer.mode==='formation'?'实际编队':'独立路线'}）`:''].filter(Boolean).join(' · ');
+    return `<tr class="${selectedJobId()===j.job_id?'selected':''}"><td><button class="text-button" data-job="${esc(j.job_id)}" data-locate>${esc(actual?.name||j.job_id)} · ${esc(actual?.type_label||taskLabel(j))}</button><small>${esc(j.job_id)} · 协同需求 ${num(j.crew)} 台</small><small>下发 ${num(actual?.dispatched_s)} / 结束 ${num(actual?.finished_s)} 仿真秒</small><small class="task-coordination">${esc(relation?`协同：${relation}`:'协同：无跨区触发或接替')}</small></td><td>${j.pos.map(x=>num(x)).join(', ')}</td><td><span class="pill ${j.status==='failed'?'warning':''}">${esc(status)}</span></td><td>${state.run.report.recording?'按记录阶段':num(j.progress)+' / '+num(j.work)}<div class="progress-track table-progress"><i style="width:${Number.isFinite(pct)?pct:0}%"></i></div></td><td>${(snapshot.pids||[]).map(no).join(' · ')||'未记录'}</td><td>${num(j.attempts)}</td><td>${j.window.map(x=>num(x)).join(' – ')} s</td></tr>`;
   }).join('');
 }
 function platformCardState(w,p){

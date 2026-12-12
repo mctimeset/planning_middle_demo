@@ -97,6 +97,22 @@ class MultitaskStartupTests(unittest.TestCase):
         scene = parse_message(message([task]), units)
         self.assertFalse(task_reachability(scene)(task))
 
+    def test_placement_reachability_ignores_task_level_cross_area_gate(self):
+        units = formation(constraints=[])
+        units['formation']['units'] = units['formation']['units'][:1]
+        units['formation']['units'][0]['position'] = [-40, 0]
+        units['meta']['grid_bounds_m'] = [-100, -100, 100, 100]
+        source = point_task(
+            task_id='SOURCE', target=dict(point=[-60, 0]),
+            params=dict(duration_s=5))
+        patrol = point_task(
+            task_id='PATROL',
+            target=dict(patrol_area=[[-20, -20], [20, -20], [20, 20], [-20, 20]]),
+            depends_on=['SOURCE'],
+            params=dict(duration_s=20, follow_boundary=True))
+        scene = parse_message(message([source, patrol]), units)
+        self.assertTrue(task_reachability(scene)(patrol))
+
     def test_traffic_snapshots_reuse_profiles_and_keep_positions_independent(self):
         fleet = SimpleNamespace(platforms=dict(peer=dict(pos=(0,0), z=0, yaw=0,
             return_profile=dict(kind='UGV', speed=3, enforce_profiles=True,

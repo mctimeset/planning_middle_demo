@@ -703,7 +703,7 @@ class ScenarioSampleTests(unittest.TestCase):
         self.assertEqual(len(behavior["intruders"]), 3)
         # 空中监视的高度层与盘旋参数要随运行视图下发
         self.assertEqual(behavior["air_altitude_m"], 60)
-        self.assertEqual(behavior["air_unit"], "QUAV-51")
+        self.assertEqual(behavior["air_unit"], "QUAV-41")
         # 场景要能通过 v2 契约校验（否则工作台运行会在构造阶段就被拒绝）
         from contracts_v2 import check_scenario_v2
         check_scenario_v2(json.loads(json.dumps(data)))

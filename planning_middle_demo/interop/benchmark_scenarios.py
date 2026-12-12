@@ -284,6 +284,32 @@ def _complex_tasks() -> List[Dict[str, Any]]:
     return tasks
 
 
+def _author_multitask_linkage(tasks: List[Dict[str, Any]]) -> None:
+    """Make the five-type showcase an execution-linked operation.
+
+    Only the main showcase is linked.  The deadline, threat and chokepoint
+    suites reuse the same task factory and keep their independent-task
+    regression semantics.
+    """
+    by_id = {task["task_id"]: task for task in tasks}
+    recon = by_id["BENCH-RCN"]
+    containment = by_id["BENCH-SEC"]
+    recon["params"]["advance_gate"] = {
+        "kind": "key", "tasks": ["BENCH-RCN"], "on_failure": "block"}
+    containment["params"]["advance_gate"] = {
+        "kind": "key", "tasks": ["BENCH-SEC"], "on_failure": "block"}
+    for task_id, source, kind in (
+            ("BENCH-PTL", recon, "coverage_reached"),
+            ("BENCH-HLD", recon, "coverage_reached"),
+            ("BENCH-ASL", containment, "control_established")):
+        target = by_id[task_id]
+        target["depends_on"] = [source["task_id"]]
+        target["params"]["after_event"] = {
+            "task_id": source["task_id"],
+            "kind": kind,
+        }
+
+
 def _message(name: str, tasks: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     return {
         "schema_version": "0.3",
@@ -340,6 +366,7 @@ def build_suite() -> Dict[str, BenchmarkBundle]:
     """Return four deterministic stress scenarios without changing demos."""
     formation = _formation()
     tasks = _complex_tasks()
+    _author_multitask_linkage(tasks)
     mixed_formation, _ = apply_map_to_formation(formation, "residential")
 
     mixed = BenchmarkBundle(
@@ -431,6 +458,7 @@ def build_suite() -> Dict[str, BenchmarkBundle]:
             },
         ],
     )
+    threat_tasks = _complex_tasks()
     threats = BenchmarkBundle(
         name="interop_bench_threats",
         label="空地威胁走廊",
@@ -439,7 +467,7 @@ def build_suite() -> Dict[str, BenchmarkBundle]:
             "时效目标允许穿区，暴露度目标应产生可测量的绕行增益。"
             "底图采用公园与斜街混合片区，地图障碍与威胁区同时生效。"
         ),
-        message=_message("interop_bench_threats", tasks),
+        message=_message("interop_bench_threats", threat_tasks),
         formation=threat_formation,
     )
 
@@ -449,26 +477,26 @@ def build_suite() -> Dict[str, BenchmarkBundle]:
         task for task in far_tasks if task["task_id"] == "BENCH-PTL"
     )
     far_patrol_area = [
-        [290.0, 65.0],
-        [410.0, 65.0],
-        [410.0, 135.0],
-        [290.0, 135.0],
+        [400.0, 65.0],
+        [520.0, 65.0],
+        [520.0, 135.0],
+        [400.0, 135.0],
     ]
     far_patrol["target"]["patrol_area"] = deepcopy(far_patrol_area)
     far_patrol["params"]["observation_target"].update(
-        start=[350.0, 40.0],
-        goal=[350.0, 160.0],
+        start=[400.0, 40.0],
+        goal=[400.0, 160.0],
     )
     far_patrol["description"] = (
-        "四台平台从出发阵地长距离机动至约360米外的东北远端巡逻区，"
+        "四台平台从出发阵地长距离机动至约480米外的东北远端巡逻区，"
         "在密集城区道路中完成两圈巡逻并跟踪移动目标。"
     )
     units = urban_formation["formation"]["units"]
     origin_x = sum(float(unit["position"]["x"]) for unit in units) / len(units)
     origin_y = sum(float(unit["position"]["y"]) for unit in units) / len(units)
-    urban_formation["meta"]["remote_patrol_center"] = [350.0, 100.0]
+    urban_formation["meta"]["remote_patrol_center"] = [460.0, 100.0]
     urban_formation["meta"]["remote_patrol_center_distance_m"] = round(
-        math.hypot(350.0 - origin_x, 100.0 - origin_y), 2
+        math.hypot(460.0 - origin_x, 100.0 - origin_y), 2
     )
     _add_constraints(
         urban_formation,

@@ -521,7 +521,8 @@ class ReturnTrafficYieldTests(unittest.TestCase):
             dict(job_id='patrol', pos=[600, 150]), nav, ['task-plane'],
             dict(waypoints=loop, cycles=1,
                  roles={'task-plane': 'patrol:2'},
-                 air_patrol_speed_mps=40, enforce_platform_profiles=True))
+                 air_patrol_speed_mps=40, enforce_platform_profiles=True,
+                 allow_air_route_expand=True))
         behavior.set_platform_caps(
             {'task-plane': dict(kind='PLANE', can_climb=True, start_z=300)})
         runner = BehaviorRunner(nav, behavior, {'task-plane': (0, 0, 0)},

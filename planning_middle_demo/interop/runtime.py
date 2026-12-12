@@ -1141,29 +1141,39 @@ class InteropPlanner(object):
                 route_start=(list(path[0]) if path else None),
                 route_end=(list(path[-1]) if path else None),
             ))
-        formation_id = "W%d-%s" % (wave, job.job_id)
         modes = {
             (getattr(job, "_interop_subtasks", {}) or {}).get(pid, {}).get(
                 "transfer_mode", "independent")
             for pid in transfer
         }
         mode = "formation" if "formation" in modes else "independent"
-        formation_summary = {}
+        formation_ids = []
+        formations = []
         for pid in transfer:
             meta = (getattr(job, "_interop_subtasks", {}) or {}).get(pid) or {}
             if meta.get("transfer_formation_shape"):
-                formation_summary = dict(
+                formation_id = meta.get(
+                    "transfer_formation_id",
+                    "W%d-%s" % (wave, job.job_id))
+                if formation_id not in formation_ids:
+                    formation_ids.append(formation_id)
+                    formations.append(dict(
+                    formation_id=formation_id,
                     shape=meta.get("transfer_formation_shape"),
                     leader=meta.get("transfer_formation_leader"),
                     members=meta.get("transfer_formation_members"),
                     reference_length_m=meta.get(
                         "transfer_formation_reference_length_m"),
-                )
-                break
+                    ))
+        formation_id = (
+            formation_ids[0] if formation_ids
+            else "W%d-%s" % (wave, job.job_id))
+        formation_summary = formations[0] if formations else {}
         coord.record(
             "wave_transfer", job_id=job.job_id, from_wave=wave - 1,
             to_wave=wave, pids=transfer, mode=mode,
             formation_id=formation_id, formation=formation_summary,
+            formation_ids=formation_ids, formations=formations,
             routes=routes,
             from_tasks={pid: list(prior.get(pid, [])) for pid in transfer})
         subtasks = getattr(job, "_interop_subtasks", None) or {}
@@ -1173,11 +1183,17 @@ class InteropPlanner(object):
                 continue
             meta["wave"] = wave
             meta["transfer_from_wave"] = wave - 1
-            meta["transfer_formation_id"] = formation_id
+            meta.setdefault("transfer_formation_id", formation_id)
             meta["transfer_from_tasks"] = list(prior.get(pid, []))
 
     def _transfer_formation(self, snapshot, task, items, transfer_pids):
-        """Try the shared formation transit planner before independent legs."""
+        """Build one executable same-domain formation for a wave transfer.
+
+        A wave may reuse a mixed ground/air cohort. The shared formation
+        planner deliberately rejects mixed domains, so choose the largest
+        compatible subgroup and retain independent routes for every other
+        member. This is a real transfer formation, not a report-only label.
+        """
         if len(transfer_pids) < 2:
             return None
         try:
@@ -1223,54 +1239,118 @@ class InteropPlanner(object):
             goals[pid] = (float(goal[0]), float(goal[1]))
         if len(agents) < 2:
             return None
-        leader = min(agents)
-        reference = None
-        leader_item = by_pid.get(leader)
-        if leader_item is not None and leader_item.path:
-            reference = [tuple(point) for point in leader_item.path]
-        formation_id = "W%s-%s" % (
-            self.wave_book.wave_of(task.task_id), task.task_id)
         try:
             from .routing import Router
             from .templates import decompose
             router = Router(snapshot, decompose(snapshot),
                             risk_weight=1.0 if self.objective == 'exposure' else 0.0)
-            plan = formation_motion.build_plan(
-                agents, goals, router, formation_id,
-                reference=reference, intent="transit")
         except (ValueError, TypeError, KeyError, RuntimeError):
-            plan = None
-        if plan is None:
             return None
-        if (snapshot.meta or {}).get('enforce_platform_profiles') and (snapshot.meta or {}).get('corridor_reservation',True):
+
+        def build_group(group_pids, suffix):
+            if len(group_pids) < 2:
+                return None
+            group_agents = {pid: agents[pid] for pid in group_pids}
+            group_goals = {pid: goals[pid] for pid in group_pids}
+            leader = min(group_agents)
+            leader_item = by_pid.get(leader)
+            reference = None
+            if leader_item is not None and leader_item.path:
+                reference = [tuple(point) for point in leader_item.path]
+            formation_id = "W%s-%s:%s" % (
+                self.wave_book.wave_of(task.task_id), task.task_id, suffix)
+            try:
+                plan = formation_motion.build_plan(
+                    group_agents, group_goals, router, formation_id,
+                    reference=reference, intent="transit")
+            except (ValueError, TypeError, KeyError, RuntimeError):
+                return None
+            if plan is None:
+                return None
+            return dict(
+                document={key: getattr(plan, key) for key in (
+                    'formation_id', 'leader', 'reference', 'paths',
+                    'offsets', 'speed', 'shape', 'station_maps',
+                    'join_arcs', 'assembled', 'preferred_shape',
+                    'shape_schedule', 'slot_presets', 'layout_audit',
+                    'clearance_checks')},
+                formation_id=formation_id,
+                pids=list(group_pids),
+                shape=plan.shape,
+                leader=plan.leader,
+                members=len(plan.paths),
+                reference_length_m=round(
+                    sum(math.dist(a, b) for a, b in zip(
+                        plan.reference, plan.reference[1:])), 1),
+                paths={pid: [list(point) for point in path]
+                       for pid, path in plan.paths.items()},
+            )
+
+        domains = {}
+        for pid in transfer_pids:
+            domains.setdefault('air' if agents[pid].can_climb else 'ground',
+                               []).append(pid)
+        candidates = []
+        for domain, pids in sorted(domains.items()):
+            ordered = sorted(pids)
+            formation = build_group(ordered, domain)
+            if formation is not None:
+                candidates.append(formation)
+                continue
+            # Scattered or obstructed members may not certify as one column.
+            # Search compact same-domain subsets without changing any route
+            # or spacing rule.
+            for anchor in ordered:
+                near = sorted(
+                    ordered,
+                    key=lambda pid: (
+                        math.dist(
+                            (agents[anchor].x, agents[anchor].y),
+                            (agents[pid].x, agents[pid].y)),
+                        pid))
+                for size in range(min(len(ordered), 6), 1, -1):
+                    subset = near[:size]
+                    formation = build_group(
+                        subset, "%s-%d" % (domain, size))
+                    if formation is not None:
+                        candidates.append(formation)
+                        break
+                if candidates and candidates[-1]['pids'][0] in near:
+                    break
+        if not candidates:
+            return None
+        formation = max(
+            candidates,
+            key=lambda row: (row['members'], len(row['pids'])))
+        if ((snapshot.meta or {}).get('enforce_platform_profiles')
+                and (snapshot.meta or {}).get('corridor_reservation', True)):
             from .corridor import CorridorReservations
-            reservations=CorridorReservations()
-            members=set(by_pid[pid].unit_id for pid in plan.paths)
-            for assignment in getattr(self.last_plan,'assignments',()):
-                platform=snapshot.platform_map.get(assignment.unit_id)
-                if platform and not platform.is_air and assignment.unit_id not in members:
-                    reservations.reserve(assignment.path,assignment.start_s-assignment.travel_s,
-                                         assignment.travel_s,assignment.unit_id)
-            for pid,path in plan.paths.items():
-                item=by_pid[pid]
+            reservations = CorridorReservations()
+            members = set(by_pid[pid].unit_id
+                          for pid in formation['paths'])
+            for assignment in getattr(self.last_plan, 'assignments', ()):
+                platform = snapshot.platform_map.get(assignment.unit_id)
+                if (platform and not platform.is_air
+                        and assignment.unit_id not in members):
+                    reservations.reserve(
+                        assignment.path,
+                        assignment.start_s - assignment.travel_s,
+                        assignment.travel_s, assignment.unit_id)
+            for pid, path in formation['paths'].items():
+                item = by_pid[pid]
                 if not agents[pid].can_climb:
-                    duration=max(item.travel_s,formation_motion.length(path)/plan.speed)
-                    if reservations.conflicts(path,item.start_s-item.travel_s,duration,item.unit_id):
+                    duration = max(
+                        item.travel_s,
+                        formation_motion.length(path)
+                        / formation['document']['speed'])
+                    if reservations.conflicts(
+                            path, item.start_s - item.travel_s,
+                            duration, item.unit_id):
                         return None
-                    reservations.reserve(path,item.start_s-item.travel_s,duration,item.unit_id)
-        return dict(
-            document={key:getattr(plan,key) for key in (
-                'formation_id','leader','reference','paths','offsets','speed','shape',
-                'station_maps','join_arcs','assembled','preferred_shape',
-                'shape_schedule','slot_presets','layout_audit','clearance_checks')},
-            formation_id=formation_id, shape=plan.shape, leader=plan.leader,
-            members=len(plan.paths),
-            reference_length_m=round(
-                sum(math.dist(a, b) for a, b in zip(plan.reference,
-                                                    plan.reference[1:])), 1),
-            paths={pid: [list(point) for point in path]
-                   for pid, path in plan.paths.items()},
-        )
+                    reservations.reserve(
+                        path, item.start_s - item.travel_s,
+                        duration, item.unit_id)
+        return formation
 
     def replacement_for(self, coord, job_id: str, subtask_id: str, now: int,
                         exclude_pids=()) -> Optional[Tuple[Platform, float]]:
@@ -1833,10 +1913,13 @@ class InteropPlanner(object):
                             transfer_from_wave=wave_index - 1,
                             transfer_formation_id=formation_id,
                             transfer_from_tasks=list(prior.get(pid, [])),
-                            transfer_mode=("formation" if formation
-                                           else "independent"))
-                        if formation:
+                            transfer_mode="independent")
+                    if formation:
+                        for pid in formation['pids']:
                             transfer_info[pid].update(
+                                transfer_formation_id=formation[
+                                    'formation_id'],
+                                transfer_mode="formation",
                                 transfer_formation=formation['document'],
                                 transfer_formation_shape=formation["shape"],
                                 transfer_formation_leader=formation["leader"],

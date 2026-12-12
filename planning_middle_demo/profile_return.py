@@ -919,8 +919,23 @@ def step_return(fleet, pid, st, now, reserved):
                         home=list(home), center=list(landing_center)))
                 landing_radius = max(60.0, limits.min_turn_radius + 4.0,
                     limits.min_continuous_speed/(.95*limits.max_yaw_rate)+1.0)
+                recovery_speed = max(
+                    float(limits.min_continuous_speed),
+                    min(float(profile['speed']), 45.0),
+                )
                 stage = 'air_hold' if recovery_mode == 'air_hold' else 'approach'
                 if fixed:
+                    recovery_limits = limits_for(
+                        SimpleNamespace(kind=kind,
+                                        motion_spec=profile.get('motion', {})),
+                        recovery_speed)
+                    landing_radius = max(
+                        landing_radius,
+                        recovery_limits.min_turn_radius + 4.0,
+                        recovery_speed
+                        / max(.95 * recovery_limits.max_yaw_rate, 1e-9)
+                        + 4.0,
+                    )
                     landing_radius = max(104.0, landing_radius)
                     recovery_altitude = _allocate_recovery_altitude(
                         fleet, pid, st['z'], limits)
@@ -956,6 +971,7 @@ def step_return(fleet, pid, st, now, reserved):
                     landing_radius=landing_radius,
                     recovery_mode=recovery_mode,
                     recovery_altitude=recovery_altitude,
+                    recovery_speed=recovery_speed,
                     **yield_fields,
                 )
                 fleet.return_state[pid]=state
@@ -1046,15 +1062,18 @@ def step_return(fleet, pid, st, now, reserved):
                                     state['recovery_altitude']),
                             ))
                         state['stage']='safe_loiter'
+                        recovery_speed = float(state.get(
+                            'recovery_speed', limits.min_continuous_speed))
+                        loiter_limits = limits_for(agent, recovery_speed)
                         agent.loiter=AirLoiter(
                             center,
-                            limits.min_continuous_speed,
+                            recovery_speed,
                             radius=float(state['landing_radius']),
-                            max_yaw_rate=limits.max_yaw_rate,
-                            min_speed=limits.min_continuous_speed,
+                            max_yaw_rate=loiter_limits.max_yaw_rate,
+                            min_speed=recovery_speed,
                             initial_speed=agent.air_v,
-                            max_accel=limits.max_accel,
-                            max_decel=limits.max_decel,
+                            max_accel=loiter_limits.max_accel,
+                            max_decel=loiter_limits.max_decel,
                             safe_transition=_transition_guard(
                                 router, agent,
                                 altitude=state['recovery_altitude']),
@@ -1083,7 +1102,9 @@ def step_return(fleet, pid, st, now, reserved):
                     stable=(abs(agent.z-float(state['recovery_altitude']))<.01
                             and abs(radial-agent.loiter.radius)<=max(3.0,.03*agent.loiter.radius)
                             and tangent<=.2*max(radial,1)
-                            and agent.air_v<=limits.min_continuous_speed+.01)
+                            and agent.air_v<=float(state.get(
+                                'recovery_speed',
+                                limits.min_continuous_speed))+.01)
                     state['hold_stable_s']=state.get('hold_stable_s',0.0)+.1 if stable else 0.0
                     ready=(state['hold_stable_s']>=5 if state['recovery_mode']=='air_hold'
                            else abs(agent.z-float(state['recovery_altitude']))<.01)

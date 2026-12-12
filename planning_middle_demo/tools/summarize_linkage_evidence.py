@@ -13,19 +13,27 @@ import bisect
 import hashlib
 import json
 import math
+import sys
 from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
 
 
+DEMO_ROOT = Path(__file__).resolve().parents[1]
+if str(DEMO_ROOT) not in sys.path:
+    sys.path.insert(0, str(DEMO_ROOT))
+
+
 EVIDENCE_KINDS = {
     "control_established",
+    "cycle_completed",
     "cross_area_trigger",
     "relay_handoff",
     "area_state_shared",
     "rendezvous_started",
     "rendezvous_advanced",
     "rendezvous_established",
+    "formation_assembly_started",
     "formation_assembled",
     "formation_started",
     "formation_released",
@@ -138,7 +146,9 @@ def pair_metrics(
     pids: list[str],
     *,
     min_t_s: float | None = None,
+    max_t_s: float | None = None,
     sample_step_s: float = 0.1,
+    platform_kinds: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     rows: dict[str, dict[float, list[float]]] = {
         pid: {float(row["t"]): row["pos"] for row in tracks.get(pid, [])}
@@ -149,15 +159,34 @@ def pair_metrics(
     minimum_record = None
     samples_below_12 = 0
     pairs_below_12: Counter[tuple[str, str]] = Counter()
+    pair_rows: dict[tuple[str, str], dict[str, Any]] = {}
     for first_index, first in enumerate(pids):
         for second in pids[first_index + 1 :]:
             common = sorted(set(rows[first]) & set(rows[second]))
             for time_s in common:
                 if min_t_s is not None and time_s < min_t_s:
                     continue
+                if max_t_s is not None and time_s > max_t_s:
+                    continue
                 p1, p2 = rows[first][time_s], rows[second][time_s]
                 horizontal = math.hypot(p1[0] - p2[0], p1[1] - p2[1])
                 distance_3d = math.dist(p1, p2)
+                pair = pair_rows.setdefault(
+                    (first, second),
+                    {
+                        "first": first,
+                        "second": second,
+                        "min_horizontal_m": horizontal,
+                        "min_3d_m": distance_3d,
+                        "at_s": time_s,
+                    },
+                )
+                if horizontal < pair["min_horizontal_m"]:
+                    pair.update(
+                        min_horizontal_m=horizontal,
+                        min_3d_m=distance_3d,
+                        at_s=time_s,
+                    )
                 if minimum_horizontal is None or horizontal < minimum_horizontal:
                     minimum_horizontal = horizontal
                     minimum_3d = distance_3d
@@ -173,6 +202,30 @@ def pair_metrics(
                 if horizontal < 12.0 - 1e-9:
                     samples_below_12 += 1
                     pairs_below_12[(first, second)] += 1
+    pair_details = []
+    if platform_kinds:
+        from motion_contract import envelope
+
+        for pair, row in sorted(pair_rows.items()):
+            first_kind = platform_kinds.get(pair[0])
+            second_kind = platform_kinds.get(pair[1])
+            if not first_kind or not second_kind:
+                continue
+            required_m = (
+                float(envelope(first_kind)["footprint_radius_m"])
+                + float(envelope(second_kind)["footprint_radius_m"])
+            )
+            pair_details.append(
+                {
+                    **row,
+                    "first_kind": first_kind,
+                    "second_kind": second_kind,
+                    "required_distance_m": round(required_m, 3),
+                    "clearance_margin_m": round(
+                        float(row["min_horizontal_m"]) - required_m, 3
+                    ),
+                }
+            )
     return {
         "pids": pids,
         "sample_step_s": sample_step_s,
@@ -186,6 +239,7 @@ def pair_metrics(
             {"pids": list(pair), "samples": count}
             for pair, count in sorted(pairs_below_12.items())
         ],
+        "pair_details": pair_details,
     }
 
 
@@ -244,7 +298,15 @@ def simultaneous_crossings(
 
 def summarize(run: Path) -> dict[str, Any]:
     report = load_json(run / "report.json")
-    metrics = load_json(run / "metrics.json")
+    metrics_path = run / "metrics.json"
+    metrics = (
+        load_json(metrics_path)
+        if metrics_path.is_file()
+        else {
+            "wall_s": None,
+            "end": report.get("simulated_until_s"),
+        }
+    )
     events, dispatches, timeout_lines = parse_trace(run / "trace.jsonl")
     motion = load_json(run / "motion_commands.json")
     tracks, platform_meta = command_positions(motion, report)
@@ -368,9 +430,110 @@ def summarize(run: Path) -> dict[str, Any]:
                 )
             enriched_routes.append(row)
         enriched["routes"] = enriched_routes
+        formation_runs = []
+        formation_ids = (
+            list(transfer.get("formation_ids") or [])
+            if transfer.get("mode") == "formation"
+            else []
+        )
+        if (transfer.get("mode") == "formation"
+                and not formation_ids and transfer.get("formation_id")):
+            formation_ids = [transfer["formation_id"]]
+        for formation_id in formation_ids:
+            started = next(
+                (
+                    event
+                    for event in events
+                    if event.get("kind") == "formation_started"
+                    and event.get("formation_id") == formation_id
+                    and event.get("job_id") == transfer.get("job_id")
+                ),
+                None,
+            )
+            released = [
+                event
+                for event in events
+                if event.get("kind") == "formation_released"
+                and event.get("formation_id") == formation_id
+                and event.get("job_id") == transfer.get("job_id")
+            ]
+            assembly = next(
+                (
+                    event
+                    for event in events
+                    if event.get("kind") == "formation_assembly_started"
+                    and event.get("formation_id") == formation_id
+                    and event.get("job_id") == transfer.get("job_id")
+                ),
+                None,
+            )
+            members = list((started or {}).get("members") or [])
+            start_s = (
+                float(started["sim_s"])
+                if started and started.get("sim_s") is not None
+                else None
+            )
+            end_s = (
+                max(float(event["sim_s"]) for event in released)
+                if released and start_s is not None
+                else start_s
+            )
+            spacing = (
+                pair_metrics(
+                    tracks,
+                    members,
+                    min_t_s=start_s,
+                    max_t_s=end_s,
+                    platform_kinds={
+                        pid: platform_meta[pid]["kind"]
+                        for pid in members
+                        if pid in platform_meta
+                    },
+                )
+                if start_s is not None and len(members) >= 2
+                else {}
+            )
+            if spacing:
+                spacing = dict(spacing)
+                spacing.pop("samples_below_12_m", None)
+                spacing.pop("pairs_below_12_m", None)
+                spacing["contract"] = "pairwise_platform_envelope"
+                spacing["violations"] = [
+                    row
+                    for row in spacing.get("pair_details", [])
+                    if float(row.get("clearance_margin_m", 0.0)) < -1e-9
+                ]
+            formation_runs.append(
+                {
+                    "formation_id": formation_id,
+                    "members": members,
+                    "started_s": start_s,
+                    "last_release_s": end_s,
+                    "event_source": (
+                        (started or {}).get("source")
+                        or (assembly or {}).get("source")
+                    ),
+                    "spacing": spacing,
+                }
+            )
+        enriched["formation_runs"] = formation_runs
         transfer_evidence.append(enriched)
+    transfer_formation_events = [
+        event for event in events
+        if str(event.get("kind", "")).startswith("formation_")
+        and (
+            event.get("source") == "wave_transfer"
+            or event.get("stage") == "outbound"
+            and str(event.get("formation_id", "")).startswith("W")
+        )
+    ]
     patrol_dispatches = [
         row for row in dispatches if row.get("job_id") == "BENCH-PTL"
+    ]
+    patrol_cycles = [
+        event
+        for event in by_kind.get("cycle_completed", [])
+        if event.get("job_id") == "BENCH-PTL"
     ]
     asl_dispatches = [
         row for row in dispatches if row.get("job_id") == "BENCH-ASL"
@@ -453,6 +616,7 @@ def summarize(run: Path) -> dict[str, Any]:
             for job in report.get("jobs", [])
         ],
         "patrol_dispatches": patrol_dispatches,
+        "patrol_cycles": patrol_cycles,
         "quad_separation_wait_timeout_trace_lines": timeout_lines,
         "cross_area": {
             "source_control_established_s": sec_control[-1]["sim_s"] if sec_control else None,
@@ -462,6 +626,7 @@ def summarize(run: Path) -> dict[str, Any]:
             "report_links": cross_links,
             "report_policy": (report.get("area_coordination") or {}).get("policy"),
             "wave_transfers": transfer_evidence,
+            "transfer_formation_events": transfer_formation_events,
         },
         "sensor_consistency": {
             "dispatch_pairs": len(dispatched_pairs),
@@ -567,6 +732,7 @@ def main() -> None:
                 "done": summary["done"],
                 "return_complete": summary["return_complete"],
                 "patrol_dispatches": summary["patrol_dispatches"],
+                "patrol_cycles": summary["patrol_cycles"],
                 "quad_wait_timeout_lines": summary[
                     "quad_separation_wait_timeout_trace_lines"
                 ],

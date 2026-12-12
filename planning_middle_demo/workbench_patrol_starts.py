@@ -23,7 +23,12 @@ class PatrolStartSpace(ReconStartSpace):
         self.task, self.scenario, self.check_routes = task, scenario, check_routes
         self.area, points, _ = patrol_loop(task)
         self.starts = [list(point) for point in points]
-        assigned = decompose(replace(scenario, tasks=[task]))
+        # Start-station repair validates only this task's geometry.  Cross-area
+        # gates are evaluated later by WaveBook and must not require a
+        # predecessor task that is intentionally absent from this isolated
+        # preview scenario.
+        isolated = replace(task, depends_on=[])
+        assigned = decompose(replace(scenario, tasks=[isolated]))
         # With fewer members than polygon edges, unoccupied corners still
         # belong to the shared patrol loop and need physical clearance.
         self.slots = [assigned[index % len(assigned)] for index in range(len(points))]

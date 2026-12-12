@@ -220,7 +220,15 @@ def gate_platform(platform: Platform, subtask: Subtask,
                 inset = configured if configured > 0 else max(6., min(.08*span, .45*radius))
                 inset = min(inset, max(1., .34*span))
                 available = (span - 2*inset) / 2
-                if available + EPS < radius:
+                expand_max = max(
+                    0.0, float(parent.params.get(
+                        'air_route_expand_max_m', 400.0) or 0.0))
+                can_expand = (
+                    (bool(parent.params.get('allow_air_route_expand'))
+                     or str((scenario.meta or {}).get(
+                         'air_recovery_mode', '')) == 'air_hold')
+                    and radius - available <= expand_max + EPS)
+                if available + EPS < radius and not can_expand:
                     return False, 'TURN_RADIUS', (
                         '巡逻区可用转弯半径 %.1f m 小于固定翼要求 %.1f m'
                         % (available, radius))
