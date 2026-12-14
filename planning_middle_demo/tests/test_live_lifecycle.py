@@ -13,10 +13,113 @@ from unittest.mock import patch
 import workbench_server as server
 from tests.test_dynamic_resume import seed_bundle,write
 from chain_trace import verify_chain
-from run_demo_v2 import simulate
+from run_demo_v2 import (_expire_stalled_returns,
+                         _return_remaining_distance, simulate)
 
 
 class LiveLifecycleTests(unittest.TestCase):
+    def test_terminal_return_watch_marks_a_frozen_pair_as_failed(self):
+        class Fleet:
+            return_state = {
+                'rover_23': dict(status='returning', stage='yield_hold',
+                                 yield_for='rover_26'),
+                'rover_26': dict(status='returning', stage='yield_hold',
+                                 yield_for='rover_23'),
+                'rover_12': dict(status='returned'),
+            }
+            platforms = {
+                'rover_23': dict(pos=[-206.957854, -89.234099], z=0.0),
+                'rover_26': dict(pos=[-173.346543, -83.711724], z=0.0),
+                'rover_12': dict(pos=[-127.577351, -200.243433], z=0.0),
+            }
+            home = {
+                'rover_23': (-195.8713, -93.8263),
+                'rover_26': (-108.5423, -226.9533),
+            }
+
+        class Core:
+            audit = []
+
+        fleet, core = Fleet(), Core()
+        self.assertGreater(_return_remaining_distance(fleet), 0)
+        failed = _expire_stalled_returns(core, fleet, 2144)
+        self.assertEqual(failed, ['rover_23', 'rover_26'])
+        self.assertTrue(all(fleet.return_state[pid]['status'] == 'failed'
+                            for pid in failed))
+        self.assertEqual(fleet.return_state['rover_12']['status'], 'returned')
+        self.assertEqual([row['event']['reason'] for row in core.audit],
+                         ['return_no_progress_timeout'] * 2)
+
+    def test_stalled_returns_stop_before_the_tick_limit(self):
+        seed = seed_bundle()
+        held = []
+
+        def freeze_returns(core, fleet, now):
+            if now:
+                return
+            for job in core.jobs.values():
+                job.status = 'failed'
+            pid = next(iter(core.platforms))
+            held.append(pid)
+            fleet.home = {pid: (0.0, 0.0)}
+            fleet.platforms[pid] = dict(
+                pos=[0.0, 0.0], z=0.0, yaw=0.0, battery=1.0,
+                active=False, dead=False)
+            fleet.return_state[pid] = dict(
+                status='returning', stage='yield_hold')
+
+        report, audit = simulate(
+            seed['scenario'], max_ticks=1000,
+            after_tick=freeze_returns)
+        self.assertEqual(report['simulated_until_s'], 121)
+        self.assertLess(report['simulated_until_s'], report['max_ticks'])
+        self.assertEqual(report['termination_reason'], 'return_stalled')
+        self.assertFalse(report['limit_reached'])
+        self.assertEqual(report['returns'][held[0]]['status'], 'failed')
+        self.assertTrue(any(
+            row.get('kind') == 'behavior_event'
+            and row.get('event', {}).get('kind') == 'return_failed'
+            and row['event'].get('pid') == held[0]
+            for row in audit))
+
+    def test_oscillating_return_without_getting_closer_stops_early(self):
+        seed = seed_bundle()
+        held = []
+
+        def oscillate_return(core, fleet, now):
+            if not now:
+                for job in core.jobs.values():
+                    job.status = 'failed'
+                pid = next(iter(core.platforms))
+                held.append(pid)
+                fleet.home = {pid: (10.0, 0.0)}
+                fleet.platforms[pid] = dict(
+                    pos=[0.0, 0.0], z=0.0, yaw=0.0, battery=1.0,
+                    active=False, dead=False)
+                fleet.return_state[pid] = dict(
+                    status='returning', stage='approach',
+                    home=[10.0, 0.0])
+            else:
+                # Repeated local movement must not look like return progress
+                # when the platform never gets closer to home.
+                pid = held[0]
+                fleet.platforms[pid]['pos'] = [
+                    2.0 if now % 2 else 0.0, 0.0]
+
+        report, audit = simulate(
+            seed['scenario'], max_ticks=1000,
+            after_tick=oscillate_return)
+        self.assertEqual(report['simulated_until_s'], 122)
+        self.assertLess(report['simulated_until_s'], report['max_ticks'])
+        self.assertEqual(report['termination_reason'], 'return_stalled')
+        self.assertFalse(report['limit_reached'])
+        self.assertEqual(report['returns'][held[0]]['status'], 'failed')
+        self.assertTrue(any(
+            row.get('kind') == 'behavior_event'
+            and row.get('event', {}).get('kind') == 'return_failed'
+            and row['event'].get('pid') == held[0]
+            for row in audit))
+
     def test_live_apply_requires_the_same_paused_snapshot(self):
         from workbench_live import LiveRun
 

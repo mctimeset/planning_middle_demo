@@ -471,6 +471,28 @@ function renderAreaCoordination(){
     </div>
     <div class="coordination-waves"><h3>波次门禁</h3>${waveRows||'<p class="empty">没有波次记录。</p>'}</div>`;
 }
+function taskRunState(j,actual,record){
+  const known=!!actual;
+  const dispatched=known&&(actual.dispatched===true||actual.dispatched_s!=null);
+  const terminal=actual?.terminal_s??actual?.finished_s??null;
+  const saved={...j,...actual};
+  const blocked=known&&!dispatched&&(actual.wave_state==='blocked'||actual.failure_cause==='wave_gate_blocked');
+  let label=statusLabel(saved),reason='';
+  if(known&&!dispatched&&j.status!=='succeeded'){
+    if(j.status==='failed')label=blocked?'未下发 · 前置阻塞':'未下发 · 截止超时';
+    else if(j.status==='pending')label=record?.state==='limited'?'未下发 · 达到运行上限':record?.state==='running'?'未下发 · 等待分配':'未下发 · 未结算';
+    else label='未下发 · 状态未结算';
+  }else if(dispatched&&j.status==='failed'&&j.work>0&&j.progress>=j.work-1e-9){
+    label='执行完成 · 结果未达成';
+  }else if(dispatched&&record?.state!=='running'&&['running','cancelling','reassigning'].includes(j.status)){
+    label='记录末态：'+statusLabel(saved)+'（'+(record?.status_label||'运行已结束')+'）';
+  }
+  if(blocked)reason=actual.wave_reason||'前置任务未成功';
+  else if(actual?.failure_note)reason=actual.failure_note;
+  else if(actual?.failure_cause==='deadline_expired')reason='任务窗口到期';
+  else if(actual?.failure_cause)reason=actual.failure_cause;
+  return {known,dispatched,terminal,label,reason,warning:j.status==='failed'||(known&&!dispatched)};
+}
 function renderTasks(){
   if(!state.run){$('#task-table').innerHTML='<tr><td colspan="7">尚未载入运行记录</td></tr>';return;}
   renderAreaCoordination();
@@ -478,8 +500,8 @@ function renderTasks(){
   $('#page-tasks .card-heading p').textContent=(record?.title||'任务名称未记录')+' · '+state.run.id+' · '+(record?.status_label||'状态未记录')+'。'+recordInfo(record)+'。表内显示保存结果；地图按回放时钟显示。';
   $('#task-table').innerHTML=state.run.report.jobs.map(j=>{
     const actual=record?.tasks.find(t=>t.task_id===j.job_id),snapshot=latest?.jobs?.[j.job_id]||{};
-    const saved={...snapshot,...j},pct=j.work>0?Math.min(100,100*j.progress/j.work):0;
-    const status=['running','pending','cancelling','reassigning'].includes(j.status)&&record?.state!=='running'?'记录末态：'+statusLabel(saved)+'（运行已中断或未结算）':statusLabel(saved);
+    const pct=j.work>0?Math.min(100,100*j.progress/j.work):0;
+    const run=taskRunState(j,actual,record);
     const inbound=(state.run.report.cross_area_links||[]).filter(link=>link.target_task_id===j.job_id);
     const outbound=(state.run.report.cross_area_links||[]).filter(link=>link.source_task_id===j.job_id);
     const transfer=(state.run.report.wave_transfers||[]).find(row=>row.job_id===j.job_id);
@@ -487,7 +509,12 @@ function renderTasks(){
       inbound.length?'接收 '+inbound.map(link=>`${link.source_task_id} ${behaviorEvents[link.event_kind]||link.event_kind}${link.activated_s==null?'':` ${num(link.activated_s)} s`}`).join(' / '):'',
       outbound.length?'触发 '+outbound.map(link=>`${link.target_task_id} ${behaviorEvents[link.event_kind]||link.event_kind}`).join(' / '):'',
       transfer?`W${num(transfer.from_wave)} 接替 ${(transfer.routes||[]).length} 台（${transfer.mode==='formation'?'实际编队':'独立路线'}）`:''].filter(Boolean).join(' · ');
-    return `<tr class="${selectedJobId()===j.job_id?'selected':''}"><td><button class="text-button" data-job="${esc(j.job_id)}" data-locate>${esc(actual?.name||j.job_id)} · ${esc(actual?.type_label||taskLabel(j))}</button><small>${esc(j.job_id)} · 协同需求 ${num(j.crew)} 台</small><small>下发 ${num(actual?.dispatched_s)} / 结束 ${num(actual?.finished_s)} 仿真秒</small><small class="task-coordination">${esc(relation?`协同：${relation}`:'协同：无跨区触发或接替')}</small></td><td>${j.pos.map(x=>num(x)).join(', ')}</td><td><span class="pill ${j.status==='failed'?'warning':''}">${esc(status)}</span></td><td>${state.run.report.recording?'按记录阶段':num(j.progress)+' / '+num(j.work)}<div class="progress-track table-progress"><i style="width:${Number.isFinite(pct)?pct:0}%"></i></div></td><td>${(snapshot.pids||[]).map(no).join(' · ')||'未记录'}</td><td>${num(j.attempts)}</td><td>${j.window.map(x=>num(x)).join(' – ')} s</td></tr>`;
+    const timing=!actual?'下发 未记录 / 结束 未记录':run.dispatched
+      ?`下发于 ${num(actual.dispatched_s)} s · ${actual.finished_s==null?'尚未结束':`结束于 ${num(actual.finished_s)} s`}`
+      :`未下发${run.terminal==null?'':` · 截止 ${num(run.terminal)} s`}`;
+    const workText=state.run.report.recording?'按记录阶段':run.known&&!run.dispatched?'未执行':num(j.progress)+' / '+num(j.work);
+    const assigned=run.dispatched?((snapshot.pids||[]).map(no).join(' · ')||'未记录'):run.known?'未下发':'未记录';
+    return `<tr class="${selectedJobId()===j.job_id?'selected':''}"><td><button class="text-button" data-job="${esc(j.job_id)}" data-locate>${esc(actual?.name||j.job_id)} · ${esc(actual?.type_label||taskLabel(j))}</button><small>${esc(j.job_id)} · 协同需求 ${num(j.crew)} 台</small><small>${esc(timing)}</small><small class="task-coordination">${esc(relation?`协同：${relation}`:'协同：无跨区触发或接替')}</small></td><td>${j.pos.map(x=>num(x)).join(', ')}</td><td><span class="pill ${run.warning?'warning':''}">${esc(run.label)}</span>${run.reason?`<small class="task-result" title="${esc(run.reason)}">${esc(run.reason)}</small>`:''}</td><td>${esc(workText)}<div class="progress-track table-progress"><i style="width:${Number.isFinite(pct)?pct:0}%"></i></div></td><td>${assigned}</td><td>${num(j.attempts)}</td><td>${j.window.map(x=>num(x)).join(' – ')} s</td></tr>`;
   }).join('');
 }
 function platformCardState(w,p){

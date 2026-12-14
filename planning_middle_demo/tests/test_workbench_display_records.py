@@ -56,6 +56,38 @@ class DisplayRecordTests(unittest.TestCase):
             self.assertEqual(run_record(out)['started_at'],'2026-12-05T09:30:01+08:00')
             self.assertNotEqual(run_record(out)['finished_at'],record['report_generated_at'])
 
+    def test_undispatched_blocked_task_keeps_deadline_and_reason(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp)/'workbench_20261214_093844_000000';out.mkdir()
+            report=dict(done=0,settled=False,limit_reached=True,simulated_until_s=3599,
+                jobs=[dict(job_id='PARTIAL',jtype='blockade',status='failed',progress=1152,work=1152),
+                      dict(job_id='BLOCKED',jtype='hold',status='failed',progress=0,work=900)],
+                waves=[dict(wave=1,task_ids=['BLOCKED'],state='blocked',
+                            reason='前置任务未成功: PARTIAL')])
+            scenario=dict(jobs=[dict(job_id='PARTIAL',_task_type='T-SEC'),
+                                dict(job_id='BLOCKED',_task_type='T-HLD')])
+            (out/'report.json').write_text(json.dumps(report),encoding='utf8')
+            (out/'scenario.json').write_text(json.dumps(scenario),encoding='utf8')
+            (out/'trace.jsonl').write_text('\n'.join(json.dumps(row) for row in [
+                dict(kind='job_dispatched',sim_s=0,job_id='PARTIAL'),
+                dict(kind='job_failed',sim_s=430,job_id='PARTIAL',
+                     cause='terminal_result',note='漏控率=0.5（要求 0.0）'),
+                dict(kind='job_failed',sim_s=1801,job_id='BLOCKED',
+                     cause='deadline_expired')]),encoding='utf8')
+            record=run_record(out)
+            partial,blocked=record['tasks']
+            self.assertEqual(record['state'],'limited')
+            self.assertTrue(partial['dispatched'])
+            self.assertEqual((partial['dispatched_s'],partial['finished_s'],partial['terminal_s']),
+                             (0,430,430))
+            self.assertEqual(partial['failure_note'],'漏控率=0.5（要求 0.0）')
+            self.assertFalse(blocked['dispatched'])
+            self.assertIsNone(blocked['finished_s'])
+            self.assertEqual(blocked['terminal_s'],1801)
+            self.assertEqual(blocked['failure_cause'],'deadline_expired')
+            self.assertEqual((blocked['wave_state'],blocked['wave_reason']),
+                             ('blocked','前置任务未成功: PARTIAL'))
+
     def test_catalog_deduplicates_same_ids_and_matches_loader(self):
         with tempfile.TemporaryDirectory() as tmp:
             a=Path(tmp)/'primary';b=Path(tmp)/'legacy';a.mkdir();b.mkdir()

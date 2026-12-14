@@ -253,7 +253,7 @@ class ReturnTrafficYieldTests(unittest.TestCase):
 
         off_route = [peer(f'off-{index}', 30.0, 10.0 + index * 2.0)
                      for index in range(8)]
-        on_route = peer('on-route', 30.0, 0.0)
+        on_route = peer('z-on-route', 30.0, 0.0)
         profiles = {item.pid: dict(kind='UGV', speed=2.0, motion={},
                                    can_climb=False, move_cost=0)
                     for item in off_route + [on_route]}
@@ -277,9 +277,9 @@ class ReturnTrafficYieldTests(unittest.TestCase):
             self.assertTrue(_request_return_yield(
                 fleet, agent, [on_route], router, 20.0))
         self.assertGreater(len(routes), 0)
-        self.assertEqual(fleet.return_state['on-route']['yield_for'], 'waiter')
+        self.assertEqual(fleet.return_state['z-on-route']['yield_for'], 'waiter')
         self.assertTrue(any(event['kind'] == 'return_yield_started'
-                            and event['pid'] == 'on-route'
+                            and event['pid'] == 'z-on-route'
                             for event in fleet.behavior_events))
 
     def test_returning_holder_yields_only_to_a_lower_pid(self):
@@ -295,12 +295,12 @@ class ReturnTrafficYieldTests(unittest.TestCase):
             def profile_segment_free(self, start, end, platform, z0, z1):
                 return True
 
-        def scenario(agent_pid, blocker_pid):
+        def scenario(agent_pid, blocker_pid, stage='yield_hold'):
             blocker = NS(pid=blocker_pid, kind='UGV', x=30.0, y=0.0, z=0.0,
                          yaw=0.0, speed=2.0, ground_v=0.0, air_v=0.0,
                          target=(30.0, 0.0), arrive_tol=0.5)
             fleet = NS(return_state={blocker_pid: dict(
-                           status='returning', stage='yield_hold')},
+                           status='returning', stage=stage)},
                        platforms={blocker_pid: dict(return_profile=dict(
                            kind='UGV', speed=2.0, motion={},
                            can_climb=False, move_cost=0))},
@@ -325,6 +325,34 @@ class ReturnTrafficYieldTests(unittest.TestCase):
                 fleet, agent, [blocker], Router(), 10.0))
             self.assertEqual(fleet.return_state['a-holder']['stage'],
                              'yield_hold')
+
+            fleet, agent, blocker = scenario('a-requester', 'b-holder')
+            fleet.return_state['b-holder']['yield_for'] = 'a-requester'
+            self.assertFalse(_request_return_yield(
+                fleet, agent, [blocker], Router(), 10.0))
+            self.assertEqual(fleet.return_state['b-holder']['yield_for'],
+                             'a-requester')
+
+            # A higher pid has already escaped one yield leg in the frozen
+            # five-task run.  It must not ask the lower pid to yield while
+            # that lower pid is still approaching the bay, or the pair parks
+            # nose-to-nose until max_ticks.
+            fleet, agent, blocker = scenario(
+                'rover_26', 'rover_23', stage='yield_approach')
+            self.assertFalse(_request_return_yield(
+                fleet, agent, [blocker], Router(), 20.0))
+            self.assertNotIn('yield_for', fleet.return_state['rover_23'])
+
+            # rover_23 had already returned and parked when rover_26 reached
+            # the same corridor in the full rerun.  The higher pid must not
+            # pull the lower returned body back onto the road.
+            fleet, agent, blocker = scenario('rover_26', 'rover_23')
+            fleet.return_state['rover_23'] = dict(status='returned')
+            self.assertFalse(_request_return_yield(
+                fleet, agent, [blocker], Router(), 20.0))
+            self.assertEqual(fleet.return_state['rover_23']['status'],
+                             'returned')
+            self.assertNotIn('yield_for', fleet.return_state['rover_23'])
 
     def test_crowded_quav_returns_use_deterministic_priority_not_mutual_hold(self):
         # Frozen linkage run: these two QUAVs returned at 85 m and 105 m.

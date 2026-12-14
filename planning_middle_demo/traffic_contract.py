@@ -556,6 +556,33 @@ def detour_after_wait(agent, others, router, at_s, wait_s=3.0):
     return recover_traffic(agent,others,router,at_s)
 
 
+def stopped_leg_clear(agent, others, router):
+    """Whether a transient stop no longer blocks the original next leg.
+
+    A collision hold can outlive the crossing body that caused it.  The
+    detour search also has to clear parked bodies near the final goal, so a
+    failed detour is not evidence that the original route is still blocked.
+    Release the hold only when both the static/swept corridor and the forward
+    speed rule can drive the next original leg.
+    """
+    path = getattr(agent, "path", None) or []
+    follow = getattr(agent, "follow", None)
+    if not path or follow is None:
+        return False
+    peers = list({peer.pid: peer for peer in others
+                  if peer.pid != agent.pid}.values())
+    start = (agent.x, agent.y)
+    index = min(max(0, int(getattr(follow, "index", 0))), len(path) - 1)
+    while index < len(path) and math.dist(start, path[index]) <= 1e-7:
+        index += 1
+    if index >= len(path):
+        return False
+    end = tuple(path[index][:2])
+    if not _path_segment_free(agent, start, end, peers, router):
+        return False
+    return safe_speed(agent, peers, agent.speed, 0.1) > 0.05
+
+
 def local_detour(agent,others,router):
     """Reconnect to a validated path around nearby bodies.
 

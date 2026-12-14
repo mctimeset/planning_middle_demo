@@ -4,7 +4,8 @@ from types import SimpleNamespace as NS
 from unittest.mock import patch
 
 from behavior_runtime import AgentState
-from traffic_contract import recover_traffic, detour_after_wait
+from traffic_contract import (recover_traffic, detour_after_wait,
+                              stopped_leg_clear)
 
 
 class TrafficRecoveryTests(unittest.TestCase):
@@ -111,6 +112,28 @@ class TrafficRecoveryTests(unittest.TestCase):
             self.assertFalse(recover_traffic(agent,[peer],router,.1))
             self.assertTrue(recover_traffic(agent,[peer],router,5))
             self.assertEqual(local.call_count,2)
+
+    def test_moved_crossing_body_releases_the_original_stopped_leg(self):
+        start = (388.769, 255.485)
+        next_point = (390.42, 256.76)
+        target = (1006.0064161962863, 228.95099212490945)
+        agent = AgentState(
+            'rover_26', *start, kind='UGV', speed=5.56, yaw=.629,
+            path=[start, next_point, (404.42, 273.76)],
+            target=target,
+        )
+        agent.follow = NS(index=1, done=False, replan=False)
+        peer = NS(
+            pid='rover_16', kind='UGV', x=389.5, y=257.0, z=0,
+            yaw=.8, speed=5.56, ground_v=.8, air_v=0,
+            target=(673.1, 601.1),
+        )
+        router = NS(profile_segment_free=lambda *args: True)
+
+        self.assertFalse(stopped_leg_clear(agent, [peer], router))
+        peer.x, peer.y, peer.yaw, peer.ground_v = 422.306, 296.059, .21, .2
+        self.assertTrue(stopped_leg_clear(agent, [peer], router))
+        self.assertEqual(agent.path, [start, next_point, (404.42, 273.76)])
 
 
 if __name__=='__main__':unittest.main()

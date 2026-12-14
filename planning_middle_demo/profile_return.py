@@ -210,8 +210,21 @@ def _request_return_yield(fleet, agent, peers, router, now):
     agent._return_yield_attempt = now
     def may_be_evacuated(peer):
         state = fleet.return_state.get(peer.pid, {}) or {}
+        # Priority covers parked returners too.  A higher pid may otherwise
+        # command a lower returned body back onto the road, and that newly
+        # returning lower body can then ask the higher one to yield in turn.
+        if peer.pid < agent.pid:
+            return False
         if state.get('status') == 'returned':
             return True
+        # A return pair must have one stable owner from the first request,
+        # before either body has reached its yield bay.  The previous check
+        # only rejected the reverse request after the lower pid was already
+        # in yield_hold/approach; an escape leg could therefore make both
+        # bodies yield to each other and leave both parked on the road forever.
+        if state.get('status') == 'returning':
+            if state.get('yield_for') == agent.pid:
+                return False
         # Two returning ground bodies can stop nose-to-nose and neither is
         # "returned", so the settled-body rule alone leaves both waiting for
         # the 120 s progress timeout.  Let the lower pid claim right of way

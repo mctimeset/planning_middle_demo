@@ -1245,7 +1245,10 @@ class BehaviorRunner:
             from motion_contract import advance_stoppable
             if agent.follow is None:
                 agent.follow = self._follower_for(agent.pid).reset()
-            from traffic_contract import safe_speed,recover_traffic,detour_after_wait
+            from traffic_contract import (
+                safe_speed, recover_traffic, detour_after_wait,
+                stopped_leg_clear,
+            )
             desired=agent.speed*max(0.0,float(speed_scale))*self._ground_separation_scale(agent)
             peers=list(self.agents.values())+list(self.traffic_peers())
             router=self._air_router() if agent.can_climb else getattr(self.nav,'route_router',None)
@@ -1296,7 +1299,21 @@ class BehaviorRunner:
                     raise ConstraintViolation('quad_separation_wait_timeout: ' + agent.pid)
             was_recovering = bool(getattr(agent,'replan_after_stop',False))
             if was_recovering and agent.target is not None:
-                if recover_traffic(agent,peers,router,self.time+getattr(self,'_control_offset',0.0)):
+                if stopped_leg_clear(agent, peers, router):
+                    agent.replan_after_stop=False
+                    agent._traffic_recovery=None
+                    self.routes.append(dict(
+                        pid=agent.pid, job_id=self._job,
+                        t=self.time+getattr(self,'_control_offset',0.0),
+                        to=agent.target,
+                        from_pose=[agent.x,agent.y,agent.z],
+                        path=[list(p) for p in agent.path],
+                        length=sum(distance(a,b) for a,b in
+                                   zip(agent.path,agent.path[1:])),
+                        straight=distance((agent.x,agent.y),agent.target),
+                        straight_line_ok=False,min_clearance=None,
+                        mode='traffic_resume'))
+                elif recover_traffic(agent,peers,router,self.time+getattr(self,'_control_offset',0.0)):
                     agent.replan_after_stop=False
                     self.routes.append(dict(pid=agent.pid,job_id=self._job,
                         t=self.time+getattr(self,'_control_offset',0.0),to=agent.target,

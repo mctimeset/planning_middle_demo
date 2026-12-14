@@ -57,21 +57,52 @@ def run_record(out, report=None, scenario=None, trace=None, process=None):
         label=('任务明细未记录' if not jobs else '全部完成' if all(j.get('status')=='succeeded' for j in jobs)
             else '已结束 · 存在失败任务' if any(j.get('status')=='failed' for j in jobs) else '已结束 · 部分任务未完成')
     else:state='incomplete';label='记录未完成' if report else '报告尚未生成'
+    # Indexing once keeps this linear in trace size.  The same record is built
+    # for runs with tens of thousands of behavior/feedback events.
+    events_by_job={}
+    for event in trace:
+        job_id=event.get('job_id')
+        if job_id is not None:
+            events_by_job.setdefault(job_id,[]).append(event)
+    wave_by_job={}
+    for wave in report.get('waves') or []:
+        for task_id in wave.get('task_ids') or []:
+            wave_by_job[task_id]=wave
     tasks=[]
     for j in jobs:
         jid=j.get('job_id');raw=task_by_id.get(jid,{})
         kind=raw.get('task_type') or sources.get(jid,{}).get('_task_type') or j.get('jtype')
-        events=[e for e in trace if e.get('job_id')==jid]
-        dispatch=[e.get('sim_s') for e in events if e.get('kind')=='job_dispatched']
-        terminal=[e.get('sim_s') for e in events if e.get('kind') in ('job_succeeded','job_failed')]
+        events=events_by_job.get(jid,[])
+        dispatch=[e.get('sim_s') for e in events if e.get('kind')=='job_dispatched'
+                  and e.get('sim_s') is not None]
+        terminal=[e.get('sim_s') for e in events
+                  if e.get('kind') in ('job_succeeded','job_failed')
+                  and e.get('sim_s') is not None]
+        failure=next((e for e in reversed(events)
+                      if e.get('kind')=='job_failed'),{})
+        dispatched_s=min(dispatch) if dispatch else None
+        terminal_s=max(terminal) if terminal else None
+        # A task that was never dispatched did not "finish" at its deadline.
+        # Keep the terminal timestamp separately so the UI can say "未下发"
+        # and still show when the task window expired.
+        finished_s=(terminal_s if dispatched_s is not None
+                    or j.get('status')=='succeeded' else None)
+        wave=wave_by_job.get(jid) or {}
         tasks.append(dict(task_id=jid,name=raw.get('name') or raw.get('task_name') or jid,
             type=kind,type_label=NAMES.get(kind,kind or '类型未记录'),status=j.get('status'),
-            dispatched_s=min(dispatch) if dispatch else None,finished_s=max(terminal) if terminal else None))
+            dispatched=dispatched_s is not None,
+            dispatched_s=dispatched_s,finished_s=finished_s,terminal_s=terminal_s,
+            failure_cause=failure.get('cause'),failure_note=failure.get('note'),
+            wave=wave.get('wave'),wave_state=wave.get('state'),
+            wave_reason=wave.get('reason')))
     mismatch=report.get('run_id') not in (None,out.name) or meta.get('run_id') not in (None,out.name)
     if mismatch:state='mismatch';label='运行标识不一致'
     return dict(run_id=out.name,title='；'.join(str(t['name'])+' · '+str(t['type_label']) for t in tasks) or '任务名称未记录',
         tasks=tasks,created_at=created,created_at_source=origin,started_at=meta.get('started_at'),finished_at=meta.get('finished_at'),
         report_generated_at=manifest.get('generated_at'),state=state,status_label=label,
+        simulated_until_s=report.get('simulated_until_s'),
+        limit_reached=bool(report.get('limit_reached')),
+        termination_reason=report.get('termination_reason'),
         available=not mismatch and (out/'report.json').is_file() and (out/'scenario.json').is_file() and (out/'trace.jsonl').is_file())
 
 def platform_specs(scenario):

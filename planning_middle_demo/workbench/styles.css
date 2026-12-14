@@ -300,3 +300,4 @@
 :root .editor-physical-parameters{width:100%;border-collapse:collapse;margin:10px 0;font-size:12px}
 :root .editor-physical-parameters th,:root .editor-physical-parameters td{padding:6px 9px;border-bottom:1px solid #dce3e8;text-align:left;vertical-align:top}
 :root .editor-physical-parameters td:nth-child(2){font-variant-numeric:tabular-nums}
+td small.task-result{max-width:360px;overflow:hidden;text-overflow:ellipsis;color:#a27634}

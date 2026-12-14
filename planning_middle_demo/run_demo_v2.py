@@ -19,6 +19,7 @@ import argparse
 from datetime import datetime
 import hashlib
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -27,11 +28,64 @@ from contracts_v2 import (PROTOCOL_V2, check_scenario_v2, resolve_rules,
 from coordinator_v2 import CoordinatorV2
 import fleet
 from mock_fleet import MockFleet
+from profile_return import RETURN_STALL_TIMEOUT_S
 from reporting_v2 import render_text
 
 ROOT = Path(__file__).resolve().parent
 
 MODES = ("normal", "failure", "timeout", "kill", "deviation")
+TERMINAL_RETURN_STALL_TIMEOUT_S = RETURN_STALL_TIMEOUT_S
+
+
+def _pending_return_ids(fleet):
+    return [
+        pid for pid, platform in fleet.platforms.items()
+        if pid in fleet.home and pid not in fleet.return_state
+        and not platform.get('dead')
+        and (not platform.get('disabled') or platform.get('withdrawing'))
+        and platform.get('_mission_budget') is not None
+    ]
+
+
+def _return_remaining_distance(fleet):
+    """Sum straight-line distance to home for every return that gates exit."""
+    total = 0.0
+    for pid, state in fleet.return_state.items():
+        if state.get('status') != 'returning':
+            continue
+        platform = fleet.platforms.get(pid) or {}
+        pos = platform.get('pos') or (0.0, 0.0)
+        home = state.get('home') or fleet.home.get(pid) or pos
+        total += math.dist(pos, home)
+    for pid in _pending_return_ids(fleet):
+        platform = fleet.platforms.get(pid) or {}
+        pos = platform.get('pos') or (0.0, 0.0)
+        total += math.dist(pos, fleet.home[pid])
+    return total
+
+
+def _expire_stalled_returns(core, fleet, now):
+    """Fail return holders after every task is terminal and nothing moves."""
+    failed = []
+    stalled = [(pid, state) for pid, state in fleet.return_state.items()
+               if state.get('status') == 'returning']
+    for pid in _pending_return_ids(fleet):
+        state = fleet.return_state.setdefault(
+            pid, dict(home=list(fleet.home.get(pid) or (0.0, 0.0))))
+        stalled.append((pid, state))
+    for pid, state in stalled:
+        state.update(status='failed', reason='return_no_progress_timeout',
+                     finished=now)
+        platform = fleet.platforms.get(pid) or {}
+        core.audit.append(dict(
+            kind='behavior_event', sim_s=now,
+            event=dict(kind='return_failed', pid=pid,
+                       recorded_at_sim_s=now,
+                       reason='return_no_progress_timeout',
+                       pos=list(platform.get('pos') or (0.0, 0.0)),
+                       z=float(platform.get('z', 0.0)))))
+        failed.append(pid)
+    return failed
 
 
 def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
@@ -177,6 +231,9 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
     lost_events = list(member_lost_events)
 
     manual_stopped = False
+    termination_override = None
+    return_best_distance = None
+    return_progress_since = None
     for now in range(max_ticks):
         if before_tick is not None:
             before_tick(core, fleet, now)
@@ -238,9 +295,20 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
             st = fleet.platforms[pid]
             live = core.platforms[pid]
             live.pos, live.yaw, live.battery = st["pos"], st["yaw"], st["battery"]
+        if core.settled() and fleet.returns_pending():
+            remaining = _return_remaining_distance(fleet)
+            if (return_best_distance is None
+                    or remaining < return_best_distance - 1.0):
+                return_best_distance = remaining
+                return_progress_since = now
+            elif now - return_progress_since >= TERMINAL_RETURN_STALL_TIMEOUT_S:
+                _expire_stalled_returns(core, fleet, now)
+                termination_override = 'return_stalled'
+                break
         if after_tick is not None:
             if after_tick(core, fleet, now) is False:
                 manual_stopped = True
+                termination_override = 'user_stopped'
                 core.record('run_stopped', reason='user_requested', partial=True)
                 break
         if core.settled() and not fleet.returns_pending():
@@ -283,7 +351,9 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
     )
     report.update(mode=mode, max_ticks=max_ticks, H=H, K=K,
                   manual_stopped=manual_stopped,
-                  termination_reason=('user_stopped' if manual_stopped
+                  termination_reason=(termination_override
+                      if termination_override else
+                      'user_stopped' if manual_stopped
                       else 'tick_limit' if not report['settled'] or fleet.returns_pending()
                       else 'return_failed' if report['all_succeeded'] and not report['return_complete']
                       else 'tasks_succeeded' if report['all_succeeded']
