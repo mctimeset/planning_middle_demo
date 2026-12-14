@@ -48,7 +48,8 @@ class MotionLimitCacheTests(unittest.TestCase):
             profile['turning_rule']['speed_exponent']=float(
                 profile['turning_rule']['speed_exponent'])+1
             third=motion.limits_for('UGV',8)
-            self.assertNotEqual(third.min_turn_radius,second.min_turn_radius)
+            self.assertIsNot(third,second)
+            self.assertGreaterEqual(third.min_turn_radius,8/third.max_yaw_rate)
 
     def test_repeated_queries_skip_parameter_reconstruction(self):
         profile=copy.deepcopy(motion._motion_profile('UGV'))

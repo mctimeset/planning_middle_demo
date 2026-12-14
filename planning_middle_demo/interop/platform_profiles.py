@@ -91,12 +91,22 @@ def profile_for(platform_class):
         record.update(value=value,status='available')
     e=result['envelope']
     e['footprint_radius_m']=math.hypot(e['length_m'],e['width_m'])/2+e['horizontal_margin_m']
+    from .fused_parameters import configure
+    configure(result)
+    from .profile_configuration import binding
+    for section in ('basic_parameters','kinematic_parameters','supplementary_parameters'):
+        for key,record in result[section].items():
+            target=binding(class_name,section+'.'+key)
+            if target!=section+'.'+key:
+                group,field=target.split('.',1)
+                if field in result.get(group,{}):
+                    record.update(value=result[group][field],status='available',configuration_source='fusion-20261210')
     return result
 
 
 def physical_for(platform_class, profile=None):
     profile=profile or profile_for(platform_class)
-    return dict(model=profile['model'],platform_id=profile['platform_id'],
+    return dict(model=profile['model'],platform_id=profile['platform_id'],mass_kg=profile.get('physical',{}).get('mass_kg'),task_function=deepcopy(profile.get('task_function',{})),
         **{section:{k:record['value'] for k,record in profile[section].items()}
            for section in ('basic_parameters','kinematic_parameters','supplementary_parameters')})
 
@@ -128,6 +138,11 @@ def editor_profiles(overrides=None):
                 entry['parameters'].append(dict(key='planning_summary.'+field['key'],name=field['name'],unit=field['unit'],value=profile[section][key],status='available',value_type='boolean' if type(profile[section][key]) is bool else 'number'))
         entry['name']=CLASS_NAMES[kind]
         for row in entry['parameters']:row['edit_key']=binding(kind,row['key'])
+    from .fused_parameters import editor_rows
+    for kind,entry in result.items():
+        entry['parameters']=editor_rows(kind,resolved_profile(kind,overrides))
+        entry['range']=deepcopy(resolved_profile(kind,overrides)['range'])
+        entry['sensor']['channels']=deepcopy(resolved_profile(kind,overrides)['task_function'])
     return result
 
 
@@ -254,7 +269,7 @@ def validate_profiles(profiles=None, *, tol=1e-6, cross_platform=True):
             errors.append('坦克转向能力须差于轻型 UGV')
         tank_brake = braking_distance_m(profiles['TANK'])
         for kind, profile in profiles.items():
-            if kind == 'TANK' or profile['planning'].get('max_altitude_agl_m'):
+            if kind not in ground or kind == 'TANK':
                 continue
             if braking_distance_m(profile) >= tank_brake:
                 errors.append('坦克制动距离须为地面平台最长（%s 不满足）' % kind)
@@ -273,22 +288,13 @@ def motion_spec_for(platform_class, profile=None):
     radius_floor = float(turning["radius_floor_m"])
     min_continuous = float(turning.get("min_continuous_speed_mps") or 0.0)
     speed_exponent = float(turning["speed_exponent"])
-    planning_radius = max(radius_floor, reference_radius)
-    yaw_rates = [planning_speed / planning_radius]
-    if min_continuous > 0:
-        continuous_radius = max(
-            radius_floor,
-            reference_radius
-            * pow(min_continuous / planning_speed, speed_exponent),
-        )
-        yaw_rates.append(min_continuous / continuous_radius)
     result = {
         "planning_speed_mps": planning_speed,
         "max_speed_mps": float(planning.get('max_speed_mps', planning_speed)),
         "min_speed_mps": min_continuous,
         "max_accel_mps2": float(planning["max_acceleration_mps2"]),
         "max_deceleration_mps2": float(planning["max_deceleration_mps2"]),
-        "max_yaw_rate_rad_s": min(max(yaw_rates), float(planning["max_yaw_rate_rad_s"])),
+        "max_yaw_rate_rad_s": float(planning["max_yaw_rate_rad_s"]),
         "min_turn_radius_m": reference_radius,
         "radius_floor_m": radius_floor,
         "speed_exponent": speed_exponent,
@@ -315,4 +321,7 @@ def motion_spec_for(platform_class, profile=None):
                   pivot_yaw_rate_rad_s=planning['pivot_yaw_rate_rad_s'],can_pivot=planning['can_pivot'])
     for section in ('terrain','flight','launch_recovery'):
         if section in profile:result[section]=deepcopy(profile[section])
+    result.update(range_based=True, parameter_revision=profile.get('parameter_revision'),
+        max_range_m=profile['range']['max_range_m'], hover_range_factor=profile['range']['hover_range_factor'],
+        mass_kg=profile['physical']['mass_kg'], task_function=deepcopy(profile['task_function']))
     return result

@@ -289,7 +289,7 @@ class LiveRun:
             bundle['message'], base['formation'], allow_empty_tasks=True).platforms}
         new_specs = {p.robot_id: p for p in parsed.platforms}
         modified = {platform_by_no[no].pid for no in new_units
-                    if no in old_units and __import__('dataclasses').replace(old_specs[no],physical_spec=new_specs[no].physical_spec) != new_specs[no]}
+                    if no in old_units and __import__('dataclasses').replace(old_specs[no],physical_spec=new_specs[no].physical_spec,motion_spec=dict(old_specs[no].motion_spec,mass_kg=new_specs[no].motion_spec.get('mass_kg'))) != new_specs[no]}
         removed_pids = {pid_of(no) for no in removed}
         affected = changed | selection_changed | deleted
         stopping = [c for c in core.active.values()
@@ -367,6 +367,7 @@ class LiveRun:
                 if budget:
                     budget.time_limit=min(spec.endurance_s,spec.motion_spec['mission_time_budget_s'])
                     budget.path_limit=spec.motion_spec['mission_path_budget_m']
+                    budget.hover_rate_mps=spec.motion_spec.get('hover_range_factor',0)*spec.motion_spec['max_speed_mps']
             else:
                 # Keep the original return location for dispatched platforms.
                 fleet.platforms[platform.pid] = dict(pos=platform.pos, yaw=platform.yaw, z=float(row['altitude_m']), battery=platform.battery, ammo=platform.ammo, active=False, dead=False)

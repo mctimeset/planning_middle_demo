@@ -18,6 +18,7 @@ function displayRun(data, {autoplay = false, keepView = false} = {}) {
   if (state.focus?.type === 'job' && !taskIds.has(state.focus.id)) state.focus = null;
   if (state.focus?.jobId && !taskIds.has(state.focus.jobId)) state.focus.jobId = null;
   state.run = data;
+  window.WorkbenchPlatforms.registerRun(data);
   if (!keepView) {
     state.selectedTaskId = data.report.jobs[0]?.job_id || null;
     window.WorkbenchUI?.reset();

@@ -1264,6 +1264,9 @@ class BehaviorRunner:
                     wait_timeout * 0.5,
                     max(5.0, float(quad_rules.get('escape_after_s') or 8.0)),
                 )
+                if agent._quad_wait_s >= wait_timeout:
+                    from motion_contract import ConstraintViolation
+                    raise ConstraintViolation('quad_separation_wait_timeout: ' + agent.pid)
                 if agent._quad_wait_s >= escape_after:
                     blocker_pid = getattr(agent, '_quad_yield_for', None)
                     blocker = next(
@@ -1294,14 +1297,15 @@ class BehaviorRunner:
                             mode='quad_yield_escape'))
                     else:
                         agent._quad_yield_escape = False
-                if agent._quad_wait_s >= wait_timeout:
-                    from motion_contract import ConstraintViolation
-                    raise ConstraintViolation('quad_separation_wait_timeout: ' + agent.pid)
             was_recovering = bool(getattr(agent,'replan_after_stop',False))
             if was_recovering and agent.target is not None:
+                if getattr(agent, '_traffic_recovery_since', None) is None:
+                    agent._traffic_recovery_since = (
+                        self.time + getattr(self, '_control_offset', 0.0))
                 if stopped_leg_clear(agent, peers, router):
                     agent.replan_after_stop=False
                     agent._traffic_recovery=None
+                    agent._traffic_recovery_since=None
                     self.routes.append(dict(
                         pid=agent.pid, job_id=self._job,
                         t=self.time+getattr(self,'_control_offset',0.0),
@@ -1315,14 +1319,40 @@ class BehaviorRunner:
                         mode='traffic_resume'))
                 elif recover_traffic(agent,peers,router,self.time+getattr(self,'_control_offset',0.0)):
                     agent.replan_after_stop=False
+                    agent._traffic_recovery_since=None
                     self.routes.append(dict(pid=agent.pid,job_id=self._job,
                         t=self.time+getattr(self,'_control_offset',0.0),to=agent.target,
                         from_pose=[agent.x,agent.y,agent.z],path=[list(p) for p in agent.path],
                         length=sum(distance(a,b) for a,b in zip(agent.path,agent.path[1:])),
                         straight=distance((agent.x,agent.y),agent.target),
                         straight_line_ok=False,min_clearance=None,mode='traffic_detour'))
+                elif (self.time + getattr(self, '_control_offset', 0.0)
+                      - agent._traffic_recovery_since >= 6.0
+                      and getattr(agent, '_traffic_global_replans', 0) < 3):
+                    # A transient blocker can leave the old suffix invalid
+                    # after the peer has already cleared.  Local recovery then
+                    # keeps returning the same failure and the platform burns
+                    # the whole task window at one pose.  Rebuild from the
+                    # current pose before accepting a terminal wait.
+                    agent._traffic_global_replans = (
+                        getattr(agent, '_traffic_global_replans', 0) + 1)
+                    agent.replan_after_stop = False
+                    agent._traffic_recovery = None
+                    agent._traffic_recovery_since = None
+                    self._set_target(agent, agent.target, force=True)
+                    desired = safe_speed(agent, peers, desired, self.dt)
+                    self.events.append(dict(
+                        kind='traffic_global_replan',
+                        job_id=self._job, pid=agent.pid,
+                        attempt=agent._traffic_global_replans,
+                        t=round(self.time + getattr(
+                            self, '_control_offset', 0.0), 3)))
                 else:
                     desired=0.0
+            elif not was_recovering:
+                agent._traffic_recovery_since = None
+                if agent.ground_v > 0.05:
+                    agent._traffic_global_replans = 0
             if not getattr(agent,'replan_after_stop',False):
                 desired=safe_speed(agent,peers,desired,self.dt)
             # A speed reduction while following a convoy is ordinary yielding.
@@ -2189,9 +2219,7 @@ class BehaviorRunner:
                         router = (self._air_router() if agent.can_climb
                                   else getattr(self.nav, 'route_router', None))
                         if (router is not None
-                                and not router.profile_segment_free(
-                                    before[:2], after[:2], agent,
-                                    before[2], after[2])):
+                                and not router.profile_pose_free(before,after,agent)):
                             raise ConstraintViolation(
                                 'platform_envelope_blocked')
                         if self.transition_guard:

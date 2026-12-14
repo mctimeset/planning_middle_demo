@@ -192,7 +192,7 @@ def centre(pose,kind):
     return pose[2] if name in ('PLANE', 'QUAV') else float(envelope(kind)['height_m'])/2
 
 
-def separated(a0,a1,kind_a,b0,b1,kind_b):
+def _turning_clearance(a0,a1,kind_a,b0,b1,kind_b):
     ea,eb=envelope(kind_a),envelope(kind_b)
     vertical=(ea['height_m']+eb['height_m'])/2+ea['vertical_margin_m']+eb['vertical_margin_m']
     name_a=getattr(kind_a,'platform_class',None) or getattr(kind_a,'kind',None) or kind_a
@@ -381,6 +381,19 @@ def traffic_wait_expired(agent, timeout_s=TRAFFIC_WAIT_TIMEOUT_S):
     recovery = getattr(agent, '_traffic_recovery', None) or {}
     return (getattr(agent, '_traffic_wait', 0.0) >= float(timeout_s)
             and bool(recovery.get('failed')))
+
+
+def separated(a0,a1,kind_a,b0,b1,kind_b):
+    from body_geometry import separated as boxes_separated
+    ea,eb=envelope(kind_a),envelope(kind_b)
+    def air(kind):return (getattr(kind,'platform_class',None) or getattr(kind,'kind',None) or str(kind)) in ('PLANE','QUAV')
+    name_a=getattr(kind_a,'platform_class',None) or getattr(kind_a,'kind',None) or str(kind_a)
+    name_b=getattr(kind_b,'platform_class',None) or getattr(kind_b,'kind',None) or str(kind_b)
+    if (name_a == name_b == 'QUAV'
+            or not air(kind_a) and not air(kind_b)):
+        return _turning_clearance(a0,a1,kind_a,b0,b1,kind_b)
+    return (boxes_separated(a0,a1,ea,b0,b1,eb,air(kind_a),air(kind_b))
+            and _turning_clearance(a0,a1,kind_a,b0,b1,kind_b))
 
 
 def _outside_speed_horizon(agent,other,wanted,v,deceleration,radius,dt):
@@ -757,6 +770,7 @@ def _segment_point_distance(point, start, end):
 
 
 def _peer_segment_free(agent, start, end, peers, buffer_m=0.4, allow_departure=True):
+    yaw=math.atan2(end[1]-start[1],end[0]-start[0]) if math.dist(start,end)>1e-8 else agent.yaw
     own_radius=float(envelope(agent)['footprint_radius_m'])
     left,right=min(start[0],end[0]),max(start[0],end[0])
     bottom,top=min(start[1],end[1]),max(start[1],end[1])
@@ -778,6 +792,14 @@ def _peer_segment_free(agent, start, end, peers, buffer_m=0.4, allow_departure=T
         if _segment_point_distance(
                 (other.x, other.y), start, end) < required - 1e-8:
             return False
+        own_kind=getattr(agent,'platform_class',None) or getattr(agent,'kind',None)
+        peer_kind=getattr(other,'platform_class',None) or getattr(other,'kind',None)
+        if own_kind in ('PLANE','QUAV') or peer_kind in ('PLANE','QUAV'):
+            pose=(other.x,other.y,other.z,other.yaw)
+            if not separated(
+                    (*start,agent.z,yaw),(*end,agent.z,yaw),agent,
+                    pose,pose,other):
+                return False
     return True
 
 

@@ -153,18 +153,12 @@ PLANNING_PARAMS = {
 }
 
 
-# Convert the unitless legacy battery scale to energy per simulated second.
-# Speeds are now metres/second, so the old 0.5*v^2 coefficient (calibrated
-# for a tiny demo) cannot be reused as an absolute battery rate. Preserve
-# quadratic speed dependence relative to the canonical planning speed,
-# anchored to that profile's finite mission-time budget. Work and the
-# independent time/path constraints are still charged separately.
+# The legacy battery display is calibrated to the canonical range budget.
+# Motion execution uses the shared equivalent-range ledger, including hover.
 from interop import platform_profiles as _energy_profiles
 for _kind, _params in PLANNING_PARAMS.items():
     _planning = _energy_profiles.planning_for(_kind)
-    _reference_speed = float(_planning['planning_speed_mps'])
-    _params['move_cost'] = (_params['battery'] / float(_planning['mission_time_budget_s'])
-                            * (_params['speed'] / _reference_speed) ** 2)
+    _params['move_cost'] = _params['battery'] * _params['speed'] / _planning['mission_path_budget_m']
 
 
 # ------------------------------------------------------------------

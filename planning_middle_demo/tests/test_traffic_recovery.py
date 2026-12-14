@@ -9,6 +9,45 @@ from traffic_contract import (recover_traffic, detour_after_wait,
 
 
 class TrafficRecoveryTests(unittest.TestCase):
+    def test_repeated_local_recovery_failure_forces_a_global_replan(self):
+        from behavior_runtime import BehaviorRunner
+        from behaviors import Behavior
+        from city_nav import NavMap
+
+        class Transit(Behavior):
+            def step(self, poses, t, dt):
+                return dict(targets={'tank': (40.0, 0.0)},
+                            phase='机动', done=False)
+
+        nav = NavMap((-100, -100, 100, 100), [])
+        nav.enforce_platform_profiles = True
+        behavior = Transit(
+            dict(job_id='transit', pos=[40.0, 0.0]), nav, ['tank'])
+        runner = BehaviorRunner(
+            nav, behavior, {'tank': (0.0, 0.0, 0.0)},
+            speeds={'tank': 15.0},
+            caps={'tank': dict(kind='TANK', start_z=0.0)})
+        agent = runner.agents['tank']
+        agent.path = [(0.0, 0.0), (40.0, 0.0)]
+        agent.target = (40.0, 0.0)
+        agent.follow = NS(index=1, done=False, replan=False)
+        agent.replan_after_stop = True
+        agent._traffic_recovery_since = runner.time - 6.0
+
+        with patch('traffic_contract.stopped_leg_clear', return_value=False), \
+                patch('traffic_contract.recover_traffic', return_value=False), \
+                patch('traffic_contract.safe_speed', return_value=0.0), \
+                patch.object(runner, '_set_target') as replan:
+            runner._advance_polyline(agent)
+
+        replan.assert_called_once()
+        self.assertFalse(agent.replan_after_stop)
+        self.assertEqual(agent._traffic_global_replans, 1)
+        self.assertTrue(any(
+            event['kind'] == 'traffic_global_replan'
+            and event['pid'] == 'tank'
+            for event in runner.events))
+
     def test_ground_stop_endpoint_cannot_block_a_committed_later_sweep(self):
         from traffic_contract import Traffic, TrafficConflict
         peer=dict(pos=(2,0),z=0,yaw=0,dead=False,
