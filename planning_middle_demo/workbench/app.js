@@ -20,11 +20,11 @@ const kindNames = {UGV:'履带无人车',TANK:'主战坦克',PLANE:'固定翼',Q
 function buildingName(id){const k=String(id||'').replace(/^env[ _]city[ _]/,'').replace(/#\d+$/,'').replace(/_/g,' ').trim();const h=k.match(/^house\s*(\d+)/i);if(h)return '民居 '+Number(h[1]);const o=k.match(/^office\s*(\d+)/i);if(o)return '办公楼 '+Number(o[1]);return k;}
 const taskPalette=['#288d79','#bd8534','#7264cb','#c27158','#478cac','#9a6b99'];
 const events = {run_stopped:'手动结束并保存',config_updated:'配置已更新',recording_start:'专项片段开始',recording_end:'专项片段结束',plan_emitted:'生成规划方案',job_dispatched:'下发作业',job_succeeded:'作业完成',job_requeued:'作业重新排队',job_reassignment_pending:'等待重新分配',job_failed:'作业失败',member_lost:'平台失联',timeout:'作业超时',deviation:'进度偏差',cancel_sent:'发出取消请求',command_abandoned:'终止失联成员指令',feedback_ignored:'反馈未采纳',subtask_deviation:'子任务偏差',subtask_timeout:'子任务超时',subtask_failed:'子任务失败',subtask_reassigned:'子任务改派',subtask_abandoned:'子任务放弃',behavior_event:'到位行为'};
-const behaviorEvents = {task_station_started:'任务区观察巡行',task_station_hold:'任务区定点观察',target_stopped:'目标已停止 · 坐标交接',phase:'行为阶段切换',checkpoint_visited:'到达检查点',cycle_completed:'完成一圈巡逻',posts_occupied:'封控占位就绪',intrusion_detected:'发现入侵',interceptor_assigned:'指派拦截',intercepted:'拦截成功',breach:'越界',map_initialised:'地图初始化',frontier_mapped:'可侦察网格更新',coverage_reached:'可侦察网格覆盖达标',recon_tracking_phase_started:'覆盖达标·进入目标跟踪',recon_track_handoff:'目标跟踪转交',report_sent:'成果回传',recon_target_report:'侦察目标位置上报',recon_track_started:'开始跟踪目标',recon_track_report:'跟踪位置上报',recon_track_completed:'完成区外跟踪',relay_handoff:'任务接力',air_recovery_selected:'分配空中回收区',return_started:'开始返航',return_completed:'返航/安全回收完成',return_failed:'返航失败',return_interrupted:'返航中接到新任务',patrol_position_report:'模拟上报目标位置',patrol_target_started:'移动目标进入场景',patrol_target_lost:'目标离开感知范围',map_shared:'共享地图更新',cross_area_trigger:'跨区域事件触发',area_state_shared:'共享区域状态',all_staged:'全员到位',assault_started:'突击开始',effect_started:'效果施加开始',effect_applied:'动作结束',confirmed:'结果确认',salvo_fired:'齐射',ammo_depleted:'平台弹药耗尽',ammo_exhausted:'弹药耗尽终止',restrike_needed:'需要二次打击',control_established:'控制建立',control_lost:'控制丢失',suppression_gap:'压制中断',handover:'移交',assessment_requested:'评估发起',assessment_received:'评估回传',effect_achieved:'效果达成',deadline_exceeded:'执行超时',terminate:'任务终止',behavior_result:'效果判定结果',result_failed:'结果未达成',result_pending:'结果待评估',on_post:'上岗',handover_start:'接替开始',handover_complete:'接替完成',relief:'换班',behavior_complete:'行为完成',arrived_area:'进入作业区',route_failed:'路径失败',command_received:'受领任务',target_designated:'目标指示',all_in_position:'全员到位执行位',withdraw_started:'撤离开始',withdrawn:'撤离完成',withdraw_timeout:'撤离超时',confirmation_timeout:'确认超时',attack_window_missed:'错过攻击窗口',task_timeout:'任务超时',arrived:'到达点位',energy_depleted:'电量耗尽',start_snapped:'出发点吸附',target_appeared:'目标出现',target_detected:'发现目标',target_authorized:'识别为已授权',target_unauthorized:'识别为未授权',warning_issued:'发出警告',warning_effective:'警告有效·目标撤离',intercept_assigned:'指派拦阻',intercept_denied:'授权不足未拦阻',intercepted:'拦阻到位',breach:'未授权进入',authorized_pass:'授权放行',control_established:'控制建立',control_interrupted:'控制中断',control_restored:'控制恢复',containment_result:'封控结果'};
+const behaviorEvents = {recon_sweep_planned:'分区扫描航线生成',recon_localization_requested:'请求旋翼协同定位',recon_localization_unavailable:'感知与转弯空间无法满足定位',target_localized:'目标定位完成',task_station_started:'任务区观察巡行',task_station_hold:'任务区定点观察',target_stopped:'目标已停止 · 坐标交接',phase:'行为阶段切换',checkpoint_visited:'到达检查点',cycle_completed:'完成一圈巡逻',posts_occupied:'封控占位就绪',intrusion_detected:'发现入侵',interceptor_assigned:'指派拦截',intercepted:'拦截成功',breach:'越界',map_initialised:'地图初始化',frontier_mapped:'可侦察网格更新',coverage_reached:'可侦察网格覆盖达标',recon_tracking_phase_started:'覆盖达标·进入目标跟踪',recon_track_handoff:'目标跟踪转交',report_sent:'成果回传',recon_target_report:'侦察目标位置上报',recon_track_started:'开始跟踪目标',recon_track_report:'跟踪位置上报',recon_track_completed:'完成区外跟踪',relay_handoff:'任务接力',air_recovery_selected:'分配空中回收区',return_started:'开始返航',return_completed:'返航/安全回收完成',return_failed:'返航失败',return_interrupted:'返航中接到新任务',patrol_position_report:'模拟上报目标位置',patrol_target_started:'移动目标进入场景',patrol_target_lost:'目标离开感知范围',map_shared:'共享地图更新',cross_area_trigger:'跨区域事件触发',area_state_shared:'共享区域状态',all_staged:'全员到位',assault_started:'突击开始',effect_started:'效果施加开始',effect_applied:'动作结束',confirmed:'结果确认',salvo_fired:'齐射',ammo_depleted:'平台弹药耗尽',ammo_exhausted:'弹药耗尽终止',restrike_needed:'需要二次打击',control_established:'控制建立',control_lost:'控制丢失',suppression_gap:'压制中断',handover:'移交',assessment_requested:'评估发起',assessment_received:'评估回传',effect_achieved:'效果达成',deadline_exceeded:'执行超时',terminate:'任务终止',behavior_result:'效果判定结果',result_failed:'结果未达成',result_pending:'结果待评估',on_post:'上岗',handover_start:'接替开始',handover_complete:'接替完成',relief:'换班',behavior_complete:'行为完成',arrived_area:'进入作业区',route_failed:'路径失败',command_received:'受领任务',target_designated:'目标指示',all_in_position:'全员到位执行位',withdraw_started:'撤离开始',withdrawn:'撤离完成',withdraw_timeout:'撤离超时',confirmation_timeout:'确认超时',attack_window_missed:'错过攻击窗口',task_timeout:'任务超时',arrived:'到达点位',energy_depleted:'电量耗尽',start_snapped:'出发点吸附',target_appeared:'目标出现',target_detected:'发现目标',target_authorized:'识别为已授权',target_unauthorized:'识别为未授权',warning_issued:'发出警告',warning_effective:'警告有效·目标撤离',intercept_assigned:'指派拦阻',intercept_denied:'授权不足未拦阻',intercepted:'拦阻到位',breach:'未授权进入',authorized_pass:'授权放行',control_established:'控制建立',control_interrupted:'控制中断',control_restored:'控制恢复',containment_result:'封控结果'};
 const triggerNames = {init:'首次规划',periodic:'周期更新',member_change:'成员变化',exec_fail:'执行失败',timeout:'超时',deviation:'进度偏差',subtask_fail:'子任务改派',timing:'时序冲突修复'};
 const titles = {overview:'演示总览',tasks:'任务与分配',platforms:'平台状态',runs:'实验与报告',files:'项目文件'};
 const sourceFiles = [['entry','README.md','融合版工程入口'],['interop_readme','interop/README.md','融合层接口与使用说明'],['readme','README_v2.md','项目说明与运行方式'],['planner','planner_v2.py','六步规则规划器'],['coordinator','coordinator_v2.py','反馈、调度与重规划'],['fleet','mock_fleet.py','本地执行与反馈替身'],['contracts','contracts_v2.py','场景与消息数据契约']];
-const state = {catalog:null,run:null,t:0,playing:false,speed:2,focus:null,page:'overview',zoom:1,frames:[],eventRows:[],hits:[],loadToken:0,selectedTaskId:null,busy:false,ckView:false};
+const state = {catalog:null,run:null,t:0,playing:false,speed:2,focus:null,page:'overview',zoom:1,frames:[],eventRows:[],hits:[],loadToken:0,selectedTaskId:null,busy:false,ckView:false,endingRun:false};
 let toastTimer, pollTimer;
 let processPollGeneration = 0;
 function toast(message){$('#toast').textContent=message;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,5000);}
@@ -766,15 +766,27 @@ function updateRunControls(process=state.activeProcess){
       button.textContent='结束本轮并保存';button.onclick=stopCurrentLive;parent.append(button);
     }
   }
+  for(const [id,parent] of [['stop-run',banner],['stop-run-config',footer]]){
+    if(!document.getElementById(id)){
+      const button=document.createElement('button');button.id=id;button.type='button';button.className='button danger-button';
+      button.textContent='终止运行';button.onclick=stopCurrentRun;parent.append(button);
+    }
+  }
   let note=document.getElementById('run-active-note');
   if(!note){note=document.createElement('p');note.id='run-active-note';note.className='form-note';footer.before(note);}
   const live=state.busy&&Boolean(process?.live);
-  const ending=live&&(state.endingLive||process.stopping);
+  const stopping=Boolean(process?.stopping);
+  const ending=state.busy&&(live?(state.endingLive||stopping):(state.endingRun||stopping));
   const paused=live&&state.run?.id===process.id&&state.run.live?.paused;
   const canStop=live&&Boolean(state.catalog?.features?.live_stop);
+  const canTerminate=state.busy&&Boolean(process?.id)&&!live&&!process?.replacing&&Boolean(state.catalog?.features?.run_termination);
   for(const id of ['stop-live','stop-live-config']){
     const button=document.getElementById(id);button.hidden=!canStop;button.disabled=Boolean(ending);
     button.textContent=ending?'正在结束并保存…':'结束本轮并保存';
+  }
+  for(const id of ['stop-run','stop-run-config']){
+    const button=document.getElementById(id);button.hidden=!canTerminate;button.disabled=Boolean(ending);
+    button.textContent=ending?'正在终止…':'终止运行';
   }
   note.hidden=!state.busy;
   note.textContent=live?'当前实时运行尚未结束。可先调整新演示配置，结束并保存本轮后再启动。':'当前计算尚未完成，可先调整新演示配置，完成后再启动。';
@@ -790,8 +802,8 @@ function updateRunControls(process=state.activeProcess){
   const progressText=progress?.label?(progress.label+' · 已用 '+Math.round(progress.elapsed_s||0)+' 秒'+(progress.sim_s!=null?' · 仿真 '+Number(progress.sim_s).toFixed(0)+' 秒':'')+progressCount):null;
   if(state.busy&&progressText)note.textContent=progressText+(progress.plan_ready?'。规划方案已可查看。':'。正在准备本轮数据。');
   $('#submit-run').disabled=state.busy;
-  $('#submit-run').textContent=!state.busy?'开始运行 →':ending?'正在保存当前运行…':live?'请先结束当前实时运行':'当前计算中…';
-  if(state.busy)$('#busy-banner>span:last-of-type').textContent=ending?'正在结束本轮并保存结果，请稍候…':live?(paused?'实时运行已暂停，可继续或结束并保存':'实时运行中，可暂停查看或结束并保存'):'正在计算规划、模拟执行并生成报告…';
+  $('#submit-run').textContent=!state.busy?'开始运行 →':ending?(live?'正在保存当前运行…':'正在终止当前运行…'):live?'请先结束当前实时运行':'当前计算中…';
+  if(state.busy)$('#busy-banner>span:last-of-type').textContent=ending?(live?'正在结束本轮并保存结果，请稍候…':'正在终止当前运行并保留已有进度，请稍候…'):live?(paused?'实时运行已暂停，可继续或结束并保存':'实时运行中，可暂停查看或结束并保存'):'正在计算规划、模拟执行并生成报告…';
   if(state.busy&&progressText&&!ending&&!paused)$('#busy-banner>span:last-of-type').textContent=progressText;
   banner.style.flexWrap='wrap';
 }
@@ -804,7 +816,16 @@ async function stopCurrentLive(){
     toast('已请求结束本轮，保存完成后可运行新演示');
   }catch(error){state.endingLive=false;updateRunControls(process);toast(error.message);}
 }
-function setBusy(b){state.busy=b;if(!b){state.endingLive=false;state.activeProcess=null;$('#run-select').disabled=false;window.dispatchEvent(new CustomEvent('workbench-process'));}$('#busy-banner').hidden=!b;updateRunControls();}
+async function stopCurrentRun(){
+  const process=state.activeProcess;
+  if(!state.busy||!process?.id||process.live||process.replacing||state.endingRun||process.stopping)return;
+  state.endingRun=true;updateRunControls(process);
+  try{
+    await api('/api/runs/'+encodeURIComponent(process.id)+'/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    toast('已请求终止当前运行，正在保存已有进度');
+  }catch(error){state.endingRun=false;updateRunControls(process);toast(error.message);}
+}
+function setBusy(b){state.busy=b;if(!b){state.endingLive=false;state.endingRun=false;state.activeProcess=null;$('#run-select').disabled=false;window.dispatchEvent(new CustomEvent('workbench-process'));}$('#busy-banner').hidden=!b;updateRunControls();}
 function watchProcess(id){
   const generation = ++processPollGeneration;
   setBusy(true);
@@ -843,6 +864,13 @@ function watchProcess(id){
             : replay.containment ? '本轮结果已保存，已打开“区域封控”视图。'
             : '本轮结果已保存，正在回放实际反馈。'));
         }
+      } else if (process.state === 'stopped') {
+        const saved=state.catalog?.runs.find(r=>r.id===id&&r.available!==false);
+        if(saved){
+          const keepTime=state.run?.id===id?state.t:null;
+          if(await loadRun(id,keepTime===null)){if(keepTime!==null)setTime(keepTime);}
+        }
+        toast(saved?'当前运行已终止，已保留现有结果供查看':'当前运行已终止，已有进度已保留');
       } else if (process.error) {
         toast(process.error);
       } else {
@@ -858,7 +886,7 @@ function watchProcess(id){
   }
   pollTimer = setTimeout(poll, 800);
 }
-function updateConfig(){const scenario=$('#config-scenario').value,interop=scenario.startsWith('interop'),aslInterop=scenario==='interop_asl',containment=scenario==='interop_containment',hold=scenario==='interop_hold',patrol=scenario==='interop_patrol',recon=scenario==='interop_recon',campus=scenario==='interop_campus_motion20',taskView=containment||hold||patrol||recon||campus,base=false,allow=base||aslInterop||taskView;$('#config-avoid').disabled=!allow||aslInterop||taskView;if(!allow)$('#config-avoid').checked=false;else if(aslInterop||taskView)$('#config-avoid').checked=true;$('#config-behavior').disabled=!allow||aslInterop||taskView||!$('#config-avoid').checked;if(!allow||!$('#config-avoid').checked)$('#config-behavior').checked=false;else if(aslInterop||taskView)$('#config-behavior').checked=true;$('#config-effect').disabled=!base;$('#config-effect-field').hidden=!base;for(const id of ['config-avoid','config-behavior'])$('#'+id).closest('label').hidden=!allow;$('#config-scope-note').textContent=containment?'区域封控：融合层规划 + 基座逐步运动与到位行为；占位/警告/拦阻由行为层执行，结果只作本地仿真结论。':hold?'要点坚守：融合层分配阵位与预备队，基座行为层执行占位/观察/轮换/增援/撤离；反击与压制只作桩判定的抽象效果（verified=false），结果只作本地仿真结论。':patrol?'巡逻警戒：默认四类平台各至少4台；按本轮任务、编成与运动约束规划，实际进度和结果以反馈为准。':recon?'协同侦察：默认四类平台各至少4台；覆盖、观测与报告要求以本轮任务配置为准，回放展示实际反馈。':aslInterop?'机动突击演示（T-ASL）：规划器固定 interop，侦察/突击/评估席位由统一层分配；打击与效果判定由基座行为层执行，效果类型以 4.1 消息为准。':interop?'实景城市全图上的到点与绕障，按当前配置逐步运动。':'历史城市场景沿用基座规划器与原有行为链；可在运行记录中查看已保存的地图与回放。';
+function updateConfig(){const scenario=$('#config-scenario').value,interop=scenario.startsWith('interop'),aslInterop=scenario==='interop_asl',containment=scenario==='interop_containment',hold=scenario==='interop_hold',patrol=scenario==='interop_patrol',recon=scenario==='interop_recon',campus=scenario==='interop_campus_motion20',taskView=containment||hold||patrol||recon||campus,base=false,allow=base||aslInterop||taskView;$('#config-avoid').disabled=!allow||aslInterop||taskView;if(!allow)$('#config-avoid').checked=false;else if(aslInterop||taskView)$('#config-avoid').checked=true;$('#config-behavior').disabled=!allow||aslInterop||taskView||!$('#config-avoid').checked;if(!allow||!$('#config-avoid').checked)$('#config-behavior').checked=false;else if(aslInterop||taskView)$('#config-behavior').checked=true;$('#config-effect').disabled=!base;$('#config-effect-field').hidden=!base;for(const id of ['config-avoid','config-behavior'])$('#'+id).closest('label').hidden=!allow;$('#config-scope-note').textContent=containment?'区域封控：融合层规划 + 基座逐步运动与到位行为；占位/警告/拦阻由行为层执行，结果只作本地仿真结论。':hold?'要点坚守：融合层分配阵位与预备队，基座行为层执行占位/观察/轮换/增援/撤离；反击与压制只作桩判定的抽象效果（verified=false），结果只作本地仿真结论。':patrol?'巡逻警戒：默认四类平台各至少4台；按本轮任务、编成与运动约束规划，实际进度和结果以反馈为准。':recon?'协同侦察：默认4架旋翼平台，先到区并达到作业高度，再分区并排推进与蛇形扫描；发现目标后持续观测并定位。搜索策略和平台配额可编辑。':aslInterop?'机动突击演示（T-ASL）：规划器固定 interop，侦察/突击/评估席位由统一层分配；打击与效果判定由基座行为层执行，效果类型以 4.1 消息为准。':interop?'实景城市全图上的到点与绕障，按当前配置逐步运动。':'历史城市场景沿用基座规划器与原有行为链；可在运行记录中查看已保存的地图与回放。';
   // 仿真步数跟随当前场景默认值；
   // 用户编辑过的值不会因切换场景被覆盖。
   const ticks=$('#config-form [name=max_ticks]');ticks.max=7200;

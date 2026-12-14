@@ -43,6 +43,11 @@ TASK_DEMO_FILES = dict(zip(TASK_TYPE_ORDER, ('crossroad_recon', 'area_containmen
 # (or the structural hint used by the generic object/list editors).
 TASK_PARAM_CATALOG = {
     'T-RCN': [
+        dict(key='search_strategy', kind='text', template='parallel_sweep',
+             options={'parallel_sweep': '分区并排推进与蛇形快扫', 'station_scan': '分区驻留扫描'},
+             label='搜索策略'),
+        dict(key='takeoff_before_translation', kind='bool', template=True,
+             label='先升至作业高度再进场'),
         dict(key='duration_s', kind='number'),
         dict(key='search_deadline_s', kind='number'),
         dict(key='search_limit_s', kind='number', label='搜索预算（实际到区观测后计，秒）'),

@@ -141,6 +141,32 @@ class TrafficRecoveryTests(unittest.TestCase):
             recover_traffic(agent,[peer],router,20)
             self.assertEqual(local.call_count,5)
 
+    def test_standstill_detour_retries_back_off_after_repeated_failures(self):
+        agent,peer,router=self.scene()
+        agent._traffic_wait=5.0
+        with patch('traffic_contract.local_detour',return_value=False) as local, \
+                patch('traffic_contract.yield_clearance',return_value=False):
+            self.assertFalse(detour_after_wait(agent,[peer],router,0))
+            self.assertEqual(local.call_count,1)
+            peer.x+=1
+            self.assertFalse(detour_after_wait(agent,[peer],router,4))
+            self.assertEqual(local.call_count,1)
+            self.assertFalse(detour_after_wait(agent,[peer],router,5))
+            self.assertEqual(local.call_count,2)
+            peer.x+=1
+            self.assertFalse(detour_after_wait(agent,[peer],router,14))
+            self.assertEqual(local.call_count,2)
+            self.assertFalse(detour_after_wait(agent,[peer],router,15))
+            self.assertEqual(local.call_count,3)
+            peer.x+=1
+            self.assertFalse(detour_after_wait(agent,[peer],router,34))
+            self.assertEqual(local.call_count,3)
+            self.assertFalse(detour_after_wait(agent,[peer],router,35))
+            self.assertEqual(local.call_count,4)
+            agent._traffic_wait=0.0
+            detour_after_wait(agent,[peer],router,40)
+            self.assertEqual(agent._traffic_wait_recovery_failures,0)
+
     def test_successful_recovery_still_uses_original_collision_checked_path(self):
         agent,peer,router=self.scene()
         path=[(0,0),(0,-15),(40,0)]

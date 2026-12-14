@@ -2,6 +2,7 @@
 from copy import deepcopy
 import math
 
+from .ground_targets import GROUND_CLASSES
 from .platform_profiles import motion_spec_for, planning_for
 
 
@@ -52,7 +53,7 @@ FLEET_QUOTA = {
 
 # Seats preserve the preset's real execution roles, without four-of-each fill.
 TASK_FLEETS = {
-    'T-RCN': {'UGV': 1, 'QUAV': 3},
+    'T-RCN': {'QUAV': 4},
     'T-SEC': {'UGV': 3, 'TANK': 2, 'QUAV': 1},
     'T-PTL': {'UGV': 2, 'QUAV': 1},
     'T-ASL': {'UGV': 1, 'TANK': 1, 'QUAV': 2},
@@ -102,8 +103,8 @@ def area_span_components_m(task_type, task=None):
     if not specs:
         return dict(traverse=0.0, formation=0.0, turn=0.0, sensor=0.0)
 
-    ground = [kind for kind, (spec, _plan, _shape) in specs.items()
-              if float(spec.get('min_altitude_agl_m') or 0.0) == 0.0]
+    # Aircraft can have a zero altitude floor in the current profiles.
+    ground = [kind for kind in specs if kind in GROUND_CLASSES]
     fastest = max(float(specs[kind][0]['max_speed_mps'])
                   for kind in (ground or list(specs)))
     traverse = fastest * float(rule['traverse_s'])
@@ -188,8 +189,9 @@ def fleet_task_defaults(task):
         # need not match the smaller starter crew.
         params.pop('start_units',None)
     elif kind == 'T-RCN':
-        # The demo's combined scan includes basic ground sensing. Do not
-        # fabricate the RCN=2 capability for the TANK roster (which has RCN=1).
+        params.setdefault('search_strategy', 'parallel_sweep')
+        params.setdefault('takeoff_before_translation', True)
+        # Keep basic ground sensing eligible for explicitly edited mixed crews.
         task['required_capabilities'] = {'RCN': 1}
         params.pop('search_starts', None)
         polygon = (task.get('target') or {}).get('area')
@@ -359,7 +361,7 @@ def _fit_expanded_patrol_motion(task, record, centre=None, factor=None):
         ground_speeds = []
         for kind in _task_classes('T-PTL', task):
             spec = motion_spec_for(kind)
-            if float(spec.get('min_altitude_agl_m') or 0.0) == 0.0:
+            if kind in GROUND_CLASSES:
                 ground_speeds.append(float(spec['max_speed_mps']))
         speed = (min(ground_speeds) if ground_speeds
                  else float(motion_spec_for('QUAV')['max_speed_mps']))
@@ -573,6 +575,7 @@ def platform_contract_inputs(message, formation):
 def recon_completion_task(task):
     task = deepcopy(task)
     task['window']['end_s'] = max(task['window']['end_s'], 1800)
+    task['params'].setdefault('search_strategy', 'parallel_sweep')
     task['params'].update(search_deadline_s=600,
         enforce_flight_envelope=True, wait_for_all_arrivals=True,
         air_search_speed_mps=20, air_search_orbit_radius_m=45,

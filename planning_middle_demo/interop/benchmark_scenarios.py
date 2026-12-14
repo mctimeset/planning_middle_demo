@@ -320,6 +320,32 @@ def _message(name: str, tasks: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+def workbench_multitask_message(message):
+    """Adapt a fresh copy for the full-map workbench, leaving the suite intact."""
+    from .demo_defaults import _scale_task_geometry, _task_area
+
+    message = deepcopy(message)
+    tasks = message["tasks"]
+    for task in tasks:
+        if task['task_type'] == 'T-RCN':
+            from .demo_defaults import fleet_task_defaults
+            updated = fleet_task_defaults(task)
+            task.clear()
+            task.update(updated)
+        _, polygon = _task_area(task)
+        if polygon:
+            centre = [sum(p[i] for p in polygon) / len(polygon) for i in (0, 1)]
+            _scale_task_geometry(task, centre, 1.4)
+        if task["task_type"] == "T-PTL":
+            task["params"]["patrol_lane_inset_m"] = 12.0
+        # Both waves use the same clock. Reserve the second half of the
+        # 3600-step run for tasks waiting on first-wave events.
+        if task.get("depends_on"):
+            task["window"]["end_s"] = max(task["window"]["end_s"], 3600.0)
+    _sync_absolute_windows(tasks)
+    return message
+
+
 def _formation() -> Dict[str, Any]:
     return _read_json(SCENARIO_ROOT / "area_containment.formation.json")
 

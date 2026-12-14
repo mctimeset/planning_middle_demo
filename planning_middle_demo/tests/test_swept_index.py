@@ -1,5 +1,6 @@
 import random
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from interop.message import parse_message
@@ -19,6 +20,20 @@ class SweptIndexTests(unittest.TestCase):
         self.assertEqual(len(router._sweep_cache),8192)
         self.assertNotIn(first,router._sweep_cache)
         self.assertIn(last,router._sweep_cache)
+
+    def test_translation_query_reuses_heading_independent_static_clearance(self):
+        router=Router(parse_message(message(),formation(constraints=[])),[])
+        a=SimpleNamespace(kind='TANK',yaw=0.0,motion_spec={})
+        b=SimpleNamespace(kind='TANK',yaw=1.2,motion_spec={})
+        with patch.object(router,'_profile_segment_free_uncached',
+                          wraps=router._profile_segment_free_uncached) as query:
+            router.profile_segment_free((20,20),(40,20),a)
+            router.profile_segment_free((20,20),(40,20),b)
+            self.assertEqual(query.call_count,1)
+            # A stationary pose still depends on body orientation.
+            router.profile_segment_free((20,20),(20,20),a)
+            router.profile_segment_free((20,20),(20,20),b)
+            self.assertEqual(query.call_count,3)
 
     def test_two_level_index_matches_coarse_exact_geometry_for_every_scope(self):
         rng=random.Random(51931)

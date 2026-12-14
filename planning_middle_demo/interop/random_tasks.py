@@ -825,6 +825,48 @@ def _grid_candidates(bounds, step=5.0):
     return result
 
 
+def _open_area_candidates(task, ranked, anchor, obstacles, clearance):
+    """Prefer unobstructed rectangles while retaining dense-map fallbacks."""
+    x0, y0, x1, y1 = _task_box(task)
+    radius = max(x1 - x0, y1 - y0) / 2 + clearance
+    deferred = []
+    for x, y in ranked:
+        dx, dy = x - anchor[0], y - anchor[1]
+        box = (x0 + dx, y0 + dy, x1 + dx, y1 + dy)
+        centre = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+        if any(_box_gap(box, other) <= clearance
+               for _, other in obstacles.nearby(centre, radius)):
+            deferred.append((x, y))
+        else:
+            yield (x, y)
+    yield from deferred
+
+
+def _patrol_candidates(task, ranked, anchor, obstacles, clearance):
+    """Prefer stations that won't need to move after the route is checked."""
+    from types import SimpleNamespace
+    from motion_contract import envelope
+    from .ground_targets import GROUND_CLASSES
+    from .templates import patrol_loop
+
+    # The mixed template has four seats, but many more derived checkpoints.
+    # Discard any cached corrections tied to the previous map location.
+    probe = SimpleNamespace(**deepcopy(task))
+    probe.params.pop('_auto_patrol_checkpoints', None)
+    _, loop, _ = patrol_loop(probe)
+    margin = max(clearance, *(envelope(kind)["footprint_radius_m"]
+                              for kind in GROUND_CLASSES))
+    deferred = []
+    for candidate in ranked:
+        dx, dy = candidate[0] - anchor[0], candidate[1] - anchor[1]
+        if all(_point_is_clear((x+dx, y+dy), obstacles, margin) for x, y in loop):
+            yield candidate
+        else:
+            deferred.append(candidate)
+    # Dense maps can still use the standard station repair and route checks.
+    yield from deferred
+
+
 def randomize_message(
     message: Dict[str, Any],
     map_id: str,
@@ -919,6 +961,14 @@ def randomize_message(
             ranks[p]))
         choices = []
         valid = []
+        if full_distance_test and scenario_key == "interop_bench_multitask":
+            if task.get("task_type") in ("T-SEC", "T-HLD"):
+                ranked = _open_area_candidates(task, ranked, anchor, prepared_obstacles, clearance)
+            elif (task.get("task_type") == "T-PTL"
+                  and task.get("params", {}).get("follow_boundary")
+                  and task.get("target", {}).get("patrol_area")
+                  and not task["target"].get("route")):
+                ranked = _patrol_candidates(task, ranked, anchor, prepared_obstacles, clearance)
         for candidate in ranked:
             if distance(candidate) < minimum_distance:
                 continue

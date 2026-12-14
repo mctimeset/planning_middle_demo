@@ -163,7 +163,8 @@ def validate_draft(backend, payload, *, materialize_inputs=True, place_template=
             message = fit_demo_area_defaults(message, map_geometry['bounds'])
         if (materialize_inputs and request['ground_road_mode']=='free'
                 and request['map_id']=='overture_full'
-                and request['scenario'] in ('interop_recon','interop_patrol','interop_containment','interop_hold','interop_asl')):
+                and (request['scenario'] in ('interop_recon','interop_patrol','interop_containment','interop_hold','interop_asl')
+                     or (place_template and request['scenario']=='interop_bench_multitask'))):
             from interop.mesh_maps import ensure_ground_recovery_clearance,ensure_takeoff_clearance
             ensure_ground_recovery_clearance(formation,map_geometry['bounds'])
             ensure_takeoff_clearance(formation,map_geometry['bounds'])

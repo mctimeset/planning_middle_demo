@@ -15,6 +15,31 @@ from interop.random_tasks import (_clear_points, _collect_polygon_vertices,
 
 
 class MapRandomTaskTests(unittest.TestCase):
+    def test_open_area_ranking_checks_the_interior_and_preserves_seed_order(self):
+        from interop.random_tasks import _open_area_candidates, _prepare_obstacles
+        task = dict(task_type='T-SEC', target={
+            'defense_area': [[-63, -63], [63, -63], [63, 63], [-63, 63]]})
+        obstacles = _prepare_obstacles([[[10, 20], [20, 20], [20, 30], [10, 30]]])
+        ranked = [(0, 0), (200, 100), (25, 0), (300, 100)]
+        preferred = _open_area_candidates(task, ranked, (0, 0), obstacles, 1.5)
+        self.assertEqual(list(preferred), [ranked[1], ranked[3], ranked[0], ranked[2]])
+
+    def test_mixed_patrol_prefers_clear_derived_stations_and_keeps_fallback(self):
+        from interop.random_tasks import (_patrol_candidates, _prepare_obstacles,
+                                          _task_anchor)
+        message, _ = workbench_server.interop_inputs_for('interop_bench_multitask')
+        task = next(t for t in message['tasks'] if t['task_type'] == 'T-PTL')
+        # This obstacle covers an intermediate station, missing all four seats.
+        wall = [[-231, -27], [-229, -27], [-229, -25], [-231, -25]]
+        self.assertTrue(_valid_placement([task], [wall], [-500, -500, 500, 500]))
+        original = copy.deepcopy(task)
+        here = _task_anchor(task)
+        clear = [(200, 100), (200, -100)]
+        order = _patrol_candidates(task, [here] + clear, here,
+                                   _prepare_obstacles([wall]), 1.5)
+        self.assertEqual(list(order), clear + [here])
+        self.assertEqual(task, original)
+
     def test_nested_target_dictionary_vertices_are_checked(self):
         task = dict(task_id='edge', task_type='T-RCN', target={
             'area': {'polygon': [[10, 10], [30, 10], [30, 105], [10, 105]]}})

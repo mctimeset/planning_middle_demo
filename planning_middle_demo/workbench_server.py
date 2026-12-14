@@ -97,7 +97,10 @@ SOURCES = {'entry': ROOT.parent / 'README.md',
            'readme': ROOT / 'README_v2.md', 'planner': ROOT / 'planner_v2.py',
            'coordinator': ROOT / 'coordinator_v2.py', 'fleet': ROOT / 'mock_fleet.py',
            'contracts': ROOT / 'contracts_v2.py'}
-WORKBENCH_VERSION = '2026-12-07-small-task-radii-v108'
+WORKBENCH_VERSION = '2026-12-14-run-control-v111'
+RUN_STOP_GRACE_S = 10
+RUN_STOP_SAVE_GRACE_S = 45
+RUN_KILL_WAIT_S = 2
 
 
 class LocalServer(ThreadingHTTPServer):
@@ -206,7 +209,12 @@ def interop_inputs_for(scenario_key):
     if bundle is None:
         raise ValueError('场景没有 4.1 输入：' + scenario_key)
     from interop.demo_defaults import platform_runtime_inputs
-    return platform_runtime_inputs(bundle.message, bundle.formation)
+    message, formation = platform_runtime_inputs(bundle.message, bundle.formation)
+    if scenario_key == 'interop_bench_multitask':
+        from interop.benchmark_scenarios import workbench_multitask_message
+        message = workbench_multitask_message(message)
+        formation['meta']['ground_turn_clearance'] = True
+    return message, formation
 
 
 def validate_config(data):
@@ -512,7 +520,12 @@ def run_worker(out):
             live = LiveRun(out, scenario, config=config)
         def after_tick(core,fleet,tick):
             progress.tick(core,fleet,tick+1)
-            return live(core,fleet,tick+1) if live else None
+            result = live(core,fleet,tick+1) if live else None
+            from run_control import stop_requested
+            if result is False or stop_requested(out):
+                progress.stopping()
+                return False
+            return result
         report, audit = simulate(scenario, mode=config['mode'], motion=config['motion'],
                              avoid=config['avoid'], max_ticks=config['max_ticks'],
                              behavior=config['behavior'], planner=custom, nav=nav,
@@ -669,7 +682,7 @@ def run_worker(out):
     # Do not truncate that file while the user is already viewing the replay.
     (out / 'summary.txt').write_text(render_text(scenario, report, audit, include_events=False), encoding='utf-8')
     stamp(out,finished_at=now(),state='complete')
-    progress.update('complete',result_ready=True)
+    progress.update('complete',result_ready=True,stopping=False)
 
 
 
@@ -1184,12 +1197,125 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
         self.process_error = None
         self.process = None
         self.current = None
+        self._stop_enforcement_started = False
         from interop.platform_feedback import PlatformFeedbackStore
         self.feedback=PlatformFeedbackStore(OUTPUTS / "_feedback")
         from interop.gazebo_publish import GazeboPublisher
         self.gazebo = GazeboPublisher(OUTPUTS / '_gazebo_publish' / 'config.json')
         from interop.ue5_motion import UE5Publisher
         self.ue5 = UE5Publisher(OUTPUTS / '_ue5_publish' / 'config.json')
+
+    def _finalize_forced_stop(self, directory):
+        """Record a worker that did not exit during the cooperative grace period."""
+        from workbench_records import stamp, read, now
+        from workbench_live import write_json
+        from run_control import read_stop_request
+        record = read(directory / 'run_record.json', {})
+        if record.get('state') in ('complete', 'stopped'):
+            return
+        request = read_stop_request(directory) or {}
+        stamp(
+            directory,
+            finished_at=now(),
+            state='stopped',
+            termination_reason='user_stopped',
+            termination_method='forced',
+            stop_request_id=request.get('request_id'),
+        )
+        progress_path = directory / 'progress.json'
+        progress = read(progress_path, {})
+        if progress:
+            age = max(0, time.time() - progress.get('updated_at_s', time.time()))
+            progress['elapsed_s'] = round(progress.get('elapsed_s', 0) + age, 2)
+            progress['stage_elapsed_s'] = round(progress.get('stage_elapsed_s', 0) + age, 2)
+        else:
+            progress = dict(schema='run-progress/v1', elapsed_s=0, stage_elapsed_s=0)
+        progress.update(
+            stage='stopped',
+            label='已终止',
+            updated_at_s=time.time(),
+            termination_reason='user_stopped',
+            stopping=False,
+        )
+        write_json(progress_path, progress)
+        for name in ('trace.jsonl.publishing', 'planning-preview.html.tmp'):
+            try:
+                (directory / name).unlink()
+            except FileNotFoundError:
+                pass
+            except OSError:
+                logging.getLogger(__name__).warning(
+                    '终止后未能清理临时文件 path=%s', directory / name)
+        bundle = directory / '.plan_bundle'
+        if bundle.is_dir():
+            shutil.rmtree(bundle, ignore_errors=True)
+
+    def _enforce_stop(self, process, directory):
+        try:
+            try:
+                process.wait(timeout=RUN_STOP_GRACE_S)
+            except subprocess.TimeoutExpired:
+                progress = read_json(directory / 'progress.json') if (
+                    directory / 'progress.json').is_file() else {}
+                if progress.get('stopping'):
+                    try:
+                        process.wait(timeout=RUN_STOP_SAVE_GRACE_S)
+                    except subprocess.TimeoutExpired:
+                        pass
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=RUN_KILL_WAIT_S)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=RUN_KILL_WAIT_S)
+            code = process.poll()
+            if code not in (None, 0):
+                with self.lock:
+                    if self.process is process:
+                        self._finalize_forced_stop(directory)
+        except (OSError, ProcessLookupError):
+            if process.poll() is not None:
+                with self.lock:
+                    if self.process is process:
+                        self._finalize_forced_stop(directory)
+
+    def stop(self, run_id):
+        """Request cooperative termination, then enforce it if the worker is unresponsive."""
+        from run_control import request_stop
+        from workbench_records import read
+        directory = run_path(run_id)
+        with self.lock:
+            if self.pending_replan is not None:
+                raise RuntimeError('续算正在发布，暂不能终止；原运行保持不变')
+            active = (
+                self.process is not None
+                and self.current == run_id
+                and self.process.poll() is None
+            )
+            if active:
+                request = request_stop(directory, source='workbench')
+                self.stop_requested = True
+                if not self._stop_enforcement_started:
+                    self._stop_enforcement_started = True
+                    threading.Thread(
+                        target=self._enforce_stop,
+                        args=(self.process, directory),
+                        daemon=True,
+                    ).start()
+                return dict(
+                    stopping=True,
+                    request_id=request.get('request_id'),
+                    process=self.status(),
+                )
+            record = read(directory / 'run_record.json', {})
+            if record.get('state') == 'stopped' or (directory / 'stop.request').is_file():
+                return dict(
+                    stopping=False,
+                    stopped=True,
+                    process=self.status() if self.current == run_id else None,
+                )
+            raise RuntimeError('该运行当前未执行，无法终止')
 
     def _gazebo_finished(self, process):
         with self.lock:
@@ -1245,6 +1371,7 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
             self.current = run_id
             self.live = bool(config.get('live'))
             self.stop_requested = False
+            self._stop_enforcement_started = False
             self.process_error = None
             self.gazebo.watch(self.process, out, lambda process=self.process: self._gazebo_finished(process))
             self.ue5.watch(self.process, out, lambda process=self.process: self._gazebo_finished(process))
@@ -1325,7 +1452,7 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
                                   plan_schema='0.3',
                                   desktop_bridge=True, desktop_scene_navigation=True,
                                   static_task_editor_v2=True, dynamic_task_editor=True, replay_resume=True,
-                                  live_stop=True, process_status=True,
+                                   live_stop=True, run_termination=True, process_status=True,
                                   desktop_workflow=True,
                                   desktop_workflow_version=17,
                                   task_boundary_validation=True,
@@ -1521,7 +1648,11 @@ def make_handler(app):
             expected = 'http://' + self.headers.get('Host', '')
             if origin and origin != expected:
                 return self.send({'error': '仅允许工作台本身发起运行'}, code=403)
-            if self.path not in INTERFACE_POSTS and not self.path.startswith('/api/live/') and self.path not in ('/api/editor/task-preview', '/api/runs', '/api/compare', '/api/desktop/validate',
+            stopping_run = (
+                self.path.startswith('/api/runs/')
+                and self.path.endswith('/stop')
+            )
+            if self.path not in INTERFACE_POSTS and not self.path.startswith('/api/live/') and not stopping_run and self.path not in ('/api/editor/task-preview', '/api/runs', '/api/compare', '/api/desktop/validate',
                                  '/api/desktop/editor-metadata',
                                  '/api/desktop/editor-targets',
                                  '/api/desktop/editor-preview',
@@ -1568,6 +1699,11 @@ def make_handler(app):
                 if interface_post(app,self.path,data,self.send):return
                 if self.path.startswith('/api/live/'):
                     return self.send(app.live_command(self.path.split('/')[3], data))
+                if stopping_run:
+                    parts = self.path.split('/')
+                    if len(parts) != 5 or parts[3] in ('', '.'):
+                        raise ValueError('终止请求地址无效')
+                    return self.send(app.stop(parts[3]))
                 if self.path == '/api/editor/task-preview':
                     from desktop_workflow import preview_task
                     return self.send(preview_task(data))

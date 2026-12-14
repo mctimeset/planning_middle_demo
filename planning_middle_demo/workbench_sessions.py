@@ -48,6 +48,14 @@ class SessionWorkbench:
                 self._finish_replan(code)
             if code == 0 and self.process_error:
                 code = 1
+            stopped = False
+            if (code is not None and code != 0
+                    and getattr(self, 'stop_requested', False)
+                    and hasattr(self, '_finalize_forced_stop')
+                    and self.pending_replan is None):
+                self._finalize_forced_stop(
+                    self._backend.run_path(self.current))
+                stopped = True
             progress=None
             if self.current:
                 try:
@@ -62,7 +70,7 @@ class SessionWorkbench:
                 except (OSError,ValueError):
                     pass
             return dict(id=self.current, state='running' if code is None else
-                ('complete' if code == 0 else 'error'), exit_code=code,
+                ('complete' if code == 0 else 'stopped' if stopped else 'error'), exit_code=code,
                 live=self.live, replacing=self.pending_replan is not None,
                 stopping=bool(getattr(self,'stop_requested',False)) and code is None,
                 error=self.process_error,progress=progress)

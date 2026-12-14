@@ -9,7 +9,8 @@ from workbench_live import write_json
 
 
 LABELS = dict(placement='准备地图与任务位置', planning='计算规划', execution='模拟执行',
-              returning='模拟返航', reporting='整理展示结果', exporting='导出详细报告', complete='已完成')
+              returning='模拟返航', reporting='整理展示结果', exporting='导出详细报告',
+              complete='已完成', stopped='已终止')
 
 
 class RunProgress:
@@ -41,6 +42,12 @@ class RunProgress:
                 # Progress is transient UI metadata; core result writes retain
                 # their transactional errors and the next update retries this.
                 logging.warning('进度状态暂时无法写入，下次更新重试：%s',error)
+
+    def stopping(self):
+        """Acknowledge a stop request before the worker starts final publication."""
+        stage = self.data.get('stage') or 'execution'
+        self.last_write = -1e9
+        self.update(stage, stopping=True)
 
     def plan(self, stage, plan=None, scene=None, sim_s=0):
         if plan is None:

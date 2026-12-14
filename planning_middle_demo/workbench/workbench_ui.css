@@ -77,6 +77,9 @@ main{margin:0 auto;max-width:1800px;padding:16px 24px 0}.run-strip{margin-bottom
 #gazebo-publish-dialog .check input{flex:none;margin-top:.3em}
 #gazebo-capture-storage{padding:0 26px 16px;overflow-wrap:anywhere}
 #config-dialog .dialog-footer{flex-wrap:wrap;gap:12px}
+.button.danger-button{color:#9a3f32;border-color:#e6c5bd;background:#fff8f6}
+.button.danger-button:hover{color:#7e2f25;border-color:#d79f94;background:#fff1ed}
+.button.danger-button:disabled{color:#9a3f32;background:#fff8f6}
 .platform-tile h3,.platform-tile dd{overflow-wrap:anywhere}
 .editor-physical-parameters td:nth-child(2){min-width:100px}
 .editor-physical-parameters input,.editor-physical-parameters select{width:100%;min-width:0;max-width:100%;box-sizing:border-box;font:inherit}

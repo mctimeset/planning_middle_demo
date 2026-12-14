@@ -1821,6 +1821,7 @@ class BehaviorRunner:
 
     def _advance_behavior(self, t, dt):
         poses = {pid: (a.x, a.y, a.yaw) for pid, a in self.agents.items()}
+        self.behavior.current_altitudes = {pid: a.z for pid, a in self.agents.items()}
         self.behavior.current_speeds = {
             pid: (a.air_v if a.can_climb else a.ground_v)
             for pid, a in self.agents.items()}
