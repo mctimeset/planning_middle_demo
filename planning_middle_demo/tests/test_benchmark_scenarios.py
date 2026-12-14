@@ -15,6 +15,45 @@ from interop.urban_maps import scene_geometry
 
 
 class BenchmarkScenarioTests(unittest.TestCase):
+    def test_full_map_workbench_scales_only_area_templates_once(self):
+        import workbench_server as server
+        from interop.geometry import bbox, polygon_centroid
+
+        key = 'interop_bench_multitask'
+        raw = server._BENCHMARK_SUITE[key].message
+        message, _ = server.interop_inputs_for(key)
+        self.assertEqual(message, server.interop_inputs_for(key)[0])
+        self.assertEqual(raw, build_suite()[key].message)
+        areas = {'T-SEC': ('defense_area', 126, 126),
+                 'T-PTL': ('patrol_area', 168, 126),
+                 'T-RCN': ('area', 196, 168)}
+        for source, task in zip(raw['tasks'], message['tasks']):
+            self.assertEqual(task['min_units'], source['min_units'])
+            if task['task_type'] not in areas:
+                self.assertEqual(task['target'], source['target'])
+                continue
+            field, width, height = areas[task['task_type']]
+            polygon = task['target'][field]
+            x0, y0, x1, y1 = bbox(polygon)
+            self.assertEqual((x1-x0, y1-y0), (width, height))
+            self.assertEqual(polygon_centroid(polygon),
+                             polygon_centroid(source['target'][field]))
+        recon = next(t for t in message['tasks'] if t['task_type'] == 'T-RCN')
+        self.assertEqual(recon['params']['platform_mix']['counts'], {'QUAV': 4})
+        self.assertEqual(recon['params']['search_strategy'], 'parallel_sweep')
+        self.assertEqual(len(recon['params']['search_points']), 4)
+
+    def test_full_map_followup_tasks_have_time_after_the_first_wave(self):
+        import workbench_server as server
+        key = 'interop_bench_multitask'
+        message, _ = server.interop_inputs_for(key)
+        limit = server.validate_config({'scenario': key})['max_ticks']
+        for task in message['tasks']:
+            end = task['window']['end_s']
+            self.assertEqual(end, limit if task.get('depends_on') else 1800)
+            if 'attack_window' in task['params']:
+                self.assertEqual(task['params']['attack_window'][1], end - 60)
+
     def test_suite_uses_existing_formation_and_five_task_types(self):
         suite = build_suite()
         self.assertEqual(

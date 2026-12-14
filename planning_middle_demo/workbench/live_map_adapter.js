@@ -70,6 +70,9 @@ function displayRun(data, {autoplay = false, keepView = false} = {}) {
     $('#play').textContent = live.paused ? '▶ 继续实时运行' : 'Ⅱ 暂停实时运行';
     $('#play-state').textContent = (live.paused ? '仿真已暂停' : '实时运行') + ' · 配置 ' + live.revision;
     if(state.busy)updateRunControls();
+  } else if (state.busy) {
+    // Loading an early replay must not replace the live stage and elapsed-time display.
+    updateRunControls();
   } else {
     $('#busy-banner>span:last-of-type').textContent = '正在计算规划、模拟执行并生成报告…';
   }

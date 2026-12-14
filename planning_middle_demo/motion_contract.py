@@ -71,7 +71,18 @@ class MissionBudget:
 
 def envelope(platform):
     from interop.profile_configuration import runtime_profile
-    return runtime_profile(platform)['envelope']
+    profile = runtime_profile(platform)
+    if isinstance(platform, str):
+        return profile['envelope']
+    cached = getattr(platform, '_runtime_envelope_cache', None)
+    if cached is not None and cached[0] is profile:
+        return cached[1]
+    value = profile['envelope']
+    try:
+        platform._runtime_envelope_cache = (profile, value)
+    except (AttributeError, TypeError):
+        pass
+    return value
 
 
 def altitude_clearance(kind, altitude):

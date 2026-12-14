@@ -50,7 +50,8 @@ class AreaSpanRuleTests(unittest.TestCase):
         self.assertEqual(fitted['tasks'][0], original)
 
     def test_crossing_budget_uses_the_fastest_ground_class(self):
-        for kind, ground in (('T-RCN', 'UGV'), ('T-SEC', 'TANK'),
+        # Air-only recon uses the aircraft transit budget as its fallback.
+        for kind, ground in (('T-RCN', 'QUAV'), ('T-SEC', 'TANK'),
                              ('T-PTL', 'UGV')):
             fastest = float(motion_spec_for(ground)['max_speed_mps'])
             parts = area_span_components_m(kind)

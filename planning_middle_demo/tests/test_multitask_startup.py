@@ -18,6 +18,20 @@ from traffic_contract import Traffic, TrafficConflict
 
 
 class MultitaskStartupTests(unittest.TestCase):
+    def test_workbench_turn_clearance_reserves_the_rotating_body(self):
+        import workbench_server as server
+        raw, units = server.interop_inputs_for('interop_bench_multitask')
+        scene = parse_message(raw, units)
+        self.assertTrue(scene.meta['ground_turn_clearance'])
+        actor = next(p for p in scene.platforms if p.platform_class == 'UGV')
+        free = Router(scene, []).profile_router(actor)
+        self.assertGreaterEqual(free.margin_m, envelope(actor)['footprint_radius_m'])
+        scene.meta.pop('ground_turn_clearance')
+        legacy = Router(scene, []).profile_router(actor)
+        self.assertGreater(free.margin_m, legacy.margin_m)
+        self.assertNotIn('ground_turn_clearance',
+                         server._BENCHMARK_SUITE['interop_bench_multitask'].formation['meta'])
+
     def test_hold_withdrawal_spacing_uses_tank_envelopes(self):
         behavior=KeepBehavior(dict(job_id='hold',pos=[0,0]),
             NavMap((-200,-200,200,200),[]), ['a','b'],

@@ -562,11 +562,32 @@ def detour_after_wait(agent, others, router, at_s, wait_s=3.0):
     eventually try a spatial escape even before a collision guard fires.
     """
     if getattr(agent, '_traffic_wait', 0.0) < wait_s:
+        agent._traffic_wait_recovery_failures = 0
         return False
     target = getattr(agent, 'target', None)
     if target is None or math.dist((agent.x, agent.y), target) < .5:
+        agent._traffic_wait_recovery_failures = 0
         return False
-    return recover_traffic(agent,others,router,at_s)
+    # Collision recovery remains immediate and safety-checked. This path only
+    # searches for an opportunistic detour after ordinary following has
+    # stalled. A dense parking area can fail that search repeatedly, so back
+    # off after consecutive failures while resetting as soon as the platform
+    # is moving again or a detour succeeds.
+    failures = int(getattr(agent, '_traffic_wait_recovery_failures', 0))
+    previous = getattr(agent, '_traffic_recovery', None)
+    if failures and previous is not None and previous.get('failed'):
+        retry_s = min(30.0, 5.0 * (2 ** min(failures - 1, 3)))
+        if at_s - previous.get('at_s', -math.inf) < retry_s:
+            return False
+    before = previous
+    success = recover_traffic(agent, others, router, at_s)
+    current = getattr(agent, '_traffic_recovery', None)
+    searched = current is not None and current is not before
+    if success:
+        agent._traffic_wait_recovery_failures = 0
+    elif searched and current.get('failed'):
+        agent._traffic_wait_recovery_failures = failures + 1
+    return success
 
 
 def stopped_leg_clear(agent, others, router):

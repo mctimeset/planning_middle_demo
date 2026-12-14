@@ -2115,6 +2115,12 @@ class PatrolBehavior(Behavior):
             return route[(index + 1) % count]
         if pid not in self.air_routes:
             if self.continuous and self.ground_routes.get(pid):
+                # A hovering member can stop at its assigned first checkpoint.
+                # Projecting onto the nearest leg during approach sends it
+                # around the loop while the arrival check waits elsewhere.
+                if (self.phase == '机动'
+                        and self.platform_caps.get(pid, {}).get('kind') == 'QUAV'):
+                    return route[(index + 1) % count]
                 return self._ground_patrol_lookahead(pid, pose, route)
             # Discrete (teleport / single-checkpoint) patrol still requires
             # aiming at the very next checkpoint so the arrival bookkeeping
@@ -4813,6 +4819,12 @@ class AreaReconBehavior(ReconBehavior):
         self.track_contact_seen = False
         self.track_move_started_at = None
         self.stop_orbit_seconds = 0.0
+        self.search_strategy = self.params.get('search_strategy', 'station_scan')
+        if self.search_strategy not in ('parallel_sweep', 'station_scan'):
+            raise ValueError('未知侦察搜索策略')
+        self.sweep_routes = {}
+        self.sweep_indices = {}
+        self.localized_seconds = 0.0
 
     def _grid_cells(self):
         self.area = self.params['area']
@@ -4847,6 +4859,7 @@ class AreaReconBehavior(ReconBehavior):
         self.sensor_radii = {pid: self.sensor_radius_for(pid, pid in self.air_pids)
                              for pid in self.pids}
         self.air_search_speed_effective_mps = self._air_search_speed_limit()
+
         requested_orbit = self.params.get('air_search_orbit_radius_m', 8.0)
         self.air_search_orbit_radii = {
             pid: (0.0 if caps.get(pid,{}).get('kind')=='QUAV' else
@@ -4855,6 +4868,56 @@ class AreaReconBehavior(ReconBehavior):
                   max(3.0, min(14.0, float(requested_orbit))))
             for pid in self.air_pids
         }
+        if self.search_strategy == 'parallel_sweep':
+            self._build_parallel_sweeps()
+
+    def _build_parallel_sweeps(self):
+        """Partition air-only searches into adjacent strips with overlapping lanes."""
+        air = sorted(self.air_pids)
+        if not air:
+            return
+        xs, ys = zip(*self.area)
+        if len(air) == len(self.pids):
+            width = (max(xs) - min(xs)) / len(air)
+            self.sector = {cell: air[min(len(air)-1, int((cell[0]-min(xs))/width))]
+                           for cell in self.cells}
+        for pid in air:
+            owned = [q for q in self.cells if self.sector[q] == pid]
+            if not owned:
+                continue
+            radius = self.sensor_radii[pid]
+            x0, x1 = min(q[0] for q in owned), max(q[0] for q in owned)
+            y0, y1 = min(q[1] for q in owned), max(q[1] for q in owned)
+            # Lane separation is smaller than the sensing diameter. Endpoints
+            # leave margin for the diagonal cells between consecutive passes.
+            count = max(1, math.ceil((x1-x0) / max(radius, 1e-6)))
+            step = (x1-x0) / count
+            route = []
+            for index in range(count):
+                x = x0 + (index+.5)*step
+                ends = (y0, y1) if index % 2 == 0 else (y1, y0)
+                route.extend((x, y) for y in ends)
+            self.sweep_routes[pid] = route
+            self.sweep_indices[pid] = 0
+            self.claimed[pid] = route[0]
+            self.emit('recon_sweep_planned', pid=pid, strategy='parallel_sweep',
+                      lane_spacing_m=round(step, 3), sensor_radius_m=radius,
+                      waypoints=[list(q) for q in route])
+
+    def _sweep_target(self, pid, pose):
+        route = self.sweep_routes.get(pid)
+        if not route:
+            return self._next_cell(pid, pose) or pose[:2]
+        index = self.sweep_indices[pid]
+        tolerance = max(2.0, min(10.0, self.sensor_radii[pid]*.15))
+        if distance(pose, route[index]) <= tolerance:
+            index = min(index+1, len(route)-1)
+            self.sweep_indices[pid] = index
+        if index == len(route)-1 and distance(pose, route[index]) <= tolerance:
+            # Only actual sensing clears cells. Revisit remaining cells after
+            # the planned sweep, including cells missed during obstacle detours.
+            return self._next_cell(pid, pose) or pose[:2]
+        return route[index]
 
     def _rebalance_sectors(self):
         """Keep every platform useful without letting aircraft clear ground work.
@@ -4973,7 +5036,8 @@ class AreaReconBehavior(ReconBehavior):
         # evidence that the platform has entered or performed its assigned
         # search.  Only an in-area pose may contribute coverage, and each
         # platform may clear only cells owned by its own sector.
-        if not geom.inside(self.area, pose):
+        if not geom.inside(self.area, pose) or (
+                hasattr(self, 'current_altitudes') and pid not in self.search_arrivals):
             return
         air = pid in self.air_pids
         radius = self.sensor_radii[pid]
@@ -5187,7 +5251,7 @@ class AreaReconBehavior(ReconBehavior):
         relay = self.relay_target
         wait_for_contact = not relay and target.get('move_after_contact')
         def can_see(pid, point):
-            return distance(poses[pid], point) <= self.sensor_radii[pid] and (
+            return (self.search_strategy != 'parallel_sweep' or pid in self.search_arrivals) and distance(poses[pid], point) <= self.sensor_radii[pid] and (
                 pid in self.air_pids or self.nav.segment_free(poses[pid], point, radius=0))
 
         def tracker_rank(pid):
@@ -5228,7 +5292,7 @@ class AreaReconBehavior(ReconBehavior):
         if elapsed < 0 and not wait_for_contact:
             self.target_sample['status'] = 'reported'
             return None
-        if not self.coverage_reached:
+        if not self.coverage_reached and self.search_strategy != 'parallel_sweep':
             # 目标发现和覆盖搜索是并行事实，但派出跟踪平台必须等可侦察
             # 网格先达标；否则最先发现目标的平台会提前离开搜索扇区，
             # 界面看到覆盖没完成却已有车辆去追目标。
@@ -5296,8 +5360,8 @@ class AreaReconBehavior(ReconBehavior):
             self.emit('target_stopped', target_id=target_id, pid=report_pid,
                       pos=list(pos), speed_mps=0.0,
                       coordinate_frame='scenario_xy_m', source='simulation')
-        track_done = (stopped and observed and
-                      self.t-getattr(self,'target_stopped_at',self.t)>=float(target.get('stop_hold_s',3)))
+        self.localized_seconds = self.localized_seconds + dt if stopped and observed else 0.0
+        track_done = stopped and self.localized_seconds >= float(target.get('stop_hold_s',3))
         outside_met = self.track_seconds + 1e-9 >= target['track_outside_s']
         orbit_s = float(target.get('stop_orbit_s', 18.0))
         # A fixed-wing platform cannot hover beside a stopped target.  Unless
@@ -5314,7 +5378,29 @@ class AreaReconBehavior(ReconBehavior):
             and target.get('track_until_stop', True))
         orbit_radius_m = min(
             float(self.params.get('air_orbit_radius_m', 3.0)),
-            self.sensor_radii[pid] / 2)
+            self.sensor_radii[pid] * .6)
+        if orbit_at_stop and self.params.get('enforce_flight_envelope'):
+            speed = float((getattr(self, 'speeds', {}) or {}).get(pid) or
+                          self.air_search_speed_effective_mps or 8.0)
+            minimum = limits_for(self.platform_caps[pid].get('kind'), speed).min_turn_radius
+            orbit_radius_m = max(orbit_radius_m, minimum)
+            if orbit_radius_m > self.sensor_radii[pid] * .6:
+                # Leave the search member on its feasible route and request a
+                # hover-capable observer whose sensing disc contains the goal.
+                helpers = [q for q in self.air_pids
+                           if self.platform_caps[q].get('kind') == 'QUAV']
+                if helpers:
+                    self.track_pid = min(helpers, key=lambda q: distance(poses[q], pos))
+                    self.emit('recon_localization_requested', target_id=target_id,
+                              pid=self.track_pid, source_pid=pid, pos=list(pos))
+                    return list(pos)
+                self.result = dict(verdict='failed', constraint_failure=True,
+                                   termination='localization_sensor_turn_infeasible')
+                self.emit('recon_localization_unavailable', target_id=target_id,
+                          sensor_radius_m=self.sensor_radii[pid],
+                          minimum_orbit_m=minimum)
+                self._finish('localization_sensor_turn_infeasible')
+                return None
         station_hold = getattr(self, 'station_holds', lambda *_: False)(pid, goal)
         # ``station_holds`` is true only after the runner has already entered an
         # orbit.  Requiring it before asking for the first orbit is circular:
@@ -5332,11 +5418,15 @@ class AreaReconBehavior(ReconBehavior):
             self.stop_orbit_seconds = 0.0
         orbit_met = not orbit_at_stop or self.stop_orbit_seconds + 1e-9 >= orbit_s
         if (track_done if target.get('until_stopped') else
-                outside_met and orbit_met and (stopped or not target.get('track_until_stop'))):
+                outside_met and orbit_met and (not stopped or self.localized_seconds >= 3.0)
+                and (stopped or not target.get('track_until_stop'))):
             self.track_complete = True
             self.target_sample['status'] = 'completed'
             self.emit('recon_track_completed', target_id=target_id, pid=pid,
                       pos=[round(v, 3) for v in pos], tracked_outside_s=round(self.track_seconds, 2))
+            self.emit('target_localized', target_id=target_id, pid=report_pid,
+                      pos=[round(v, 3) for v in pos], source='simulation',
+                      coordinate_frame='scenario_xy_m')
             return None
         # 跟在目标后方半个感知半径，避免飞到目标点上。
         standoff = self.sensor_radii[pid] / 2
@@ -5356,7 +5446,10 @@ class AreaReconBehavior(ReconBehavior):
             if pid in self.lost_pids:
                 continue
             if (pid not in self.search_arrivals
-                    and geom.inside(self.area, poses[pid])):
+                    and geom.inside(self.area, poses[pid])
+                    and (pid not in self.air_pids or
+                         getattr(self, 'current_altitudes', {}).get(pid, math.inf)
+                         >= float((self.params.get('air_altitude') or {}).get(pid, 0)) - 2)):
                 self.search_arrivals[pid] = t
                 self.emit(
                     'recon_search_arrived',
@@ -5400,6 +5493,8 @@ class AreaReconBehavior(ReconBehavior):
                       covered_cells=len(self.explored),
                       total_cells=len(self.cells))
         track_point = self._track_target(poses, dt)
+        if self.done:
+            return dict(targets={}, phase=self.phase, done=True)
         follow_pid, follow_point = self.track_pid, track_point
         if self.relay_target and self.tracking_target and self.detected_at is None and self.air_pids:
             follow_point = self.relay_target.position(self.relay_origin_s + t)
@@ -5530,6 +5625,9 @@ class AreaReconBehavior(ReconBehavior):
                                 else backup_point)
                 continue
             if pid in self.air_pids:
+                if self.search_strategy == 'parallel_sweep':
+                    targets[pid] = self._sweep_target(pid, poses[pid])
+                    continue
                 center, radius = self._air_search_station(pid, poses[pid])
                 targets[pid] = center
                 if radius > 0.0:
@@ -5644,6 +5742,10 @@ class AreaReconBehavior(ReconBehavior):
                 max(3.0,float(requested)) if self.params.get('enforce_flight_envelope') else
                 max(3.0,min(14.0,float(requested))))
         self.air_search_speed_effective_mps = self._air_search_speed_limit()
+        if self.search_strategy == 'parallel_sweep':
+            self.sweep_routes.pop(old_pid, None)
+            self.sweep_indices.pop(old_pid, None)
+            self._build_parallel_sweeps()
 
 
 # ------------------------------------------------------------------

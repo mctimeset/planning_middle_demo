@@ -281,6 +281,12 @@ class Router(object):
         radius = self._profile_margin(platform)
         if self._profile_bound:
             return self
+        # On long inter-area drives, a route clear at half-width can still
+        # clip a building as the body rotates. Reserve the turning footprint
+        # on the planning grid; keep the exact swept-pose checks at runtime.
+        if (self._scenario.meta.get('ground_turn_clearance')
+                and self.road_surface is None and kind in ('UGV', 'TANK')):
+            radius = max(radius, float(envelope(platform)['footprint_radius_m']))
         road_radius=float(envelope(self._subject(platform))['footprint_radius_m'])+self.cell_m*math.sqrt(2)/2+1e-6
         key=(radius,road_radius) if self.road_surface is not None else radius
         if key not in self._profile_routers:
@@ -289,7 +295,7 @@ class Router(object):
                 threat_clearance_m=self.threat_clearance_m, profile_bound=True,road_clearance_m=road_radius)
         return self._profile_routers[key]
 
-    def _profile_margin(self, platform):
+    def _profile_margin(self, platform, shape=None):
         platform=self._subject(platform)
         kind=getattr(platform,'platform_class',None) or getattr(platform,'kind',None) or str(platform)
         from motion_contract import envelope
@@ -298,15 +304,22 @@ class Router(object):
         existing=float(existing)
         if existing<0 or not math.isfinite(existing):
             raise ValueError('obstacle_inflation_m 必须是非负有限米数')
-        shape=envelope(self._subject(platform))
+        shape=shape or envelope(self._subject(platform))
         return max(0.0,min(shape['length_m'],shape['width_m'])/2-existing)
 
     def profile_segment_free(self, start, end, platform, start_z=0.0, end_z=0.0):
         """Memoize exact static queries; moving peers are checked separately."""
         from motion_contract import envelope
         kind = getattr(platform,'platform_class',None) or getattr(platform,'kind',None) or str(platform)
-        key = (tuple(start),tuple(end),kind,float(start_z),float(end_z),float(getattr(platform,'heading_rad',getattr(platform,'yaw',0.))),
-               self._profile_margin(platform),tuple(envelope(self._subject(platform)).values()))
+        start_key, end_key = tuple(start), tuple(end)
+        shape = envelope(self._subject(platform))
+        # Non-zero translation sweeps align the body with the segment, so the
+        # previous heading is irrelevant. Point queries still depend on it.
+        heading = (float(getattr(platform,'heading_rad',getattr(platform,'yaw',0.)))
+                   if math.dist(start_key, end_key) <= 1e-8 else None)
+        key = (start_key, end_key, kind, float(start_z), float(end_z), heading,
+               self._profile_margin(self._subject(platform), shape),
+               tuple(shape.values()))
         if key in self._sweep_cache:
             return self._sweep_cache[key]
         result = self._profile_segment_free_uncached(start,end,platform,start_z,end_z)

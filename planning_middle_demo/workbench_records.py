@@ -49,6 +49,9 @@ def run_record(out, report=None, scenario=None, trace=None, process=None):
         except ValueError:pass
     active=process and process.get('id')==out.name and process.get('state')=='running'
     if active:state='running'; label=(process.get('progress') or {}).get('label') or '运行中'
+    elif meta.get('state')=='stopped' or process and process.get('id')==out.name and process.get('state')=='stopped':
+        state='stopped'
+        label='已终止 · 保留已有进度' if report else '已终止 · 未生成完整报告'
     elif meta.get('state')=='error' or process and process.get('id')==out.name and process.get('state')=='error':state='error';label='运行失败'
     elif report.get('manual_stopped'):state='stopped';label='已结束并保存'
     elif report.get('limit_reached'):state='limited';label='达到运行上限'
@@ -102,7 +105,8 @@ def run_record(out, report=None, scenario=None, trace=None, process=None):
         report_generated_at=manifest.get('generated_at'),state=state,status_label=label,
         simulated_until_s=report.get('simulated_until_s'),
         limit_reached=bool(report.get('limit_reached')),
-        termination_reason=report.get('termination_reason'),
+        termination_reason=(report.get('termination_reason')
+                            or meta.get('termination_reason')),
         available=not mismatch and (out/'report.json').is_file() and (out/'scenario.json').is_file() and (out/'trace.jsonl').is_file())
 
 def platform_specs(scenario):

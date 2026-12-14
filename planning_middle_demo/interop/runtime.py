@@ -562,7 +562,7 @@ def to_v2_dict(scenario: Scenario, raw_message: Optional[Dict[str, Any]] = None,
                     if key in task.params:
                         behavior[key] = task.params[key]
                 for key in ('enforce_flight_envelope', 'wait_for_all_arrivals',
-                            'air_search_orbit_radius_m'):
+                            'air_search_orbit_radius_m', 'search_strategy'):
                     if key in task.params:
                         behavior[key] = task.params[key]
                 behavior['air_orbit_radius_m'] = task.params.get(
@@ -1696,19 +1696,22 @@ class InteropPlanner(object):
     def reserve_unplanned(self, job_ids):
         """等待依赖或事件的作业仍保留可执行其席位的成员。"""
         from fleet import pid_of
-        from .gate import gate_platform
+        from .gate import gate_platform, prepare_no_go
         from .templates import decompose
         if self.wave_book is not None:
             # A future wave must not pin platforms.  Keeping its candidates
             # reserved would make them idle while the released wave runs.
             job_ids = [jid for jid in job_ids
                        if self.wave_book.is_released(jid)]
+        if not job_ids:
+            return set()
         if not hasattr(self, "_return_candidates"):
             self._return_candidates = {}
+            obstacles = prepare_no_go(self.scenario.constraints)
             for slot in decompose(self.scenario):
                 candidates = self._return_candidates.setdefault(slot.parent_task_id, set())
                 for platform in self.scenario.platforms:
-                    if gate_platform(platform, slot, self.scenario)[0]:
+                    if gate_platform(platform, slot, self.scenario, obstacles)[0]:
                         candidates.add(pid_of(platform.robot_id))
         return set().union(*(self._return_candidates.get(jid, set()) for jid in job_ids))
 

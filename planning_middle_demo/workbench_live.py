@@ -448,13 +448,19 @@ class LiveRun:
         self.paused_sim_s = None
 
     def __call__(self, core, fleet, now):
+        from run_control import stop_requested
         state_file = self.directory / '.live_state.json'
         request_file = self.directory / '.live_request.json'
         if not (self.directory / '.live_scene.json').exists():
             write_json(self.directory / '.live_scene.json', self.scenario)
         snapshot = self._publish(core, fleet, now, state_file)
         deadline = time.monotonic() + self.tick_seconds
-        while self.paused or time.monotonic() < deadline:
+        while self.paused or time.monotonic() < deadline or stop_requested(self.directory):
+            if stop_requested(self.directory):
+                self.stop_requested = True
+                self.paused = False
+                self.paused_sim_s = None
+                break
             if request_file.is_file():
                 request = read_json(request_file)
                 error = None
