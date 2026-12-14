@@ -791,7 +791,8 @@ class MockFleet:
                     functions=((st.get('return_profile') or {}).get('motion') or {}).get('task_function',{})
                     st['_ammo_inventory']=inventory(functions)
                 defaults={'UGV':'upper_missile','TANK':'missile','PLANE':'tracking_left'}
-                selected=requested or defaults.get(getattr(runner.agents.get(pid),'kind',''))
+                selected=requested or defaults.get(
+                    getattr(job['bh_runner'].agents.get(pid),'kind',''))
                 if st['_ammo_inventory'] and selected:
                     if selected not in st['_ammo_inventory']:raise ValueError('平台缺少指定弹药类型：'+selected)
                     st['_ammo_type']=selected;st['ammo']=st['_ammo_inventory'][selected]
