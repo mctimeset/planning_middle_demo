@@ -76,6 +76,29 @@ class ReturnRuntimeTests(unittest.TestCase):
         self.assertGreater(now, RETURN_STALL_TIMEOUT_S)
         self.assertEqual(fleet.return_state['rover_41']['status'], 'returned')
 
+    def test_exhausted_hover_budget_fails_once_and_stops_cleanly(self):
+        from motion_contract import MissionBudget
+        fleet = self.constrained_fleet(kind='QUAV', home=(0.0, 0.0))
+        platform = fleet.platforms['rover_41']
+        platform['_mission_budget'] = MissionBudget(
+            5000, 1, used_path=1, last_end=0, hover_rate_mps=10,
+            airborne=True)
+        fleet.return_state['rover_41'] = dict(
+            status='recovered', stage='air_hold', home=[0.0, 0.0],
+            motion_stopped=True, finished=1)
+
+        for now in range(2, 5):
+            fleet.motion_offsets = {}
+            fleet.step_returns(now, set())
+
+        state = fleet.return_state['rover_41']
+        self.assertEqual(state['status'], 'failed')
+        self.assertEqual(state['reason'], 'mission_path_budget_exceeded')
+        self.assertFalse(fleet.returns_pending())
+        failed = [event for event in fleet.behavior_events
+                  if event['kind'] == 'return_failed']
+        self.assertEqual(len(failed), 1)
+
     def test_reserved_wait_does_not_consume_stall_timeout(self):
         from profile_return import RETURN_STALL_TIMEOUT_S
         fleet = self.constrained_fleet(home=(1000.0, 0.0))

@@ -47,6 +47,10 @@ class MissionBudget:
 
     def pause_until(self, end_s):
         """Advance cooperative waiting; airborne hovering consumes equivalent range."""
+        if self.exhausted:
+            self.last_end = (float(end_s) if self.last_end is None
+                             else max(float(self.last_end), float(end_s)))
+            return
         if self.last_end is not None and self.airborne and self.hover_rate_mps:
             amount=max(0.,float(end_s)-self.last_end)*self.hover_rate_mps
             if self.used_path+amount>self.path_limit+1e-7:

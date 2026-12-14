@@ -28,6 +28,36 @@ RETURN_PROGRESS_M = 1.0
 RETURN_YIELD_CORRIDOR_MARGIN_M = 4.0
 
 
+def _pause_return_budget(fleet, pid, st, state, now):
+    """Advance a hold without letting an exhausted budget break the run loop."""
+    budget = st.get('_mission_budget')
+    if budget is None or budget.exhausted:
+        return True
+    try:
+        budget.pause_until(now)
+        return True
+    except ConstraintViolation as exc:
+        failed = dict(state or {})
+        failed.update(
+            status='failed',
+            home=list(failed.get('home') or fleet.home.get(pid, st.get('pos', (0, 0)))),
+            reason=str(exc),
+            finished=now,
+        )
+        fleet.return_state[pid] = failed
+        st['_motion_v'] = 0.0
+        fleet.behavior_events.append(dict(
+            kind='return_failed',
+            pid=pid,
+            recorded_at_sim_s=now,
+            reason=str(exc),
+            pos=list(st.get('pos') or (0, 0)),
+            z=float(st.get('z') or 0.0),
+            yaw=float(st.get('yaw') or 0.0),
+        ))
+        return False
+
+
 def _check_return_progress(st, state, agent, now):
     position = (agent.x, agent.y, agent.z)
     path = tuple(tuple(point) for point in agent.path)
@@ -321,8 +351,10 @@ def _request_return_yield(fleet, agent, peers, router, now):
                     continue
                 provider.pop('_return_agent', None)
                 provider.pop('_return_watch', None)
-                if provider.get('_mission_budget'):
-                    provider['_mission_budget'].pause_until(now)
+                if not _pause_return_budget(
+                        fleet, blocker.pid, provider,
+                        fleet.return_state.get(blocker.pid), now):
+                    continue
                 passage_next = next((point for point in remaining[1:]
                                      if math.dist(point, remaining[0]) > 1e-6),
                                     tuple(agent.target))
@@ -883,8 +915,7 @@ def step_return(fleet, pid, st, now, reserved):
                       + (float(peer['pos'][1])-float(passage_start[1]))*passage_direction[1]
                       > float(passage_clearance))
         if not peer_terminal and not passed:
-            if st.get('_mission_budget'):
-                st['_mission_budget'].pause_until(now)
+            _pause_return_budget(fleet, pid, st, state, now)
             return True
         fleet.return_state.pop(pid, None)
         st.pop('_return_agent', None)
@@ -895,8 +926,8 @@ def step_return(fleet, pid, st, now, reserved):
             recorded_at_sim_s=now))
         state = None
     if state and state['status'] != 'returning':
-        if state.get('motion_stopped') and st.get('_mission_budget') is not None:
-            st['_mission_budget'].pause_until(now)
+        if state.get('motion_stopped'):
+            _pause_return_budget(fleet, pid, st, state, now)
         return True
     home=tuple(state.get('yield_target') or fleet.home[pid]) if state else fleet.home[pid]
     nav=st.get('_return_nav') or fleet.nav
