@@ -41,6 +41,20 @@ class DisplayRecordTests(unittest.TestCase):
             json.dumps(dict(kind='job_succeeded',sim_s=9,job_id=task)),encoding='utf8')
         return out
 
+    def test_desktop_snapshot_is_only_read_as_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = self.seed(Path(tmp), 'history', 'A')
+            def message(name):
+                return dict(tasks=[dict(task_id='A', name=name)])
+            desktop = out / 'desktop_input.json'
+            desktop.write_text(json.dumps(dict(message=message('desktop'))), encoding='utf8')
+            self.assertEqual(run_record(out)['tasks'][0]['name'], 'desktop')
+            scenario = dict(_meta=dict(interop=dict(message=message('current'))))
+            from workbench_records import read
+            with patch('workbench_records.read', wraps=read) as reader:
+                self.assertEqual(run_record(out, scenario=scenario)['tasks'][0]['name'], 'current')
+                self.assertNotIn(desktop, [call.args[0] for call in reader.call_args_list])
+
     def test_history_uses_task_identity_and_real_timestamps(self):
         with tempfile.TemporaryDirectory() as tmp:
             out=self.seed(Path(tmp),'workbench_20261205_093000_100000','REAL-TASK')
@@ -101,6 +115,20 @@ class DisplayRecordTests(unittest.TestCase):
                 row=catalog['runs'][1]
                 self.assertEqual(row['record']['tasks'][0]['task_id'],'PRIMARY')
                 self.assertEqual(server.run_path(row['id']).parent,a)
+
+    def test_malformed_history_does_not_hide_other_runs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            broken = self.seed(root, 'broken', 'A')
+            (broken / 'report.json').write_text('[1]', encoding='utf8')
+            old = self.seed(root, 'old', 'B')
+            stamp(old, created_at=123)
+            newest = self.seed(root, 'workbench_20261205_093000_100000', 'C')
+            with patch.object(server, 'run_roots', return_value=[root]), \
+                    self.assertLogs(server.__name__, level='WARNING') as logs:
+                catalog = server.Workbench().catalog()
+            self.assertIn('broken', logs.output[0])
+            self.assertEqual([r['id'] for r in catalog['runs']], [newest.name, old.name])
 
     def test_missing_running_and_mismatched_records(self):
         with tempfile.TemporaryDirectory() as tmp:

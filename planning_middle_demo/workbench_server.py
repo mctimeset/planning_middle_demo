@@ -3,7 +3,6 @@ import argparse
 from copy import deepcopy
 from datetime import datetime
 import os
-import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
@@ -97,7 +96,7 @@ SOURCES = {'entry': ROOT.parent / 'README.md',
            'readme': ROOT / 'README_v2.md', 'planner': ROOT / 'planner_v2.py',
            'coordinator': ROOT / 'coordinator_v2.py', 'fleet': ROOT / 'mock_fleet.py',
            'contracts': ROOT / 'contracts_v2.py'}
-WORKBENCH_VERSION = '2026-12-14-multitask-search-v112'
+WORKBENCH_VERSION = '2026-12-15-air-recovery-v113'
 RUN_STOP_GRACE_S = 10
 RUN_STOP_SAVE_GRACE_S = 45
 RUN_KILL_WAIT_S = 2
@@ -405,6 +404,12 @@ def compare_objectives(scenario_key, map_id=None, randomize_tasks=None,
     )
 
 
+def _write_inputs(out, bundle):
+    from workbench_live import write_json
+    write_json(out / 'input_message.json', bundle['message'])
+    write_json(out / 'input_formation.json', bundle['formation'], compact=True)
+
+
 def run_worker(out):
     """Reuse the planner and its exporters; retain every run in a fresh directory."""
     from run_demo_v2 import simulate
@@ -412,6 +417,8 @@ def run_worker(out):
     from chain_trace import ChainRecorder, export_chain
     from run_progress import RunProgress
     from workbench_records import stamp, now, read
+    from workbench_live import write_json
+    from interop.output import sha256_file
     lifecycle=read(out/'run_record.json',{})
     stamp(out,created_at=lifecycle.get('created_at') or now(),
         started_at=lifecycle.get('started_at') or now(),finished_at=None,state='running')
@@ -438,33 +445,15 @@ def run_worker(out):
         from interop.message import parse_message
         from interop.runtime import InteropPlanner, to_v2_dict
         generated_template = desktop_input is None and replay_seed is None
-        if desktop_input is None and config['scenario'] in INTEROP_SCENARIOS:
+        if desktop_input is None:
             message, formation = interop_inputs_for(config['scenario'])
             desktop_input = dict(request=config, message=message, formation=formation)
-        if desktop_input is not None:
-            from desktop_workflow import validate_draft
-            desktop_input, _ = validate_draft(sys.modules[__name__], desktop_input, materialize_inputs=replay_seed is None, place_template=generated_template)
-            from workbench_live import write_json
-            write_json(out / 'desktop_input.json', desktop_input)
-            message_path, formation_path = out / 'input_message.json', out / 'input_formation.json'
-            for path, value in ((message_path, desktop_input['message']), (formation_path, desktop_input['formation'])):
-                path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding='utf-8')
-        elif config['scenario'] in BENCHMARK_SCENARIOS or config['scenario'] in CASES:
-            raw_message, raw_formation = interop_inputs_for(config['scenario'])
-            message_path = out / 'input_message.json'
-            formation_path = out / 'input_formation.json'
-            for path, value in (
-                (message_path, raw_message),
-                (formation_path, raw_formation),
-            ):
-                path.write_text(
-                    json.dumps(value, ensure_ascii=False, indent=2),
-                    encoding='utf-8',
-                )
-        else:
-            message_name, formation_name = INTEROP_PAIRS[config['scenario']]
-            message_path = ROOT / 'interop' / 'scenarios' / message_name
-            formation_path = ROOT / 'interop' / 'scenarios' / formation_name
+        from desktop_workflow import validate_draft
+        desktop_input, _ = validate_draft(sys.modules[__name__], desktop_input,
+            materialize_inputs=replay_seed is None, place_template=generated_template)
+        write_json(out / 'desktop_input.json', desktop_input)
+        _write_inputs(out, desktop_input)
+        message_path, formation_path = out / 'input_message.json', out / 'input_formation.json'
         raw_message = read_json(message_path)
         raw_formation = read_json(formation_path)
         scenario41 = parse_message(raw_message, raw_formation)
@@ -477,9 +466,7 @@ def run_worker(out):
                                 data=scenario)
         custom.progress_callback = progress.plan
         source = message_path
-        inputs = {'message': str(message_path), 'formation': str(formation_path),
-                  'message_sha256': hashlib.sha256(message_path.read_bytes()).hexdigest(),
-                  'formation_sha256': hashlib.sha256(formation_path.read_bytes()).hexdigest()}
+        inputs = {'message': str(message_path), 'formation': str(formation_path)}
         # 融合层样例没有 _meta.sdf；静态地图改由 4.1 编成表的 no_go 约束构造，
         # 行为层（绕障/占位）才在同一张地图上跑，不去猜 simple_city 坐标。
         if config['avoid']:
@@ -491,7 +478,7 @@ def run_worker(out):
         scenario = read_json(source)
         scenario['objective'] = config['objective']
         inputs = {'scenario': str(source),
-                  'scenario_sha256': hashlib.sha256(source.read_bytes()).hexdigest()}
+                  'scenario_sha256': sha256_file(source)}
     # 效果类型注入（T-ASL 规范 §7）：新建演示选择的效果分类写进突击作业
     # 的 _behavior.effect_kind，行为层与评估接口据此走对应判定分支。
     # 4.1 原生突击样例以消息里的 effect 为权威，工作台不覆盖。
@@ -500,7 +487,6 @@ def run_worker(out):
             if job.get('type') == 'assault':
                 bh = job.setdefault('_behavior', {})
                 bh['effect_kind'] = config['effect_kind']
-    content = json.dumps(scenario, ensure_ascii=False, indent=2)
     if custom is None and config['planner'] == 'interop':
         from interop.runtime import planner_from_v2
         custom = planner_from_v2(scenario, objective=scenario.get('objective'))
@@ -512,8 +498,8 @@ def run_worker(out):
     else:
         if scenario41 is not None:
             from motion import MOTION_MODEL
-            seed_path.write_text(json.dumps(dict(scenario=deepcopy(scenario), config=deepcopy(config),
-                history=[], motion_model=MOTION_MODEL), ensure_ascii=False), encoding='utf-8')
+            write_json(seed_path, dict(scenario=scenario, config=config,
+                history=[], motion_model=MOTION_MODEL))
         live = None
         if config.get('live'):
             from workbench_live import LiveRun
@@ -535,13 +521,10 @@ def run_worker(out):
         if scenario41 is not None:
             scenario41 = custom.scenario
     progress.update('reporting')
-    content = json.dumps(scenario, ensure_ascii=False, indent=2)
     if scenario41 is not None:
-        final_bundle = scenario['_meta']['interop']
-        for path, value in ((message_path, final_bundle['message']), (formation_path, final_bundle['formation'])):
-            path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding='utf-8')
-        inputs.update(message_sha256=hashlib.sha256(message_path.read_bytes()).hexdigest(),
-                      formation_sha256=hashlib.sha256(formation_path.read_bytes()).hexdigest())
+        _write_inputs(out, scenario['_meta']['interop'])
+        inputs.update(message_sha256=sha256_file(message_path),
+                      formation_sha256=sha256_file(formation_path))
     if config['planner'] == 'base' and config['objective'] in ('exposure', 'balanced'):
         # 基座历史场景（simple_city/asl_city）没有 constraints，也没有均衡代价；
         # 这两个目标在基座都会退化为完工时间，必须在报告里说明。
@@ -579,7 +562,7 @@ def run_worker(out):
                      'ros2_plan_node.py', 'agent_tasks.md',
                      'agent_tasks.csv', 'agent_tasks.json'):
             if (bundle / name).is_file():
-                (out / name).write_bytes((bundle / name).read_bytes())
+                shutil.copyfile(bundle / name, out / name)
                 plan_files.append(name)
         shutil.rmtree(bundle, ignore_errors=True)
     if scenario41 is not None:
@@ -597,7 +580,7 @@ def run_worker(out):
             SimpleNamespace(**row) for row in evidence['assignments']))
         for name, value in (('planning_history.json', custom.plan_history),
                             ('execution_plan.json', evidence)):
-            (out / name).write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding='utf-8')
+            write_json(out / name, value, compact=name == 'planning_history.json')
             plan_files.append(name)
         report['reference_plan_metrics'] = report['plan_objective_metrics']
         report['plan_objective_metrics'] = evidence['metrics']
@@ -658,6 +641,7 @@ def run_worker(out):
         input_snapshot=SEED_FILE if seed_path.is_file() else 'scenario.json',
         archive_policy='actual_commands_and_feedback',
         imported_case=config['scenario'] in CASES), ensure_ascii=False, indent=2), encoding='utf-8')
+    write_json(out / 'scenario.json', scenario)
     manifest = dict(protocol=report['protocol'], python=sys.version,
                     scenario=str(source),
                     inputs=inputs,
@@ -667,15 +651,13 @@ def run_worker(out):
                         viewer='chain_viewer.html',
                         passed=(chain_summary or {}).get('passed'),
                     ),
-                    scenario_sha256=hashlib.sha256(content.encode()).hexdigest(),
-                    source_scenario_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+                    scenario_sha256=sha256_file(out / 'scenario.json'),
+                    source_scenario_sha256=sha256_file(source),
                     generated_at=datetime.now().astimezone().isoformat(),
                     backend='mock_only', external_integration_verified=False,
                     planner=config['planner'],
                     workbench_config=config, **{k: report[k] for k in
                     ('mode', 'motion', 'avoid', 'behavior', 'max_ticks', 'H', 'K', 'dev_threshold')})
-    from workbench_live import write_json
-    write_json(out/'scenario.json',scenario)
     for name, value in [('report.json', dict(report,exports_pending=False)), ('manifest.json', manifest)]:
         write_json(out/name,value)
     # The complete simulation trace was atomically published before exports.
@@ -820,11 +802,10 @@ def run_path(run_id):
 
 
 def load_run(run_id):
-    from trajectory_v2 import build_replay_data
     out = run_path(run_id)
     scenario, report = read_json(out / 'scenario.json'), read_json(out / 'report.json')
-    trace = [json.loads(line) for line in (out / 'trace.jsonl').read_text(encoding='utf-8').splitlines()
-             if line.strip()]
+    with (out / 'trace.jsonl').open(encoding='utf-8') as stream:
+        trace = [json.loads(line) for line in stream if line.strip()]
     return run_view(run_id, out, scenario, report, trace)
 
 
@@ -1431,12 +1412,24 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
                                  end=r.get('simulated_until_s'), energy=r.get('used_energy'),
                                  settled=r.get('settled'), retries=r.get('retries', 0),
                                  timeouts=r.get('timeouts', 0)))
-            except (OSError, ValueError, KeyError):
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+                logging.getLogger(__name__).warning('跳过无法读取的历史记录 %s (%s)', out.name, error)
                 continue
         runs.sort(key=lambda r:history_order(r['record']),reverse=True)
         default_run=next((r['id'] for r in runs if r['available']),None)
-        return dict(service='planning-middle-workbench/v1',
+        return dict(self.capabilities(),
                     platform_profiles=__import__('interop.platform_profiles',fromlist=['editor_profiles']).editor_profiles(),
+                    default_run=default_run,
+                    interfaces=self.interface_status(),
+                    scenarios=ALL_SCENARIOS,
+                    maps=__import__('workbench_maps', fromlist=['map_catalog']).map_catalog(),
+                    modes=MODES, runs=runs, process=self.status())
+
+    @staticmethod
+    def capabilities():
+        """Keep the launcher's identity check independent of saved runs and map size."""
+        from workbench_browser import templates
+        return dict(service='planning-middle-workbench/v1',
                     app_root=str(ROOT.resolve()), outputs_root=str(OUTPUTS.resolve()),
                     version=WORKBENCH_VERSION,
                     features=dict(planner=True,
@@ -1459,14 +1452,7 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
                                   urban_benchmark_scenarios=True,
                                   map_selection=True,
                                   randomized_task_points=True),
-                    default_run=default_run,
-                    interfaces=self.interface_status(),
-                    scenarios=ALL_SCENARIOS,
-                    maps=__import__(
-                        'workbench_maps', fromlist=['map_catalog']
-                    ).map_catalog(),
-                    templates=__import__('workbench_browser', fromlist=['templates']).templates(sys.modules[__name__]),
-                    modes=MODES, runs=runs, process=self.status())
+                    templates=templates(sys.modules[__name__]))
 
 
 def make_handler(app):
@@ -1505,6 +1491,8 @@ def make_handler(app):
                     return self.send(body, mime)
                 if path == '/api/catalog':
                     return self.send(app.catalog())
+                if path == '/api/capabilities':
+                    return self.send(app.capabilities())
                 if path == '/api/ue5':
                     return self.send(app.ue5.snapshot())
                 if path == '/api/gazebo':
@@ -1545,7 +1533,7 @@ def make_handler(app):
                         query.get('map_id', [None])[0],
                         defer_placement=query.get('defer_placement',['0'])[0]=='1')))
                 if path == '/api/maps':
-                    from workbench_maps import map_catalog
+                    from interop.urban_maps import map_catalog
                     return self.send(map_catalog())
                 if path.startswith('/api/maps/'):
                     from workbench_maps import map_document
@@ -1771,7 +1759,7 @@ def main():
             stamp(args.worker,finished_at=now(),state='error')
             raise
         return
-    OUTPUTS.mkdir(exist_ok=True)
+    OUTPUTS.mkdir(parents=True, exist_ok=True)
     server = None
     tried = []
     ports = [args.port] if args.port == 0 else [args.port + i for i in range(32)]
@@ -1789,10 +1777,13 @@ def main():
             # 保留已有服务及其运行，浏览器仅打开新启动或能力匹配的工作台。
             url = 'http://127.0.0.1:%d' % port
             try:
-                with urlopen(url + '/api/catalog', timeout=2) as response:
+                with urlopen(url + '/api/capabilities', timeout=2) as response:
                     existing = json.load(response)
-                if (not args.lan and existing.get('service') == 'planning-middle-workbench/v1'
+                if (not args.lan and isinstance(existing, dict)
+                        and existing.get('service') == 'planning-middle-workbench/v1'
                         and existing.get('version') == WORKBENCH_VERSION
+                        and existing.get('app_root') == str(ROOT.resolve())
+                        and existing.get('outputs_root') == str(OUTPUTS.resolve())
                         and 'interop_bench_multitask' in (existing.get('templates') or {})
                         and (existing.get('features') or {}).get('planner')
                         and (existing.get('features') or {}).get('ground_road_mode') is True):
@@ -1801,7 +1792,7 @@ def main():
                     webbrowser.open(url + args.open_path)
                     return
                 print(('端口 %d 已有服务，改在下一端口启动本次局域网工作台。' if args.lan
-                       else '端口 %d 上是旧版工作台，改在下一个可用端口启动。') % port,
+                       else '端口 %d 的服务与当前工作台或数据目录不匹配，尝试下一个端口。') % port,
                       flush=True)
             except (OSError, ValueError):
                 print('端口 %d 已被其他程序占用，尝试下一个端口。' % port,

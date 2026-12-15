@@ -1,4 +1,5 @@
 """Exercise workbench input boundaries and HTTP output, without changing old runs."""
+import hashlib
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 import json
@@ -7,6 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import workbench_server as server
@@ -57,6 +59,14 @@ class ConfigTests(unittest.TestCase):
             self.assertTrue((out / 'ros2_plan_node.py').is_file())
             self.assertTrue((out / 'trace.jsonl').is_file())
             self.assertNotIn('事件（', (out / 'summary.txt').read_text(encoding='utf-8'))
+            manifest = json.loads((out / 'manifest.json').read_bytes())
+            for name, expected in [('scenario.json', manifest['scenario_sha256']),
+                                   ('input_formation.json', manifest['inputs']['formation_sha256']),
+                                   ('input_message.json', manifest['inputs']['message_sha256'])]:
+                self.assertEqual(hashlib.sha256((out / name).read_bytes()).hexdigest(), expected, name)
+            for name in ('input_formation.json', 'planning_history.json'):
+                raw = (out / name).read_text(encoding='utf-8')
+                self.assertEqual(raw, json.dumps(json.loads(raw), ensure_ascii=False, separators=(',', ':')))
 
     def test_fitted_patrol_target_crosses_the_patrol_lane(self):
         """The map-scale default target must remain observable from the loop.
@@ -142,10 +152,23 @@ class HttpTests(unittest.TestCase):
         conn.close()
         return result
 
+    def test_capabilities_does_not_scan_history(self):
+        with patch.object(server, 'run_roots', side_effect=AssertionError('history scan')):
+            code, body = self.request('GET', '/api/capabilities')
+        self.assertEqual(code, 200)
+        data = json.loads(body)
+        self.assertEqual(data['outputs_root'], str(server.OUTPUTS.resolve()))
+        self.assertIn('interop_bench_multitask', data['templates'])
+        self.assertNotIn('runs', data)
+
     def test_catalog_and_static(self):
         code, body = self.request('GET', '/api/catalog')
         self.assertEqual(code, 200)
         self.assertIn('runs', json.loads(body))
+        self.assertEqual([m['id'] for m in json.loads(body)['maps']], ['overture_full'])
+        code, maps = self.request('GET', '/api/maps')
+        self.assertEqual(code, 200)
+        self.assertTrue({'overture_full', 'overture_local', 'downtown'} <= {m['id'] for m in json.loads(maps)})
         code, body = self.request('GET', '/')
         self.assertEqual(code, 200)
         html = body.decode()

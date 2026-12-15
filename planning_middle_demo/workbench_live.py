@@ -15,10 +15,11 @@ from interop.templates import decompose
 from workbench_task_editor import editor_task_types, is_editable_task
 
 
-def write_json(path, data):
+def write_json(path, data, *, compact=False):
     temp = path.with_name(path.name + '.' + uuid4().hex + '.tmp')
-    temp.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False), encoding='utf-8')
     try:
+        temp.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False,
+                                   separators=(',', ':') if compact else None), encoding='utf-8')
         # Windows readers can briefly hold a handle that denies replacement.
         for attempt in range(40):
             try:

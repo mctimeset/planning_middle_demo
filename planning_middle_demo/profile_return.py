@@ -927,7 +927,12 @@ def step_return(fleet, pid, st, now, reserved):
         state = None
     if state and state['status'] != 'returning':
         if state.get('motion_stopped'):
-            _pause_return_budget(fleet, pid, st, state, now)
+            if state['status'] in ('returned', 'recovered'):
+                budget = st.get('_mission_budget')
+                if budget:
+                    budget.finish_recovery(now)
+            else:
+                _pause_return_budget(fleet, pid, st, state, now)
         return True
     home=tuple(state.get('yield_target') or fleet.home[pid]) if state else fleet.home[pid]
     nav=st.get('_return_nav') or fleet.nav
@@ -1468,7 +1473,7 @@ def step_return(fleet, pid, st, now, reserved):
                     state['last_airborne_update_s']=motion_base+(k+1)*.1
                     st['_motion_v']=0.0
                     agent.air_v=0.0
-                    if budget:budget.pause_until(now)
+                    if budget:budget.finish_recovery(now)
                 break
             if (not waiting and agent.follow.done and agent.z<1e-8
                     and not state.get('passage_yield')
