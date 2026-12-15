@@ -217,17 +217,17 @@ function makeFrames(data){
   return frames;
 }
 function frame(){if(state.run?.live)return state.liveFrame;return state.frames[Math.min(state.frames.length-1,Math.floor(state.t))];}
-function workerAt(w){
+function workerAt(w,at=state.t){
   const samples=w.samples;let lo=0,hi=samples.length;
-  while(lo<hi){let mid=(lo+hi)>>1;if(samples[mid].t<=state.t)lo=mid+1;else hi=mid;}
+  while(lo<hi){let mid=(lo+hi)>>1;if(samples[mid].t<=at)lo=mid+1;else hi=mid;}
   const prev=samples[lo-1];
   let result=prev?{...prev}:{x:w.start[0],y:w.start[1],z:w.start_z||0,yaw:w.start_yaw||0,battery:w.initial_battery,job:null,last_job:null,status:null,distance:0,t:null};
   const next=samples[lo];
   if(prev&&next&&state.run.report.motion==='real'&&next.t>prev.t&&prev.command===next.command&&['accepted','progress'].includes(prev.status)&&!frame().lost.includes(w.pid)){
-    result=window.ReplayPose.between(prev,next,state.t);
+    result=window.ReplayPose.between(prev,next,at);
   }
   const live = state.livePositions?.get(w.pid);
-  if (live && (state.t >= state.run.live.sim_s - 1e-6 || !samples.length)) {
+  if (live && (at >= state.run.live.sim_s - 1e-6 || !samples.length)) {
     const command = state.run.live.assignments.find(a => a.platform === w.pid);
     const job = command?.id ?? null;
     const phase = job === result.job || !job ? result.phase : null;
@@ -1367,6 +1367,53 @@ function drawMinimap(W,H){
   ctx.restore();
   state.hits.push({type:'fit',x:x0+w/2,y:y0+h/2,w:w,h:h});
 }
+function drawAssaultFire(ctx,P,jobId,structure){
+  if(!structure?.site)return;
+  // 播放速度只延长视觉提示；时间、成员和发射位置仍取自已记录事件。
+  const pace=Math.max(1,Math.min(8,Number(state.speed)||1));
+  const color=structure.effect_kind==='suppress'?'#b45309':structure.effect_kind==='seize'?'#7c3aed':'#ea580c';
+  const [tx,ty]=P(structure.site);
+  const salvos=state.eventRows.filter(row=>(row.job_id||row.event?.job_id)===jobId
+    &&row.event?.kind==='salvo_fired'&&row.sim_s<=state.t+1e-6
+    &&state.t-row.sim_s<=1.8*pace);
+  ctx.save();
+  for(const row of salvos){
+    const age=Math.max(0,(state.t-row.sim_s)/pace),fade=Math.max(0,1-age/1.8);
+    const pids=row.event.pids||[];
+    for(const pid of pids){
+      const worker=state.run.replay.workers.find(w=>w.pid===pid);if(!worker)continue;
+      const pose=workerAt(worker,row.sim_s),[x,y]=P([pose.x,pose.y]);
+      const dx=tx-x,dy=ty-y,length=Math.hypot(dx,dy);
+      if(age<.65&&length>.1){
+        const ux=dx/length,uy=dy/length,offset=Math.min(15,length*.3);
+        const mx=x+ux*offset,my=y+uy*offset,progress=Math.min(1,.3+age/.3);
+        ctx.globalAlpha=fade;ctx.lineCap='round';ctx.setLineDash([]);
+        ctx.beginPath();ctx.moveTo(mx,my);ctx.lineTo(x+dx*progress,y+dy*progress);
+        ctx.strokeStyle='#fff7ed';ctx.lineWidth=6;ctx.stroke();
+        ctx.strokeStyle=color;ctx.lineWidth=2.8;ctx.stroke();
+        const radius=5+4*Math.max(0,1-age/.65);
+        ctx.beginPath();
+        for(let k=0;k<12;k++){
+          const angle=k*Math.PI/6,r=k%2?radius*.4:radius;
+          const px=mx+Math.cos(angle)*r,py=my+Math.sin(angle)*r;
+          if(k)ctx.lineTo(px,py);else ctx.moveTo(px,py);
+        }
+        ctx.closePath();ctx.fillStyle='#fef08a';ctx.fill();ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.stroke();
+      }
+    }
+    if(age>=.15){
+      const pulse=Math.min(1,(age-.15)/1.65);
+      ctx.globalAlpha=.85*(1-pulse);ctx.strokeStyle=color;ctx.lineWidth=2;
+      ctx.setLineDash([]);ctx.beginPath();ctx.arc(tx,ty,5+18*pulse,0,Math.PI*2);ctx.stroke();
+    }
+    if(age<1.2){
+      ctx.globalAlpha=fade;ctx.fillStyle=color;ctx.font='600 12px "Microsoft YaHei"';
+      ctx.fillText('齐射 '+pids.length+' 台 · '+(row.event.rounds||1)+' 发/台',tx+18,ty+30);
+    }
+  }
+  ctx.restore();
+}
+
 function draw(){
   if(!state.run)return;
   clearCoordinateView();
@@ -1829,9 +1876,7 @@ function draw(){
     }
     ctx.restore();state.hits.push({x,y,type:'worker',id:w.pid,r:relevant?13:9});
   }
-  // 机动突击齐射：发射效果。演示口径是桩判定（占位在目标环内且有弹即命中），
-  // 所以这里只画"谁在何时朝目标环开火"，不画弹道、不做落点散布或毁伤推断；
-  // 事件与位置都取自已记录数据（salvo_fired + 该时刻的平台位置）。
+  // 按记录绘制作业环；开火效果在标注之后绘制，保持可见。
   let assaultJobId=assaultInfo?jid:null;
   if(!assaultJobId&&!state.taskWindow){const list=state.run.replay.jobs.filter(j=>j.type==='assault');if(list.length===1)assaultJobId=list[0].job_id;}
   const assaultStruct=assaultJobId?structureFor(assaultJobId):null;
@@ -1848,36 +1893,6 @@ function draw(){
       ctx.beginPath();ctx.arc(tx,ty,obsR*scale,0,Math.PI*2);ctx.stroke();
       ctx.globalAlpha=1;ctx.setLineDash([]);
       if(assaultStruct.observation){const op=P(assaultStruct.observation);ctx.beginPath();ctx.arc(op[0],op[1],3.2,0,Math.PI*2);ctx.fillStyle='#4f7f8f';ctx.fill();}
-      const resolvedRadii=Object.values(assaultStruct.sensor_radii||{}).map(Number).filter(r=>r>0);
-      const missingRadii=Object.keys(assaultStruct.sensor_radius_missing||{});
-      const sensorText=resolvedRadii.length
-        ? Object.entries(assaultStruct.sensor_radii||{}).map(([pid,r])=>no(pid)+' '+num(r,1)+' m').join(' / ')
-        : '未解析数值半径';
-      annotationLabels.push({text:'目标环 R='+num(ring/scale,0)+' · 观察环 R='+num(obsR,0)
-        +($('#show-sensor-range').checked?' · 探测 '+sensorText
-          +(missingRadii.length?' · 缺失 '+missingRadii.length+' 台':''):'')
-        +'（任务参数）',x:tx,y:ty+ring+16,color:'#7c6a55',priority:false});
-    }
-    const salvos=state.eventRows.filter(e=>e.job_id===assaultJobId&&e.event?.kind==='salvo_fired'&&e.sim_s<=state.t+1e-6);
-    for(const e of salvos){
-      const age=state.t-e.sim_s;if(age>1.6)continue;
-      const fade=Math.max(0,1-age/1.6),pids=e.event.pids||[],rounds=e.event.rounds||1;
-      for(const pid of pids){
-        const w=state.run.replay.workers.find(x=>x.pid===pid);if(!w)continue;
-        const s=workerAt(w),[x0,y0]=P([s.x,s.y]);
-        if(age<=.35){
-          const f=Math.max(.12,Math.min(1,age/.35)),xm=x0+(tx-x0)*f,ym=y0+(ty-y0)*f;
-          ctx.globalAlpha=fade;ctx.strokeStyle=color;ctx.lineWidth=2.6;ctx.lineCap='round';
-          ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(xm,ym);ctx.stroke();
-          ctx.beginPath();ctx.arc(x0,y0,3+6*(1-age/.35),0,Math.PI*2);ctx.fillStyle='#fff7ed';ctx.fill();
-          ctx.lineWidth=1.5;ctx.stroke();ctx.globalAlpha=1;
-        }
-      }
-      if(age>=.28){
-        const k=Math.min(1,(age-.28)/.9);ctx.globalAlpha=.85*(1-k);ctx.strokeStyle=color;ctx.lineWidth=2*(1-k*.6);
-        ctx.beginPath();ctx.arc(tx,ty,4+14*k,0,Math.PI*2);ctx.stroke();ctx.globalAlpha=1;
-      }
-      if(age<.9){ctx.globalAlpha=fade;ctx.fillStyle=color;ctx.font='600 12px "Microsoft YaHei"';ctx.fillText('齐射 '+pids.length+' 台 · '+rounds+' 发/台',tx+18,ty+30);ctx.globalAlpha=1;}
     }
     ctx.restore();
   }
@@ -1908,6 +1923,7 @@ function draw(){
     line(outline,'#583c91',4);
   }
   for(const l of workerLabels)placeLabel(l.text,l.x,l.y,l.color,true,!!l.small);for(const l of [...annotationLabels,...jobLabels])placeLabel(l.text,l.x,l.y,l.color,l.priority,l.small);
+  if(assaultStruct&&$('#show-behaviors').checked)drawAssaultFire(ctx,P,assaultJobId,assaultStruct);
   if(jid&&!holdInfo&&$('#show-landmarks').checked){const job=state.run.replay.jobs.find(j=>j.job_id===jid),[x,y]=P(job.pos);if(inView(x,y)){const label=(job.landmark||'').split('（')[0];if(label)placeLabel(label,x,y+20,'#8b9e8a');}}
   if($('#show-landmarks').checked)for(const l of mapGeometry('landmarks')){if(!l.pose)continue;const [x,y]=P(l.pose);if(!inView(x,y))continue;const missing=l.missing_geometry;ctx.strokeStyle=missing?'#a77a52':'#947b42';ctx.lineWidth=1.3;ctx.setLineDash(missing?[3,3]:[]);ctx.beginPath();ctx.arc(x,y,missing?7:3,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);if($('#show-labels').checked)placeLabel(landmarkName(l),x,y,'#796b4d',false,true);}
   drawMapKeyPoints(ctx,P,inView,placeLabel);
