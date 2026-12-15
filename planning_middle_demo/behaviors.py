@@ -424,6 +424,7 @@ class PatrolBehavior(Behavior):
         self.ground_route_perimeters = {}
         self.ground_route_spacing = {}
         self.ground_route_arc = {}
+        self.ground_route_entries = {}
         self._ground_route_blocked = {}
         self.cooperative_waiting_pids = set()
         self.cooperative_hold_targets = {}
@@ -972,6 +973,7 @@ class PatrolBehavior(Behavior):
         self.ground_routes = {}
         self.ground_route_insets = {}
         self.ground_route_perimeters = {}
+        self.ground_route_entries = {}
         self._ground_route_blocked = {}
         if not self.continuous or len(self.loop) < 3:
             return
@@ -1120,9 +1122,18 @@ class PatrolBehavior(Behavior):
                     corner = order
             else:
                 corner = order
-            self.idx[pid] = int(
-                round(corner * len(route) / float(max(1, len(group))))
-            ) % len(route)
+            ground = self.patrol_groups.get('ground', [])
+            if pid in ground:
+                phase = ground.index(pid) / float(max(1, len(ground)))
+                perimeter = self.ground_route_perimeters[pid]
+                entry = min(range(len(route)), key=lambda i:
+                    abs(arc[i] / max(perimeter, 1e-9) - phase))
+                self.idx[pid] = (entry - 1) % len(route)
+                self.ground_route_entries[pid] = route[entry]
+            else:
+                self.idx[pid] = int(
+                    round(corner * len(route) / float(max(1, len(group))))
+                ) % len(route)
             if blocked or repaired or simplified or not topology['valid']:
                 self.emit('ground_patrol_route_adjusted', pid=pid,
                           inset_m=round(inset, 2),
@@ -1136,6 +1147,7 @@ class PatrolBehavior(Behavior):
                           for point in route]
                     for pid, route in self.ground_routes.items()},
             insets_m=dict(self.ground_route_insets),
+            entry_points=dict(self.ground_route_entries),
             spacing_m=dict(self.ground_route_spacing),
             blocked_segments=dict(self._ground_route_blocked),
             topology={
@@ -1991,13 +2003,13 @@ class PatrolBehavior(Behavior):
         return min(distance(pose, point) for point in route) <= tolerance
 
     def _update_patrol_arrival(self, poses, t):
-        """Start the lap clock once every member can actually patrol.
-
-        The old gate waited for every platform to *visit a checkpoint*.  A
-        single blocked ground checkpoint therefore held the three members
-        that had already arrived in the cooperative wait branch forever, and
-        the whole job reported 0 progress for the remaining window.
-        """
+        """Start the lap after ground members reach their distributed entries."""
+        # Enter at each ground member's assigned arc station. Releasing the
+        # lap merely because everyone passed the nearest edge erased spacing.
+        if any(not self.visits.get(pid) and distance(
+                poses[pid], self.effective_target(pid, point)) > 14.0
+                for pid, point in self.ground_route_entries.items()):
+            return
         if self._patrol_wait_started_at is None and any(self.visits.values()):
             self._patrol_wait_started_at = t
         reason = None
@@ -2115,11 +2127,9 @@ class PatrolBehavior(Behavior):
             return route[(index + 1) % count]
         if pid not in self.air_routes:
             if self.continuous and self.ground_routes.get(pid):
-                # A hovering member can stop at its assigned first checkpoint.
-                # Projecting onto the nearest leg during approach sends it
-                # around the loop while the arrival check waits elsewhere.
-                if (self.phase == '机动'
-                        and self.platform_caps.get(pid, {}).get('kind') == 'QUAV'):
+                # Approach the assigned entry before projecting onto the loop;
+                # otherwise nearby departures all join the same closest edge.
+                if self.phase == '机动':
                     return route[(index + 1) % count]
                 return self._ground_patrol_lookahead(pid, pose, route)
             # Discrete (teleport / single-checkpoint) patrol still requires
@@ -2602,43 +2612,35 @@ class PatrolBehavior(Behavior):
         return start
 
     def _spacing_speed(self, poses):
-        """比较各车在各自可执行环上的归一化进度，领先的车减速等队形。
-
-        Ground platforms now patrol per-class loops with different insets, so
-        arc length on the shared polygon is no longer comparable.  Normalise
-        by each platform's own loop length; the 4 m spacing tolerance keeps
-        the original gentle queueing behaviour.
-        """
-        group = self.patrol_groups.get('ground', [])
-        progress = {}
-        perimeter = {}
+        """Keep cyclic coverage gaps; slow a follower that closes on its leader."""
+        required = int(self.params.get('cycles', 1))
+        group = [pid for pid in self.patrol_groups.get('ground', [])
+                 if self.cycles.get(pid, 0) < required]
+        if len(group) < 2:
+            return {pid: 1.0 for pid in group}, {}
+        progress, perimeters = {}, {}
         for pid in group:
             route = self.ground_routes.get(pid) or self.loop
-            count = max(1, len(route))
-            index = self.idx.get(pid, 0) % count
-            start = route[index]
-            end = route[(index + 1) % count]
-            dx, dy = end[0] - start[0], end[1] - start[1]
-            length2 = dx * dx + dy * dy
-            x, y = poses[pid][:2]
-            projection = (
-                max(0.0, min(1.0, ((x - start[0]) * dx
-                                   + (y - start[1]) * dy) / length2))
-                if length2 > 1e-12 else 0.0)
-            progress[pid] = (
-                float(self.cycles.get(pid, 0))
-                + (index + projection) / float(count))
-            perimeter[pid] = self.ground_route_perimeters.get(
-                pid,
-                (getattr(self, 'loop_distances', [1.0]) or [1.0])[-1])
-        if not progress:
-            return {}, {}
-        slowest = min(progress.values())
-        ground_scale = {}
-        for pid in group:
-            lag = max(0.0, (progress[pid] - slowest) * perimeter[pid])
-            ground_scale[pid] = max(0.65, 1.0 - max(0.0, lag - 4.0) / 24.0)
-        return ground_scale, {}
+            arc = self._route_arc_list(pid, route)
+            perimeter = (self.ground_route_perimeters.get(pid)
+                         or arc[-1] + distance(route[-1], route[0]))
+            perimeters[pid] = max(perimeter, 1e-9)
+            projection = self._project_patrol_arc(
+                pid, poses[pid], route, arc, perimeters[pid])
+            progress[pid] = (projection[3] / perimeters[pid]) % 1.0
+        ordered = sorted(group, key=lambda pid: (progress[pid], pid))
+        scales = {}
+        for index, pid in enumerate(ordered):
+            leader = ordered[(index + 1) % len(ordered)]
+            gap = progress[leader] - progress[pid]
+            if index == len(ordered) - 1:
+                gap += 1.0
+            desired = perimeters[pid] / len(ordered)
+            tolerance = max(4.0, desired * .05)
+            gap_m = max(0.0, gap) * perimeters[pid]
+            scales[pid] = max(.35, min(1.0,
+                gap_m / max(1.0, desired - tolerance)))
+        return scales, {}
 
     def _observe_target(self, poses):
         target = self.params.get('observation_target')
@@ -2782,7 +2784,7 @@ class PatrolBehavior(Behavior):
         self.visits[new_pid] = self.visits.pop(old_pid, [])
         for routes in (self.ground_routes, self.air_routes,
                        self.ground_route_insets, self.ground_route_perimeters,
-                       self._ground_route_blocked):
+                       self._ground_route_blocked, self.ground_route_entries):
             if old_pid in routes:
                 routes[new_pid] = routes.pop(old_pid)
         for table in (self.air_route_phases, self.air_route_arcs,
