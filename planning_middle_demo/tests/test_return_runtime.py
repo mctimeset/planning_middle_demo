@@ -76,7 +76,7 @@ class ReturnRuntimeTests(unittest.TestCase):
         self.assertGreater(now, RETURN_STALL_TIMEOUT_S)
         self.assertEqual(fleet.return_state['rover_41']['status'], 'returned')
 
-    def test_exhausted_hover_budget_fails_once_and_stops_cleanly(self):
+    def test_completed_air_recovery_does_not_resume_hover_charges(self):
         from motion_contract import MissionBudget
         fleet = self.constrained_fleet(kind='QUAV', home=(0.0, 0.0))
         platform = fleet.platforms['rover_41']
@@ -92,12 +92,61 @@ class ReturnRuntimeTests(unittest.TestCase):
             fleet.step_returns(now, set())
 
         state = fleet.return_state['rover_41']
-        self.assertEqual(state['status'], 'failed')
-        self.assertEqual(state['reason'], 'mission_path_budget_exceeded')
+        self.assertEqual(state['status'], 'recovered')
+        self.assertEqual(platform['_mission_budget'].used_path, 1)
+        self.assertEqual(platform['_mission_budget'].last_end, 4)
+        self.assertIsNone(platform['_mission_budget'].exhausted)
         self.assertFalse(fleet.returns_pending())
         failed = [event for event in fleet.behavior_events
                   if event['kind'] == 'return_failed']
-        self.assertEqual(len(failed), 1)
+        self.assertEqual(len(failed), 0)
+
+    def test_active_air_return_budget_exhaustion_still_fails_once(self):
+        from motion_contract import MissionBudget
+        fleet = self.constrained_fleet(kind='QUAV', home=(100.0, 0.0))
+        platform = fleet.platforms['rover_41']
+        platform['_mission_budget'] = MissionBudget(
+            5000, 1, used_path=1, last_end=0, hover_rate_mps=10,
+            airborne=True)
+        for now in range(1, 5):
+            fleet.motion_offsets = {}
+            fleet.step_returns(now, set())
+        state = fleet.return_state['rover_41']
+        self.assertEqual(state['status'], 'failed')
+        self.assertEqual(state['reason'], 'mission_path_budget_exceeded')
+        self.assertFalse(fleet.returns_pending())
+        self.assertEqual(sum(e['kind']=='return_failed' for e in fleet.behavior_events), 1)
+        self.assertFalse(any(e['kind']=='return_completed' for e in fleet.behavior_events))
+
+    def test_real_air_recovery_stays_complete_and_can_resume_accounting(self):
+        from motion_contract import MissionBudget
+        fleet = self.constrained_fleet(kind='QUAV')
+        platform = fleet.platforms['rover_41']
+        budget = MissionBudget(5000, 1000, last_end=0,
+                               hover_rate_mps=18, airborne=True)
+        platform['_mission_budget'] = budget
+        for now in range(1, 100):
+            fleet.motion_offsets = {}
+            fleet.step_returns(now, set())
+            if not fleet.returns_pending():
+                break
+        self.assertEqual(fleet.return_state['rover_41']['status'], 'recovered')
+        completed = dict(fleet.return_state['rover_41'])
+        used = budget.snapshot()
+        pose = fleet._pose(platform)
+        event_count = len(fleet.behavior_events)
+        for now in range(now+1, 601):
+            fleet.motion_offsets = {}
+            fleet.step_returns(now, set())
+        self.assertEqual(fleet.return_state['rover_41'], completed)
+        self.assertEqual(budget.snapshot(), used)
+        self.assertEqual(budget.last_end, 600)
+        self.assertEqual(fleet._pose(platform), pose)
+        self.assertEqual(len(fleet.behavior_events), event_count)
+        # A later assignment resumes at its own tick, retaining prior usage.
+        budget.charge(601, pose, (pose[0]+1, *pose[1:]))
+        self.assertAlmostEqual(budget.used_path, used['used_path_m']+1)
+        self.assertAlmostEqual(budget.used_time, used['used_time_s']+1)
 
     def test_reserved_wait_does_not_consume_stall_timeout(self):
         from profile_return import RETURN_STALL_TIMEOUT_S

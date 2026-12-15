@@ -62,6 +62,11 @@ class MissionBudget:
         else:
             self.last_end = max(float(self.last_end), float(end_s))
 
+    def finish_recovery(self, end_s):
+        """Advance a closed recovery endpoint without simulating more flight."""
+        self.last_end = (float(end_s) if self.last_end is None
+                         else max(float(self.last_end), float(end_s)))
+
     def snapshot(self):
         return dict(used_time_s=self.used_time, used_path_m=self.used_path, actual_path_m=self.actual_path_m, hover_path_m=self.hover_path_m,
                     remaining_time_s=max(0.0, self.time_limit-self.used_time),
