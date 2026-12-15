@@ -50,6 +50,27 @@ class ReconSweepFlowTests(unittest.TestCase):
         self.assertFalse(b.search_arrivals)
         self.assertEqual(out['loiter_radius'], {})
 
+    def test_completed_sweep_keeps_pursuing_missed_cells(self):
+        b, _ = self.make_behavior()
+        pid = 'a'
+        route = b.sweep_routes[pid]
+        b.sweep_indices[pid] = len(route)-1
+        missed = min(q for q in b.cells if b.sector[q] == pid)
+        b.unknown = {missed}
+        b.claimed = {p: None for p in b.pids}
+        self.assertEqual(b._sweep_target(pid, (*route[-1], 0)), missed)
+        # Leaving the last endpoint to fill a gap must not restart that leg.
+        self.assertEqual(b._sweep_target(pid, (route[-1][0], 0, 0)), missed)
+        self.assertEqual(b.sweep_indices[pid], len(route))
+
+    def test_sweep_advances_at_the_coordinated_safe_waypoint(self):
+        b, _ = self.make_behavior()
+        first = b.sweep_routes['a'][0]
+        safe = [first[0], first[1]+12]
+        b.set_effective_target('a', first, safe)
+        self.assertEqual(b._sweep_target('a', (*safe, 0)), b.sweep_routes['a'][1])
+        self.assertEqual(b.sweep_indices['a'], 1)
+
     def test_unobservable_target_never_produces_a_location(self):
         b, _ = self.make_behavior(tracking=True)
         b.search_arrivals = {'a': 0, 'b': 0}

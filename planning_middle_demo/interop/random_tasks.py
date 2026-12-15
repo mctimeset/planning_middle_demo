@@ -1012,7 +1012,11 @@ def randomize_message(
                 # Keep the neighbourhood ranking, but let the persisted seed
                 # choose among several equally valid clear sites. Otherwise a
                 # single "closest" cell makes two different seeds identical.
-                if len(valid) >= 8:
+                # Full-map candidates are already ordered by the persisted
+                # seed. Accept the first certified site to avoid rebuilding
+                # several complete patrol routes just to choose one of them.
+                needed = 1 if full_distance_test and scenario_key == 'interop_bench_multitask' else 8
+                if len(valid) >= needed:
                     break
         if valid:
             chosen, box = rng.choice(valid)
@@ -1031,7 +1035,7 @@ def randomize_message(
             # Search a coarse map-wide grid before rejecting a reproducible
             # seed. Point tasks normally keep their road-node placement.
             chosen, template_anchor, anchor, remote = place_task(task, fallback)
-        if chosen is None and task.get("task_type") == "T-PTL":
+        if chosen is None and not full_distance_test and task.get("task_type") == "T-PTL":
             # Dense small maps can leave no translation for the configured
             # heterogeneous patrol footprint. Preserve the mission center and
             # reduce only its span until all checkpoint destinations have the

@@ -24,24 +24,32 @@ class BenchmarkScenarioTests(unittest.TestCase):
         message, _ = server.interop_inputs_for(key)
         self.assertEqual(message, server.interop_inputs_for(key)[0])
         self.assertEqual(raw, build_suite()[key].message)
-        areas = {'T-SEC': ('defense_area', 126, 126),
-                 'T-PTL': ('patrol_area', 168, 126),
-                 'T-RCN': ('area', 196, 168)}
+        from interop.demo_defaults import default_span_m, TASK_FLEETS
+        areas = {'T-SEC': 'defense_area', 'T-PTL': 'patrol_area', 'T-RCN': 'area'}
         for source, task in zip(raw['tasks'], message['tasks']):
-            self.assertEqual(task['min_units'], source['min_units'])
+            self.assertEqual(task['min_units'], sum(TASK_FLEETS[task['task_type']].values()))
             if task['task_type'] not in areas:
                 self.assertEqual(task['target'], source['target'])
                 continue
-            field, width, height = areas[task['task_type']]
+            field = areas[task['task_type']]
             polygon = task['target'][field]
             x0, y0, x1, y1 = bbox(polygon)
-            self.assertEqual((x1-x0, y1-y0), (width, height))
+            self.assertAlmostEqual(max(x1-x0, y1-y0), default_span_m(task['task_type']), places=5)
             self.assertEqual(polygon_centroid(polygon),
                              polygon_centroid(source['target'][field]))
         recon = next(t for t in message['tasks'] if t['task_type'] == 'T-RCN')
         self.assertEqual(recon['params']['platform_mix']['counts'], {'QUAV': 4})
         self.assertEqual(recon['params']['search_strategy'], 'parallel_sweep')
         self.assertEqual(len(recon['params']['search_points']), 4)
+        self.assertTrue(recon['params']['enforce_flight_envelope'])
+        import containment_geom as geom
+        security = next(t for t in message['tasks'] if t['task_type'] == 'T-SEC')
+        for intruder, gate in zip(security['params']['intruders'], security['params']['gates']):
+            fraction = geom.first_entry_fraction(security['target']['defense_area'],
+                                                 intruder['start'], intruder['goal'])
+            self.assertIsNotNone(fraction)
+            crossing = [a+fraction*(b-a) for a,b in zip(intruder['start'], intruder['goal'])]
+            self.assertLess(math.dist(crossing, gate['point']), 1e-5)
 
     def test_full_map_followup_tasks_have_time_after_the_first_wave(self):
         import workbench_server as server

@@ -4910,10 +4910,11 @@ class AreaReconBehavior(ReconBehavior):
             return self._next_cell(pid, pose) or pose[:2]
         index = self.sweep_indices[pid]
         tolerance = max(2.0, min(10.0, self.sensor_radii[pid]*.15))
-        if distance(pose, route[index]) <= tolerance:
-            index = min(index+1, len(route)-1)
+        if (index < len(route)
+                and distance(pose, self.effective_target(pid, route[index])) <= tolerance):
+            index += 1
             self.sweep_indices[pid] = index
-        if index == len(route)-1 and distance(pose, route[index]) <= tolerance:
+        if index >= len(route):
             # Only actual sensing clears cells. Revisit remaining cells after
             # the planned sweep, including cells missed during obstacle detours.
             return self._next_cell(pid, pose) or pose[:2]

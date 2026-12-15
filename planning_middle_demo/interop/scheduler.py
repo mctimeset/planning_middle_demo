@@ -223,7 +223,7 @@ class Planner(object):
                 back_m=math.dist(end,home)*self.scenario.cell_size_m
                 back_risk=self.cost_model.path_risk(platform,[(end[0]*self.scenario.cell_size_m,end[1]*self.scenario.cell_size_m),
                     (home[0]*self.scenario.cell_size_m,home[1]*self.scenario.cell_size_m)],platform.speed_mps,0,(0,0))
-            wait_s=max(0.0,start_s-state.free_s-travel_s)
+            wait_s=self._wait_seconds(state, travel_s, start_s)
             wait_path,_=self._synchronization_wait_cost(platform,wait_s)
             energy=self.cost_model.energy(platform,travel_m+back_m+wait_path,end_s-start_s)
             risk+=back_risk
@@ -263,7 +263,7 @@ class Planner(object):
             completion = self.task_completion.get(subtask.parent_task_id, 0.0)
             self.task_completion[subtask.parent_task_id] = max(completion, end_s)
 
-            wait_s = max(0.0,start_s-state.free_s-travel_s)
+            wait_s = self._wait_seconds(state, travel_s, start_s)
             wait_path_m, wait_time_s = self._synchronization_wait_cost(
                 platform, wait_s)
             state.free_s = end_s
@@ -340,6 +340,12 @@ class Planner(object):
     # ------------------------------------------------------------------
     def _platform(self, unit_id: str) -> Optional[Platform]:
         return self.scenario.platform_map.get(unit_id)
+
+    def _handoff_units(self, parent_id):
+        meta = self.scenario.meta or {}
+        now = float(meta.get('snapshot_sim_s', 0.0))
+        return {unit for unit in meta.get('handoff_units_by_task', {}).get(parent_id, ())
+                if unit in self.states and self.states[unit].free_s <= now + EPS}
 
     def _has_recovery_site(self, platform):
         # Quadrotors hover on return; every remaining platform needs no pad.
@@ -429,6 +435,15 @@ class Planner(object):
                 matrix = [row[:] for row in screened]
                 for row, column in rejected_cells:
                     matrix[row][column] = BIG_COST
+                reuse = self._handoff_units(parent_id)
+                if reuse:
+                    # Feasibility remains in the original matrix. Among feasible
+                    # matches, prefer released members before comparing route costs.
+                    scale = max([abs(c) for row in matrix for c in row if c < BIG_COST] or [1.0])
+                    matrix = [[(cost / max(1.0, scale) / (len(group)+1)
+                                + (platforms[col].unit_id not in reuse))
+                               if cost < BIG_COST else BIG_COST
+                               for col, cost in enumerate(row)] for row in matrix]
                 pairs = [(row, column) for row, column in
                          self._diverse_group_pairs(matrix, platforms)
                          if matrix[row][column] < BIG_COST]
@@ -696,6 +711,8 @@ class Planner(object):
                 limit = min(len(columns), max(4, count + 1))
                 pool_by_class[kind] = set(
                     sorted(columns, key=proximity)[:limit])
+                pool_by_class[kind].update(c for c in columns
+                    if platforms[c].unit_id in self._handoff_units(group[0].parent_task_id))
             return [
                 tuple(sorted(pool_by_class[item.pinned_class]))
                 for item in group
@@ -711,6 +728,8 @@ class Planner(object):
             pool.update(sorted(columns, key=proximity)[:2])
         target_size = max(len(group) + 2, len(by_class) * 2)
         pool.update(sorted(range(len(platforms)), key=proximity)[:target_size])
+        pool.update(c for c, p in enumerate(platforms)
+                    if p.unit_id in self._handoff_units(group[0].parent_task_id))
         columns = tuple(sorted(pool))
         rows = []
         for _item in group:
@@ -736,6 +755,13 @@ class Planner(object):
             from .fused_parameters import hover_rate
             return (wait_s*hover_rate(platform.motion_spec) if getattr(platform,'altitude_m',0)>0 else 0.), 0.0
         return wait_s*platform.speed_mps, wait_s
+
+    def _wait_seconds(self, state, travel_s, start_s):
+        # The live snapshot already deducted past consumption from the budget.
+        # Charge only waiting that can occur after this snapshot was taken.
+        available = max(state.free_s, float(
+            (self.scenario.meta or {}).get('snapshot_sim_s', 0.0)))
+        return max(0.0, start_s-available-travel_s)
 
     def _task_movement_distance(self, subtask: Subtask,
                                 platform: Platform, duration_s: float,
@@ -944,7 +970,7 @@ class Planner(object):
             back_motion=self._motion_plan(back.path,platform,motion.final_heading,max(platform.speed_mps,.1))
         except NoRouteError as exc:
             return False,('RETURN_NO_ROUTE',str(exc))
-        wait=max(0.0,start_s-state.free_s-travel_s)
+        wait=self._wait_seconds(state, travel_s, start_s)
         wait_path_m,wait_time_s=self._synchronization_wait_cost(
             platform,wait)
         work_distance=wait_path_m+self._task_movement_distance(
@@ -1071,7 +1097,7 @@ class Planner(object):
             (target_start[0] * scale, target_start[1] * scale))
         home=platform.motion_spec.get('home_position',platform.position)
         back_estimate=math.dist(target_end,home)*scale
-        wait_s=max(0.0,start_s-state.free_s-travel_s)
+        wait_s=self._wait_seconds(state, travel_s, start_s)
         wait_path,_=self._synchronization_wait_cost(platform,wait_s)
         energy = self.cost_model.energy(platform, travel_m+back_estimate+wait_path, duration_s)
         risk+=self.cost_model.path_risk(platform,[],platform.speed_mps,wait_s,start_m)
@@ -1182,6 +1208,8 @@ class Planner(object):
         # for a bounded batch and stop once that batch contains a usable seat.
         # A failed batch widens the search, so feasibility is unchanged.
         screened.sort(key=lambda item: (
+            bool(self._handoff_units(subtask.parent_task_id)) and
+                item[1] not in self._handoff_units(subtask.parent_task_id),
             item[0] + self._platform_suitability_penalty(subtask, item[2]),
             item[1],
         ))
@@ -1195,7 +1223,9 @@ class Planner(object):
                     rejects[platform.unit_id] = reject
                     continue
                 batch.append((candidate, platform))
-            batch.sort(key=lambda item: (item[0][0], item[0][1]))
+            reuse = self._handoff_units(subtask.parent_task_id)
+            batch.sort(key=lambda item: (bool(reuse) and item[1].unit_id not in reuse,
+                                        item[0][0], item[0][1]))
             for candidate, platform in batch:
                 ok, reject = self._confirm_candidate(
                     subtask, platform, candidate)
