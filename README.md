@@ -22,6 +22,30 @@
 - [UE5运动指令TCP接口说明](UE5运动指令TCP接口说明.md)
 - [UE5新版运动指令适配说明](UE5新版运动指令适配说明_20261210.md)
 
+## 同事更新代码
+
+首次使用建议安装 Git 和 Python 3，用 Git 克隆项目：
+
+```powershell
+git clone https://github.com/mctimeset/planning_middle_demo.git
+cd planning_middle_demo
+```
+
+以后 Windows 用户双击仓库根目录的 **`更新代码.cmd`**，成功后重新双击 **`planning_middle_demo/启动工作台.cmd`**，使用新打开的浏览器页面。更新源码不会让已经运行的旧服务自动加载新代码；重新启动前先结束正在执行的任务。
+
+Linux 可在仓库根目录运行 `python3 planning_middle_demo/tools/update_checkout.py`，更新后使用 `sh planning_middle_demo/启动工作台.sh` 重新启动。
+
+已有 Git 副本的同事可先执行一次以下命令，取得新的双击更新入口；Linux 用户也可以一直使用这些命令：
+
+```sh
+git switch main
+git pull --ff-only origin main
+```
+
+双击入口只更新干净的 `main` 分支。本地有未提交修改、未跟踪文件或未上传提交时会停止，保留本地工作；请先提交或另存，再人工核对。更新不删除运行记录和缓存，也不自动更新本地原生加速库。需要重建加速库时参见下文“多任务计算加速”。
+
+直接下载 ZIP 的目录不能执行 `git pull`；建议另行 Git 克隆一份，保留原目录和运行数据。克隆后第一次即可使用更新入口。
+
 ## 启动
 
 安装 Python 3 后，在仓库根目录执行：
