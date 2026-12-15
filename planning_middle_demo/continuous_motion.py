@@ -55,8 +55,12 @@ def segment_checker(router, platform, peers=(), allow_departure=False):
             getattr(platform, 'kind', 'UGV'))
     air = kind in ('PLANE', 'QUAV')
     altitude = float(getattr(platform, 'z', getattr(platform, 'altitude_m', 0.0)))
+    turn_router = (router.profile_router(platform)
+                   if router is not None and not air
+                   and getattr(router, '_scenario', None) is not None
+                   and router._scenario.meta.get('ground_turn_clearance') else None)
 
-    def free(a, b):
+    def static_free(a, b):
         if router is not None and hasattr(router, 'profile_segment_free'):
             if not router.profile_segment_free(a, b, platform, altitude, altitude):
                 return False
@@ -64,6 +68,13 @@ def segment_checker(router, platform, peers=(), allow_departure=False):
                 threats = router.air_threats if air else router.ground_threats
                 if router._segment_hits_threat(a, b, threats):
                     return False
+        return True
+
+    def free(a, b):
+        if not static_free(a, b):
+            return False
+        if turn_router is not None and not turn_router.segment_free(a, b):
+            return False
         if peers:
             from traffic_contract import _peer_segment_free
             return _peer_segment_free(platform, a, b, peers,
@@ -71,6 +82,7 @@ def segment_checker(router, platform, peers=(), allow_departure=False):
         return True
     from motion_contract import flight_bounds
     free.flight_bounds = flight_bounds(router, platform) if air else None
+    free.static_free = static_free
     return free
 
 
@@ -370,6 +382,18 @@ def advance(agent, dt, wanted, segment_free=None, context=None):
         previous = getattr(agent, '_curve_signature', None)
         on_reference = (legs and previous is not None and math.dist(
             legs[agent._curve_leg].pose(agent._curve_s)[:2], (agent.x, agent.y)) < 1e-7)
+        # Braking on the old certificate changes the splice origin. A leg
+        # certified from the requested origin need not be clear from here.
+        # Stop on the old reference and ask the caller for a fresh route.
+        static_free = getattr(segment_free, 'static_free', None)
+        if static_free is not None and not static_free(points[0], points[1]):
+            if on_reference and agent.ground_v > 1e-8:
+                _brake_on_curve(agent, dt)
+            elif agent.ground_v > 1e-8:
+                _brake(agent, limits, dt)
+            if agent.ground_v <= 1e-8:
+                agent.replan_after_stop = True
+            return
         if (on_reference and previous[1] == context
                 and _reuse_prefix(agent, points, indices, segment_free)):
             agent._curve_signature = signature

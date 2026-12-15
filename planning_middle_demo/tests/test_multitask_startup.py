@@ -18,6 +18,29 @@ from traffic_contract import Traffic, TrafficConflict
 
 
 class MultitaskStartupTests(unittest.TestCase):
+    def test_small_distant_station_update_skips_discarded_global_plan(self):
+        from behavior_runtime import AgentState
+        runner = BehaviorRunner.__new__(BehaviorRunner)
+        runner.enforce_profiles = True
+        runner.continuous = False
+        runner.time = 20
+        runner.dynamic_replan_interval_s = 1
+        runner.behavior = SimpleNamespace(kind='keep', set_effective_target=lambda *args: None)
+        runner.nav = SimpleNamespace(route_router=SimpleNamespace(
+            profile_segment_free=lambda *args: True))
+        actor = AgentState('a', 0, 0, kind='UGV', speed=5,
+            path=[[0,0],[1000,0]], target=[1000,0])
+        actor.follow = SimpleNamespace(done=False)
+        actor.arrive_tol = 3
+        actor.last_route_plan_t = 0
+        with patch.object(runner, '_safe_air_target', side_effect=lambda a,t: t), \
+             patch.object(runner, '_safe_motion_target', side_effect=lambda a,t: t), \
+             patch.object(runner, '_reuse_ground_route', side_effect=AssertionError('replanned')), \
+             patch.object(runner, '_plan_leg', side_effect=AssertionError('replanned')):
+            runner._set_target(actor, [1001,0])
+        self.assertEqual(actor.target, [1001,0])
+        self.assertEqual(actor.path, [[0,0],[1000,0]])
+
     def test_workbench_turn_clearance_reserves_the_rotating_body(self):
         import workbench_server as server
         raw, units = server.interop_inputs_for('interop_bench_multitask')

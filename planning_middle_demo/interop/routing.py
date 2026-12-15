@@ -509,6 +509,8 @@ class Router(object):
                 floor=turning_rule_for(getattr(platform,'platform_class',None) or getattr(platform,'kind',None))['radius_floor_m']
                 def body_free(a,b):
                     return (self.profile_segment_free(a,b,platform,0,0)
+                            and (not self._scenario.meta.get('ground_turn_clearance')
+                                 or self._los_free(a,b,blocked))
                             and not (self.risk_weight>1e-9 and self._segment_hits_threat(a,b,threats)))
                 path=round_ground_path(path,radius,floor,body_free)
             else:

@@ -1127,13 +1127,8 @@ class BehaviorRunner:
                          target[1] + agent.target_vel[1] * horizon]
             if self.nav.segment_free(target, predicted):
                 planning_target = predicted
-        plan = self._reuse_ground_route(agent, planning_target)
-        if plan is None:
-            plan = self._plan_leg(agent, planning_target)
-        if plan is None:
-            return
         if (self.enforce_profiles and not agent.can_climb
-                and plan.get('path') and agent.target is not None
+                and agent.path and agent.target is not None
                 and not force and planned_route is None):
             # A station-keeping target slides a few centimetres per control
             # tick.  Re-splicing the polyline origin onto the current pose
@@ -1168,6 +1163,11 @@ class BehaviorRunner:
                     self.behavior.set_effective_target(
                         agent.pid, target, agent.path[-1])
                 return
+        plan = self._reuse_ground_route(agent, planning_target)
+        if plan is None:
+            plan = self._plan_leg(agent, planning_target)
+        if plan is None:
+            return
         if (self.enforce_profiles and not agent.can_climb
                 and plan.get('path')):
             # The scoped router certifies its polyline on the inflated grid,

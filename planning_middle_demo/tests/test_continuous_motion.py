@@ -19,6 +19,44 @@ def agent_for(kind, path):
 
 
 class ContinuousMotionTests(unittest.TestCase):
+    def test_straight_corridor_does_not_require_turning_clearance(self):
+        from continuous_motion import segment_checker
+        agent = agent_for('UGV', [(0,0), (40,0)])
+        router = SimpleNamespace(
+            _scenario=SimpleNamespace(meta={'ground_turn_clearance': True}),
+            profile_router=lambda actor: SimpleNamespace(segment_free=lambda a,b: False),
+            profile_segment_free=lambda a,b,*args: abs(a[1])+abs(b[1]) < 1e-8)
+        checker = segment_checker(router, agent)
+        self.assertFalse(checker((0,0),(40,0)))
+        self.assertTrue(checker.static_free((0,0),(40,0)))
+        self.run_route(agent, checker)
+        self.assertEqual((agent.x, agent.y), (40,0))
+
+    def test_braking_displacement_cannot_join_an_obstructed_new_leg(self):
+        from continuous_motion import segment_checker
+        from interop.geometry import segment_polygon_distance
+        agent = agent_for('UGV', [(0, 0), (300, 0)])
+        for _ in range(80):
+            advance_stoppable(agent, .1, agent.speed)
+        origin = agent.x
+        obstacle = [(origin+1, 30), (origin+30, 30),
+                    (origin+30, 60), (origin+1, 60)]
+        router = SimpleNamespace(profile_segment_free=lambda a,b,*args:
+            segment_polygon_distance(a,b,obstacle) > .1)
+        checker = segment_checker(router, agent)
+        agent.path = [(origin, 0), (origin, 80), (origin+100, 80)]
+        agent.follow.index = 1
+        for _ in range(400):
+            before = (agent.x, agent.y)
+            advance_stoppable(agent, .1, agent.speed, segment_free=checker)
+            self.assertTrue(checker.static_free(before, (agent.x, agent.y)))
+            if getattr(agent, 'replan_after_stop', False):
+                break
+        self.assertTrue(agent.replan_after_stop)
+        self.assertEqual(agent.ground_v, 0)
+        self.assertEqual(agent.y, 0)
+        self.assertGreater(agent.x, origin)
+
     def test_continuous_patrol_still_stops_at_uncertified_ground_corner(self):
         from continuous_motion import prepare
         for kind in ('UGV', 'TANK'):
@@ -259,6 +297,36 @@ class ContinuousMotionTests(unittest.TestCase):
             before[:2], after[:2], agent, 0, 0) for before, after in rows))
         self.assertAlmostEqual(agent.x, 200)
         self.assertAlmostEqual(agent.y, 0)
+
+    def test_turn_clearance_survives_routing_and_controller_smoothing(self):
+        from interop.message import parse_message
+        from interop.routing import Router
+        from interop.geometry import segment_polygon_distance
+        from continuous_motion import segment_checker
+        from motion_contract import envelope
+        from tests.test_interop import formation, message, point_task
+        polygon = [[80,-20], [120,-20], [120,60], [80,60]]
+        raw = formation(constraints=[dict(constraint_id='BLOCK', type='no_go',
+            applies_to='ground', area={'polygon': polygon})])
+        raw['meta'].update(enforce_platform_profiles=True,
+            ground_turn_clearance=True, grid_bounds_m=[-50,-100,250,150])
+        scene = parse_message(message(tasks=[point_task(
+            target={'target_list': [[200,0]]})]), raw)
+        router = Router(scene, [])
+        for kind in ('UGV', 'TANK'):
+            with self.subTest(kind=kind):
+                agent = agent_for(kind, [(0,0), (200,0)])
+                agent.path = router.route((0,0), (200,0), platform=agent).path
+                radius = envelope(agent)['footprint_radius_m']
+                self.assertTrue(all(segment_polygon_distance(a,b,polygon) >= radius
+                    for a,b in zip(agent.path, agent.path[1:])))
+                rows = self.run_route(agent, segment_checker(router, agent))
+                for before, after in rows:
+                    self.assertGreaterEqual(segment_polygon_distance(
+                        before[:2], after[:2], polygon), radius)
+                    self.assertTrue(router.profile_pose_free(
+                        (*before[:2], 0, before[2]),
+                        (*after[:2], 0, after[2]), agent))
 
 
 if __name__ == '__main__':

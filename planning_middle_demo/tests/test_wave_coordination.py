@@ -156,6 +156,76 @@ class WaveBookTests(unittest.TestCase):
 
 
 class WaveExecutionTests(unittest.TestCase):
+    def test_late_planning_does_not_charge_waiting_before_the_snapshot(self):
+        from types import SimpleNamespace
+        from interop.scheduler import Planner
+        tasks = [_task('NEXT', (40, 0), slots=2, window_end=2000)]
+        formation = _formation(4)
+        message = _message(tasks)
+        scene = parse_message(message, formation)
+        planner = InteropPlanner(scene, data=to_v2_dict(scene, message, formation))
+        planner.wave_book = None
+        core = SimpleNamespace(now=753, platforms={}, active={}, platform_cmd={},
+                               dynamic_ends={}, jobs={'NEXT': SimpleNamespace(
+                                   status='pending', work=10, progress=0, attempts=0)})
+        snapshot = planner._snapshot(core)
+        solver = Planner(snapshot)
+        plan = solver.plan()
+        self.assertEqual(len(plan.assignments), 2)
+        self.assertEqual(solver._wait_seconds(SimpleNamespace(free_s=0), 50, 800), 0)
+        self.assertEqual(solver._wait_seconds(SimpleNamespace(free_s=0), 20, 800), 27)
+        self.assertEqual(solver._wait_seconds(SimpleNamespace(free_s=900), 20, 1000), 80)
+
+    def test_handoff_retains_only_previously_dispatched_members(self):
+        from fleet import pid_of
+        tasks = [_task('FIRST', (10, 0)),
+                 _task('NEXT', (30, 0), depends_on=['FIRST'],
+                       extra={'resource_handoff': True})]
+        formation = _formation(4)
+        message = _message(tasks)
+        scene = parse_message(message, formation)
+        planner = InteropPlanner(scene, data=to_v2_dict(scene, message, formation))
+        self.assertFalse(planner.reserve_unplanned(['NEXT']))
+        planner.wave_book.note_pids(0, 'FIRST', [pid_of(1)])
+        self.assertEqual(planner.reserve_unplanned(['NEXT']), {pid_of(1)})
+
+    def test_handoff_prefers_released_members_over_nearby_unused_units(self):
+        from interop.scheduler import Planner
+        tasks = [_task('NEXT', (100, 0), slots=2, window_end=200)]
+        formation = _formation(4)
+        for no, point in enumerate(((0, 0), (0, 10), (99, 0), (99, 10))):
+            unit = formation['formation']['units'][no]
+            unit['position'] = dict(x=point[0], y=point[1])
+        formation['meta']['handoff_units_by_task'] = {'NEXT': ['U1', 'U2']}
+        scene = parse_message(_message(tasks), formation)
+        plan = Planner(scene).plan()
+        self.assertEqual({a.unit_id for a in plan.assignments}, {'U1', 'U2'})
+        solver = Planner(scene)
+        solver.states['U1'].free_s = 100
+        self.assertEqual(solver._handoff_units('NEXT'), {'U2'})
+        scene.platforms[0].status = 'OFFLINE'
+        fallback = Planner(scene).plan()
+        self.assertEqual(len(fallback.assignments), 2)
+        self.assertIn('U2', {a.unit_id for a in fallback.assignments})
+        self.assertNotIn('U1', {a.unit_id for a in fallback.assignments})
+
+    def test_handoff_policy_produces_actual_cross_area_dispatches(self):
+        tasks = [_task('FIRST', (10, 0), slots=2, window_end=200),
+                 _task('NEXT', (100, 0), slots=2, depends_on=['FIRST'],
+                       extra={'resource_handoff': True}, window_end=200)]
+        formation = _formation(4)
+        for unit, point in zip(formation['formation']['units'],
+                               ((0, 0), (0, 10), (99, 0), (99, 10))):
+            unit['position'] = dict(x=point[0], y=point[1])
+        report, audit, *_ = _run(tasks, formation=formation, max_ticks=180)
+        dispatched = {row['job_id']: set(row['pids']) for row in audit
+                      if row['kind'] == 'job_dispatched'}
+        self.assertEqual(dispatched['FIRST'], dispatched['NEXT'])
+        self.assertEqual(report['done'], 2)
+        self.assertEqual(len(report['wave_transfers']), 1)
+        self.assertTrue(all(row['route_length_m'] > 0
+                            for row in report['wave_transfers'][0]['routes']))
+
     def five_area_tasks(self, extra=None, window_end=120):
         first = [_task("A1", (10, 0), extra=extra, window_end=window_end),
                  _task("A2", (20, 0), extra=extra, window_end=window_end),

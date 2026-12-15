@@ -322,25 +322,53 @@ def _message(name: str, tasks: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
 
 def workbench_multitask_message(message):
     """Adapt a fresh copy for the full-map workbench, leaving the suite intact."""
-    from .demo_defaults import _scale_task_geometry, _task_area
+    from .demo_defaults import (default_span_m, _scale_task_geometry, _task_area,
+                                fleet_task_defaults, recon_completion_task,
+                                _fit_expanded_patrol_motion,
+                                PATROL_FITTED_PARAM_KEYS)
 
     message = deepcopy(message)
     tasks = message["tasks"]
     for task in tasks:
+        updated = fleet_task_defaults(task)
         if task['task_type'] == 'T-RCN':
-            from .demo_defaults import fleet_task_defaults
-            updated = fleet_task_defaults(task)
-            task.clear()
-            task.update(updated)
+            updated = recon_completion_task(updated)
+            updated['params']['cell'] = default_span_m('T-RCN') / 45.0
+        task.clear()
+        task.update(updated)
         _, polygon = _task_area(task)
         if polygon:
             centre = [sum(p[i] for p in polygon) / len(polygon) for i in (0, 1)]
-            _scale_task_geometry(task, centre, 1.4)
+            source_span = max(max(p[i] for p in polygon)-min(p[i] for p in polygon)
+                              for i in (0, 1))
+            factor = default_span_m(task['task_type']) / source_span
+            params = task['params']
+            record = dict(source_params={k: deepcopy(params[k])
+                                         for k in PATROL_FITTED_PARAM_KEYS if k in params},
+                          source_absent_params=[k for k in PATROL_FITTED_PARAM_KEYS if k not in params])
+            _scale_task_geometry(task, centre, factor)
+            if task['task_type'] == 'T-PTL':
+                _fit_expanded_patrol_motion(task, record, centre, factor)
+            elif task['task_type'] == 'T-SEC':
+                gates = params.get('gates') or []
+                for target, gate in zip(params.get('intruders') or [], gates):
+                    direction = gate['direction']
+                    norm = math.hypot(*direction)
+                    dx, dy = (direction[0]/norm, direction[1]/norm)
+                    point = gate['point']
+                    outside = math.dist(target['start'], point)
+                    inside = math.dist(target['goal'], point)
+                    target['start'] = [point[0]-dx*outside, point[1]-dy*outside]
+                    target['goal'] = [point[0]+dx*inside, point[1]+dy*inside]
         if task["task_type"] == "T-PTL":
             task["params"]["patrol_lane_inset_m"] = 12.0
+            task['description'] = '按单任务尺寸规则生成巡逻区域，完成区域巡逻并接续前序区域资源。'
+        elif task['task_type'] == 'T-RCN':
+            task['description'] = '四架旋翼平台先到区并达到作业高度，分区并排扫描、补扫遗漏网格，发现目标后协同跟踪定位并共享成果。'
         # Both waves use the same clock. Reserve the second half of the
         # 3600-step run for tasks waiting on first-wave events.
         if task.get("depends_on"):
+            task['params']['resource_handoff'] = True
             task["window"]["end_s"] = max(task["window"]["end_s"], 3600.0)
     _sync_absolute_windows(tasks)
     return message

@@ -1698,12 +1698,17 @@ class InteropPlanner(object):
         from fleet import pid_of
         from .gate import gate_platform, prepare_no_go
         from .templates import decompose
+        handoffs = {}
         if self.wave_book is not None:
+            for task in self.scenario.tasks:
+                if task.task_id in job_ids and task.params.get('resource_handoff'):
+                    handoffs[task.task_id] = set(self.wave_book.prior_pids(
+                        self.wave_book.wave_of(task.task_id) or 0))
             # A future wave must not pin platforms.  Keeping its candidates
             # reserved would make them idle while the released wave runs.
             job_ids = [jid for jid in job_ids
                        if self.wave_book.is_released(jid)]
-        if not job_ids:
+        if not job_ids and not handoffs:
             return set()
         if not hasattr(self, "_return_candidates"):
             self._return_candidates = {}
@@ -1713,7 +1718,12 @@ class InteropPlanner(object):
                 for platform in self.scenario.platforms:
                     if gate_platform(platform, slot, self.scenario, obstacles)[0]:
                         candidates.add(pid_of(platform.robot_id))
-        return set().union(*(self._return_candidates.get(jid, set()) for jid in job_ids))
+        reserved = set().union(*(self._return_candidates.get(jid, set()) for jid in job_ids))
+        for job_id, prior in handoffs.items():
+            # Retain only members actually dispatched in an earlier wave.
+            # Fresh candidates remain available to the current wave.
+            reserved.update(prior & self._return_candidates.get(job_id, set()))
+        return reserved
 
     # ------------------------------------------------------------------
     def _snapshot(self, coord) -> Scenario:
@@ -1831,6 +1841,14 @@ class InteropPlanner(object):
                 description=task.description,
             ))
         snapshot_meta = dict(self.scenario.meta)
+        snapshot_meta['snapshot_sim_s'] = float(coord.now)
+        if wave_book is not None:
+            snapshot_meta['handoff_units_by_task'] = {
+                task.task_id: [p.unit_id for p in platforms
+                               if fleet.pid_of(p.robot_id) in wave_book.prior_pids(
+                                   wave_book.wave_of(task.task_id) or 0)]
+                for task in tasks if task.params.get('resource_handoff')
+            }
         if self._grid_bounds_m is not None:
             snapshot_meta["grid_bounds_m"] = list(self._grid_bounds_m)
         return Scenario(
