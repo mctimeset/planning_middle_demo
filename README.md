@@ -2,9 +2,11 @@
 
 编队任务规划与执行工作台，使用 Python 标准库运行，前端通过浏览器展示。
 
-## 近期更新（2026-12-10）
+首次使用请从[启动](#启动)开始。集成时请先看[运行输出与交付审查](planning_middle_demo/docs/运行输出与交付审查.md)，其中说明了目录依赖、结果就绪条件和历史兼容范围。
 
-本轮功能已通过 [PR #10](https://github.com/mctimeset/planning_middle_demo/pull/10) 合入 `main`。
+## 历史更新（2026-12-10）
+
+以下功能已通过 [PR #10](https://github.com/mctimeset/planning_middle_demo/pull/10) 合入 `main`。
 
 | 改进方向 | 更新内容 |
 | --- | --- |
@@ -113,4 +115,4 @@ python -m unittest discover -s tests -q
 
 ## 运行产物
 
-缓存、`.work/` 临时工作文件、`outputs/` 运行产物及本地环境不纳入版本管理，原有本地文件继续保留。当前目录独立运行时，工作台默认把结果写入 `planning_middle_demo/outputs/`；可用环境变量 `MARL_WORKBENCH_OUTPUTS` 指定数据目录。
+缓存、`.work/` 临时工作文件、`outputs/` 运行产物及本地环境不纳入版本管理。可在启动前设置环境变量 `MARL_WORKBENCH_OUTPUTS` 指向独立的可写目录，工作台会创建缺失的父目录。未设置时优先使用已有的 `desktop_app/dist/data/runs/`，否则写入 `planning_middle_demo/outputs/`。

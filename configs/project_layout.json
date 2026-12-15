@@ -17,23 +17,18 @@
     "planning_middle_demo/workbench_server.py",
     "planning_middle_demo/interop/scenarios",
     "planning_middle_demo/interop/urban_maps/overture_local/full_map.json.gz",
-    "outputs/gazebo_assets_2026-10-26/parsed/roads.csv",
-    "planning_middle_demo/assets/visualization3d/v1/manifest.json"
+    "planning_middle_demo/workbench/index.html",
+    "configs/visualization3d/build.json",
+    "planning_middle_demo/assets/visualization3d/v13/manifest.json"
   ],
   "documentation_globs": [
     "README.md",
     "AGENTS.md",
     "configs/*.md",
-    "docs/**/*.md",
-    "资料/**/*.md",
-    "desktop_app/*.md",
+    "planning_middle_demo/docs/**/*.md",
     "planning_middle_demo/*.md",
     "planning_middle_demo/interop/**/*.md",
-    "planning_middle_demo/assets_src/**/*.md",
-    "tools/**/*.md",
-    "outputs/*.md",
-    "outputs/*/*.md",
-    "planning_middle_demo/outputs/README.md"
+    "planning_middle_demo/assets_src/**/*.md"
   ],
-  "policy_document": "docs/目录与产物维护.md"
+  "policy_document": "planning_middle_demo/docs/运行输出与交付审查.md"
 }

@@ -20,15 +20,16 @@ def now():return datetime.now().astimezone().isoformat(timespec='milliseconds')
 
 def history_order(record):
     try:tick=datetime.fromisoformat(record.get('created_at') or '').timestamp()
-    except ValueError:tick=float('-inf')
+    except (ValueError, TypeError, OverflowError, OSError):tick=float('-inf')
     return tick,record['run_id']
 
 def run_record(out, report=None, scenario=None, trace=None, process=None):
     report=report if report is not None else read(out/'report.json',{})
     scenario=scenario if scenario is not None else read(out/'scenario.json',{})
     meta=read(out/'run_record.json',{}); manifest=read(out/'manifest.json',{})
-    source=read(out/'desktop_input.json',{})
-    wire=((scenario.get('_meta') or {}).get('interop') or {}).get('message') or source.get('message') or {}
+    wire=((scenario.get('_meta') or {}).get('interop') or {}).get('message')
+    if not wire:
+        wire=read(out/'desktop_input.json',{}).get('message') or {}
     task_by_id={t.get('task_id'):t for t in wire.get('tasks',[])}
     sources={t.get('job_id'):t for t in scenario.get('jobs',[])}
     jobs=report.get('jobs') or [dict(job_id=t.get('task_id'),jtype=t.get('task_type'),status=None) for t in wire.get('tasks',[])]

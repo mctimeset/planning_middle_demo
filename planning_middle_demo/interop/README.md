@@ -42,8 +42,7 @@ run_feedback → chain_raw.json → archive/ → chain_verification.json → cha
 标准新建演示和编辑器新增任务统一采用 `UGV/TANK/PLANE/QUAV` 各至少4台，
 默认16台不同设备。配额按实际平台类别计数，角色匹配继续检查能力、载荷和
 空地域；不满足条件时保留明确的未分配原因。历史运行使用冻结输入。
-验证范围、复现工具与运行证据见
-[`outputs/four_class_fleet_20261123`](<D:/Desktop/marl备份/项目目录整理_20261127_160114/archived/outputs/four_class_fleet_20261123/README.md>)。
+该轮验证记录 `four_class_fleet_20261123` 已另行归档，未随仓库分发。
 
 ## v64 巡逻交通与返航（历史工况）
 
@@ -58,8 +57,7 @@ run_feedback → chain_raw.json → archive/ → chain_verification.json → cha
 网格搜索，对每一步同时检查静态地图和平台包络。固定种子完整运行
 `workbench_20261123_115744_783333` 任务仅尝试1次，2台UGV和2架QUAV均
 完成并在2883秒前全部返航，返航阶段记录到 `traffic_route_adjusted`。
-验收边界和证据见
-[`outputs/patrol_surface_20261123`](<D:/Desktop/marl备份/项目目录整理_20261127_160114/archived/outputs/patrol_surface_20261123/README.md>)。
+该轮验收记录 `patrol_surface_20261123` 已另行归档，未随仓库分发。
 
 ## v52 平台运动合同
 
@@ -138,9 +136,9 @@ python run_demo_v2.py --scenario <场景.json> --planner auto
 python run_demo_v2.py --scenario <场景.json> --planner interop   # 强制统一层
 ```
 
-工作台：根目录 `启动工作台.cmd` 打开默认浏览器界面。五类任务、算法测试与综合案例采用统一分配视图，运动中的成员默认显示最近 10 秒拖尾；可编辑任务、平台、目标与威胁区。
+运行 `planning_middle_demo/启动工作台.cmd` 打开默认浏览器界面。五类任务、算法测试与综合案例采用统一分配视图，运动中的成员默认显示最近 10 秒拖尾，可编辑任务、平台、目标与威胁区。
 
-运行结果默认保存于 `desktop_app/dist/data/runs/<id>/`；未建立该目录时回退 `planning_middle_demo/outputs/`，`MARL_WORKBENCH_OUTPUTS` 优先。每轮按实际生成计划、运动指令、反馈及全链路文件，具体用途见 [运行输出说明](../../docs/运行输出文件说明.md)。不再假定每轮都有 `report.md` 或 `ros2_commands.txt`。
+运行结果默认保存于 `desktop_app/dist/data/runs/<id>/`，未建立该目录时回退 `planning_middle_demo/outputs/`，`MARL_WORKBENCH_OUTPUTS` 优先。每轮按实际生成计划、运动指令、反馈及全链路文件，具体用途见 [运行输出说明](../docs/运行输出与交付审查.md)。不再假定每轮都有 `report.md` 或 `ros2_commands.txt`。
 
 实时运行可暂停编辑、继续或结束保存；历史回放可在暂停时刻改未完成项并以同编号续算，原版本保留，完成项锁定。可拆分侦察/巡逻席位支持组内局部替补；整组协同和无合格替补情况仍整任务重排。新消解率统计配置变更后 20 回合内被采纳确认的实际子任务切换，无样本不判 100%；原时序诊断另存。
 
@@ -327,7 +325,7 @@ WING 身份只保留在冻结的运行记录中，不按当前编成追改历史
 | `report.md` | 单平台任务清单优先；随后为指标、分配、执行层、未分配/冲突、解释、口径边界 |
 | `manifest.json` | 输入/输出 SHA256、后端、目标、Python 平台、命令 |
 
-CLI 单平台清单来自静态计划，旧运行也从当时的 `plan.json` 派生导出，不改写原文件。新工作台运行另保存 `planning_history.json`（实际生成的逐版计划）和 `execution_plan.json`（实际下发到版本/尝试/指令的绑定）；单平台清单和对比指标优先使用该绑定。执行暴露限定同次任务尝试，整轮含返航暴露另列；`plan.json` 仍是独立静态参考，不反推历史绑定。详见 [当前运行文件说明](../../docs/运行输出文件说明.md)；更早的执行绑定报告当前仅留历史跳转页，不能据此宣称已恢复原始证据。
+CLI 单平台清单来自静态计划，旧运行也从当时的 `plan.json` 派生导出，不改写原文件。新工作台运行另保存 `planning_history.json`（实际生成的逐版计划）和 `execution_plan.json`（实际下发到版本/尝试/指令的绑定）。单平台清单和对比指标优先使用该绑定。执行暴露限定同次任务尝试，整轮含返航暴露另列。`plan.json` 仍是独立静态参考，不反推历史绑定。详见 [当前运行文件说明](../docs/运行输出与交付审查.md)。
 
 **话题命名（2026-11-11 校正）**：移动话题为
 `/container_00/robot_XXX/cmd_vel`（三位编号），位姿为

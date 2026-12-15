@@ -2,19 +2,20 @@ import unittest
 from unittest.mock import patch
 
 from interop import urban_maps
+from map_coordinates import STANDARD
 import workbench_maps
 
 
 class WorkbenchCatalogCleanupTests(unittest.TestCase):
     def test_workbench_catalog_reads_only_full_map(self):
-        document = dict(bounds=[0, 0, 100, 100], buildings=[], roads=[], obstacles=[])
+        document = dict(bounds=[0, 0, 100, 100], coordinate_system=STANDARD, buildings=[], roads=[], obstacles=[])
         with patch.object(urban_maps, 'load_map', return_value=document) as load:
             catalog = workbench_maps.map_catalog()
         load.assert_called_once_with('overture_full')
         self.assertEqual([item['id'] for item in catalog], ['overture_full'])
 
     def test_library_catalog_retains_historical_map_support(self):
-        document = dict(bounds=[0, 0, 100, 100], buildings=[], roads=[], obstacles=[])
+        document = dict(bounds=[0, 0, 100, 100], coordinate_system=STANDARD, buildings=[], roads=[], obstacles=[])
         with patch.object(urban_maps, 'load_map', return_value=document):
             catalog = urban_maps.map_catalog()
         self.assertIn('overture_local', [item['id'] for item in catalog])

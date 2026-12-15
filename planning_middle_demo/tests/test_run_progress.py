@@ -25,7 +25,9 @@ class RunProgressTests(unittest.TestCase):
         config=backend.validate_config(dict(scenario='interop_patrol',max_ticks=10,
                                            randomize_tasks=False,reseed_on_run=False))
         edit=dict(tasks=message['tasks'],units=formation['formation']['units'])
+        # Use the fixture's empty map so the city preset cannot adjust its coordinates.
         with patch.object(backend,'interop_inputs_for',return_value=(message,formation)), \
+                patch('workbench_patrol_starts.selected_map_scenario',side_effect=lambda scene, map_id: scene), \
                 patch('workbench_browser.configuration',side_effect=AssertionError('expensive preview')), \
                 patch('workbench_patrol_editor.check_task_drafts',side_effect=AssertionError('duplicate solve')), \
                 patch('workbench_patrol_editor.check_initial_geometry'):
@@ -35,7 +37,7 @@ class RunProgressTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
                 patch.object(backend,'OUTPUTS',Path(directory)), \
                 patch('desktop_workflow.validate_draft',return_value=(draft,{})) as validate, \
-                patch.object(backend.subprocess,'Popen',return_value=SimpleNamespace(poll=lambda:None)):
+                patch.object(backend.subprocess,'Popen',return_value=SimpleNamespace(poll=lambda:None, wait=lambda:1)):
             result=backend.Workbench().start(config,desktop_input=draft)
             self.assertEqual(result['state'],'running')
             self.assertFalse(validate.call_args.kwargs['materialize_inputs'])

@@ -21,12 +21,12 @@ workbench_server / desktop_workflow
 | --- | --- |
 | `interop/scenarios/` | 软件任务消息和编成模板；运行时派生输入保留于每轮目录 |
 | `interop/urban_maps/` | 随包三张城市地图；规划与显示共享变换后的几何 |
-| `assets/` 与 `../资料/接口说明/` | 城市/SDF/建筑资产，保留原路径 |
+| `assets/` 与 `../configs/visualization3d/build.json` | 城市、SDF 和三维资产，当前资源目录由 `runtime_bundle` 指定 |
 | `workbench_live.py` / `workbench_sessions.py` | 实时暂停、继续、结束保存和同编号续算发布 |
 | `workbench_replay_editor.py` | 恢复暂停时刻、锁定完成项、应用未完成内容变更 |
 | `workbench/` | HTML/CSS/JS；显示实际记录，近期拖尾默认 10 秒 |
 | `tests/` | 本地回归；`fixtures/` 是历史基座输入，不是软件场景菜单 |
-| `outputs/` | 命令行、历史运行和专项诊断；本轮整理未改写其中结果 |
+| `outputs/` | 本地运行、历史回放和专项诊断，详见[运行输出与交付审查](docs/运行输出与交付审查.md) |
 
 `scenario.json` 是派生的执行视图，原始 4.1 消息与编成表仍是业务输入依据。运行结果应区分任务终态、返航终态、计划指标和执行指标；手动结束只保留部分结果。
 
@@ -51,7 +51,7 @@ py -3 -X utf8 -m unittest discover -s tests -q
 
 物理机使用Python3和Docker；容器沿用已验证的Jazzy/Harmonic Python绑定及Gazebo分区环境。后台复制及回放独立执行，保留预检、仿真时钟调度、停止归零和原ROS2导出入口。旧离线工具包接口及独立回放程序保留备用。
 
-配置保存在当前输出根目录 `_gazebo_publish/config.json`。详细步骤见工作区根目录《Gazebo仿真平台运动指令下发功能实现说明与操作手册.md》。
+配置保存在当前输出根目录 `_gazebo_publish/config.json`。独立仓库未附完整工程的现场操作手册。
 
 Gazebo发布配置新增TCP位姿采集，默认地址为 `127.0.0.1:28765`。可随发布自动开启，也可独立开始、停止；在对应运行目录追加 `gazebo_poses.jsonl`、`gazebo_pose_sessions.jsonl`，并更新 `gazebo_pose_status.json`。采集不调用原下级平台反馈接口，不改变任务状态或原始运动指令。
 
