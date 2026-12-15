@@ -554,6 +554,8 @@ def platform_runtime_inputs(message, formation):
 def platform_contract_inputs(message, formation):
     """New workbench inputs only; legacy frozen records remain untouched."""
     message, formation = platform_runtime_inputs(message, formation)
+    # Match the body clearance used by the multi-task entry before placement.
+    formation.setdefault('meta', {}).setdefault('ground_turn_clearance', True)
     for task in message['tasks']:
         task['window']['end_s'] = max(
             task['window']['end_s'],

@@ -18,6 +18,17 @@ from traffic_contract import Traffic, TrafficConflict
 
 
 class MultitaskStartupTests(unittest.TestCase):
+    def test_single_task_presets_reserve_ground_turn_clearance(self):
+        import workbench_server as server
+        for key in ('interop_hold', 'interop_containment', 'interop_asl', 'interop_patrol'):
+            with self.subTest(preset=key):
+                raw, units = server.interop_inputs_for(key)
+                scene = parse_message(raw, units)
+                self.assertTrue(scene.meta['ground_turn_clearance'])
+                actor = next(p for p in scene.platforms if p.platform_class=='TANK')
+                self.assertGreaterEqual(Router(scene, []).profile_router(actor).margin_m,
+                                        envelope(actor)['footprint_radius_m'])
+
     def test_small_distant_station_update_skips_discarded_global_plan(self):
         from behavior_runtime import AgentState
         runner = BehaviorRunner.__new__(BehaviorRunner)
