@@ -1998,7 +1998,10 @@
     const robot = numberRow('机器人编号', unit.robot_id);
     const displayId = textRow('平台编号', window.WorkbenchPlatforms.label(unit));
     displayId.input.readOnly = true;
-    fields.append(displayId.el);
+    const ue5Id = numberRow('UE5 CarID', unit._ue5_car_id ?? null);
+    Object.assign(ue5Id.input, {min:'1', max:'2147483647', step:'1',
+      placeholder:'沿用 UE5 发布映射', title:'仅用于 UE5。此处填写的编号优先，清空后恢复发布映射。'});
+    fields.append(displayId.el, ue5Id.el);
     const platform = selectRow('平台类别', unit.platform_class, classNames);
     const type = textRow('平台类型字段（platform_type）', unit.platform_type ?? '');
     const status = selectRow('可用状态', unit.status || 'READY', statuses);
@@ -2175,6 +2178,10 @@
             max_yaw_rate_rad_s: maxYaw.get(), min_turn_radius_m: turnRadius.get(),
             max_climb_rate_mps: climbRate.get(), max_altitude_m: ceiling.get()}};
         delete value.motion; delete value.payload_kg;
+        if (ue5Id.input.validity.badInput || !ue5Id.input.validity.valid)
+          throw Error('UE5 CarID 须为 1 至 2147483647 的整数');
+        if (ue5Id.input.value === '') delete value._ue5_car_id;
+        else value._ue5_car_id = Number(ue5Id.input.value);
         if (type.input.value.trim()) value.platform_type = type.input.value.trim();
         else delete value.platform_type;
         for (const [key, node] of extras) value[key] = node.get();
@@ -2484,6 +2491,14 @@
       .filter(target => selectedTasks.some(task => task.task_id === target.task_id))
       .map(({taskRef, ...target}) => target);
     const selectedUnits = unitRows.map(row => row.getConfig()).filter(Boolean);
+    const assignedIds = new Map();
+    for (const unit of selectedUnits) {
+      const id = unit._ue5_car_id;
+      if (id == null) continue;
+      if (assignedIds.has(id)) throw Error('UE5 CarID ' + id + ' 重复，请检查平台 ' +
+        assignedIds.get(id) + ' 和 ' + window.WorkbenchPlatforms.label(unit));
+      assignedIds.set(id, window.WorkbenchPlatforms.label(unit));
+    }
     return {rows, configs, selectedTasks, selectedTargets, selectedUnits, observationTargets, libraryTargets};
   }
   function syncObjectiveFromConfig(){

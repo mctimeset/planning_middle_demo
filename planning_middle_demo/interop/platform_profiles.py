@@ -190,14 +190,17 @@ def _turn_radius_at(profile, speed):
               float(rule['speed_exponent'])))
 
 
-def validate_profiles(profiles=None, *, tol=1e-6, cross_platform=True):
+def validate_profiles(profiles=None, *, tol=1e-6, cross_platform=True,
+                      strict_reference=False):
     """Assert cross-platform direction and per-profile kinematic coherence.
 
     ``profiles`` maps project class names (UGV/TANK/PLANE/QUAV) to resolved
     profile dicts; defaults to the canonical configuration. Raises ValueError
     listing every violated invariant so a bad load fails loudly.
-    ``cross_platform=False`` checks only the invariants of the given profiles
-    (used when validating a single edited class snapshot at load time).
+    ``cross_platform=False`` checks only the given class snapshots.
+    Reference radii remain authored configuration; runtime kinematics derives
+    the effective radius from speed, yaw and lateral-acceleration caps.
+    ``strict_reference=True`` additionally audits the reference-radius formula.
     """
     if profiles is None:
         profiles = {kind: profile_for(kind) for kind in CLASS_PROFILE_IDS}
@@ -225,18 +228,26 @@ def validate_profiles(profiles=None, *, tol=1e-6, cross_platform=True):
         except (KeyError, TypeError, ValueError) as error:
             errors.append('%s: 缺少或非法运动参数 (%s)' % (kind, error))
             continue
-        if min(v_plan, v_max, accel, decel, yaw_cap, lateral) <= 0:
+        if not all(math.isfinite(v) and v > 0
+                   for v in (v_plan, v_max, accel, decel, yaw_cap, lateral)):
             errors.append('%s: 运动参数须为正数' % kind)
             continue
         if not 0 <= float(rule.get('min_continuous_speed_mps') or 0.0) <= v_plan <= v_max:
             errors.append('%s: 速度须满足 最低持续≤任务选定≤极速' % kind)
+        radius_fields = ('radius_floor_m', 'speed_exponent')
+        if (not all(math.isfinite(float(rule.get(key, 0)))
+                    and float(rule.get(key, 0)) > 0 for key in radius_fields)
+                or not math.isfinite(float(planning.get('min_turn_radius_ref_m', 0)))
+                or float(planning.get('min_turn_radius_ref_m', 0)) <= 0):
+            errors.append('%s: 转弯半径和速度指数须为正有限数值' % kind)
+            continue
         radius_max = _turn_radius_at(profile, v_max)
         can_pivot = bool(planning.get('can_pivot'))
-        if not can_pivot and v_max / radius_max > yaw_cap + tol:
+        if strict_reference and not can_pivot and v_max / radius_max > yaw_cap + tol:
             errors.append('%s: 极速所需偏航角速度 %.4f 超过上限 %.4f（转弯半径/角速度不自洽）'
                           % (kind, v_max / radius_max, yaw_cap))
         effective_radius = max(radius_max, v_max / yaw_cap) if can_pivot else radius_max
-        if v_max * v_max / effective_radius > lateral + tol:
+        if strict_reference and v_max * v_max / effective_radius > lateral + tol:
             errors.append('%s: 极速转弯横向加速度 %.3f 超过上限 %.3f（半径/横向能力不自洽）'
                           % (kind, v_max * v_max / effective_radius, lateral))
         for env_name, entry in (profile.get('environment_profiles') or {}).items():
@@ -265,8 +276,8 @@ def validate_profiles(profiles=None, *, tol=1e-6, cross_platform=True):
             errors.append('履带平台极速须低于旋翼巡航速度')
         if float(tank['max_acceleration_mps2']) >= float(ugv['max_acceleration_mps2']):
             errors.append('坦克加速能力须差于轻型 UGV')
-        if float(tank['max_yaw_rate_rad_s']) >= float(ugv['max_yaw_rate_rad_s']):
-            errors.append('坦克转向能力须差于轻型 UGV')
+        if float(tank['max_yaw_rate_rad_s']) > float(ugv['max_yaw_rate_rad_s']) + tol:
+            errors.append('坦克转向角速度上限须不高于轻型 UGV')
         tank_brake = braking_distance_m(profiles['TANK'])
         for kind, profile in profiles.items():
             if kind not in ground or kind == 'TANK':

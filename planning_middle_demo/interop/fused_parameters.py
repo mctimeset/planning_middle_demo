@@ -4,12 +4,6 @@ import math
 
 REVISION = 'fusion-20261210'
 UNLIMITED_TIME = 1e30
-OPERATING_MARGINS_M = {
-    'UGV': (0.5, 0.15),
-    'MBT': (1.0, 0.25),
-    'FWUAV': (15.0, 5.0),
-    'QUAV': (2.0, 0.25),
-}
 BASE_FIELDS = [('physical.mass_kg','平台质量','kg'),('envelope.length_m','碰撞体长度','m'),('envelope.width_m','碰撞体宽度／翼展','m'),('envelope.height_m','碰撞体高度','m'),('range.max_range_m','最大里程','m'),('range.hover_range_factor','悬停等效里程系数','—')]
 MOTION_FIELDS = [('planning.max_speed_mps','最大运动速度','m/s'),('turning_rule.min_continuous_speed_mps','最低连续运动速度','m/s'),('planning.max_acceleration_mps2','最大加速度','m/s²'),('planning.max_deceleration_mps2','最大减速度','m/s²'),('turning_rule.radius_floor_m','行进转弯半径下限','m'),('planning.max_yaw_rate_rad_s','转向角速度上限','rad/s'),('planning.max_climb_mps','最大爬升速度','m/s'),('planning.max_descent_mps','最大降落速度','m/s')]
 NAMES={'radar_range_m':('雷达检测距离','m'),'point_cloud_range_m':('点云距离','m'),'upper_min_pitch_deg':('上装最小俯仰角','°'),'upper_max_pitch_deg':('上装最大俯仰角','°'),'upper_yaw_rate_rad_s':('上装最大旋转速度','rad/s'),'smoke_effect':('烟雾弹有效范围','—')}
@@ -44,12 +38,8 @@ def configure(profile):
     p['mission_path_budget_m']=profile['range']['max_range_m'];p['mission_time_budget_s']=UNLIMITED_TIME
     p['can_stop_on_route']=r['min_continuous_speed_mps']==0
     p['min_altitude_agl_m']=0.;p['max_altitude_agl_m']=UNLIMITED_TIME
-    horizontal_margin,vertical_margin=OPERATING_MARGINS_M.get(
-        profile.get('platform_id'),(0.,0.))
-    e['horizontal_margin_m']=horizontal_margin
-    e['vertical_margin_m']=vertical_margin
-    e['footprint_radius_m']=(math.hypot(e['length_m'],e['width_m'])/2
-                             +horizontal_margin)
+    e['horizontal_margin_m']=e['vertical_margin_m']=0.
+    e['footprint_radius_m']=math.hypot(e['length_m'],e['width_m'])/2
     return profile
 
 def hover_rate(spec):

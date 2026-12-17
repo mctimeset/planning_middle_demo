@@ -11,6 +11,27 @@ from vehicle_kinematics import limits_for
 from body_geometry import rectangle,overlap,swept_pose,separated
 
 class FusedParameterTests(unittest.TestCase):
+    def test_restored_motion_values_reach_editor_and_runtime(self):
+        expected = {
+            'UGV': (60/3.6, 5.73), 'TANK': (70/3.6, 38.198),
+            'PLANE': (210/3.6, 175.137702229), 'QUAV': (71.6/3.6, 5.)}
+        rows = editor_profiles()
+        for kind, (maximum, reference_radius) in expected.items():
+            profile = resolved_profile(kind)
+            spec = motion_spec_for(kind)
+            self.assertAlmostEqual(profile['planning']['max_speed_mps'], maximum)
+            self.assertAlmostEqual(spec['max_speed_mps'], maximum)
+            self.assertAlmostEqual(spec['min_turn_radius_m'], reference_radius)
+            self.assertAlmostEqual(limits_for(kind, maximum).max_speed, maximum)
+            displayed = {r['key']: r['value'] for r in rows[kind]['parameters']}
+            self.assertAlmostEqual(displayed['planning.max_speed_mps'], maximum)
+            self.assertEqual(profile['envelope']['horizontal_margin_m'], 0)
+            self.assertEqual(profile['envelope']['vertical_margin_m'], 0)
+            limit = limits_for(kind, maximum)
+            self.assertLessEqual(maximum / limit.min_turn_radius,
+                                 profile['planning']['max_yaw_rate_rad_s'] + 1e-6)
+            self.assertLessEqual(maximum**2 / limit.min_turn_radius,
+                                 profile['planning']['max_lateral_acceleration_mps2'] + 1e-6)
     def test_document_values_and_hidden_legacy_fields(self):
         rows=editor_profiles()
         self.assertEqual(list(rows),['UGV','TANK','PLANE','QUAV'])

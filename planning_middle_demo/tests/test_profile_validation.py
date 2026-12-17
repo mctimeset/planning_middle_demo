@@ -3,6 +3,7 @@
 import unittest
 from copy import deepcopy
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from interop.platform_profiles import (
     CLASS_PROFILE_IDS,
@@ -36,10 +37,10 @@ class ValidateProfilesTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '加速'):
             validate_profiles(profiles)
 
-    def test_tank_must_turn_worse_than_light_ugv(self):
+    def test_tank_yaw_cap_must_not_exceed_light_ugv(self):
         profiles = all_profiles()
         profiles['TANK']['planning']['max_yaw_rate_rad_s'] = (
-            profiles['UGV']['planning']['max_yaw_rate_rad_s'])
+            profiles['UGV']['planning']['max_yaw_rate_rad_s'] + .1)
         with self.assertRaisesRegex(ValueError, '转向'):
             validate_profiles(profiles)
 
@@ -54,13 +55,13 @@ class ValidateProfilesTests(unittest.TestCase):
         profiles['PLANE']['planning']['min_turn_radius_ref_m'] = 50.0
         profiles['PLANE']['turning_rule']['radius_floor_m'] = 50.0
         with self.assertRaisesRegex(ValueError, '偏航角速度'):
-            validate_profiles(profiles)
+            validate_profiles(profiles, strict_reference=True)
 
     def test_lateral_acceleration_must_match_radius(self):
         profiles = all_profiles()
         profiles['TANK']['planning']['max_lateral_acceleration_mps2'] = 0.5
         with self.assertRaisesRegex(ValueError, '横向加速度'):
-            validate_profiles(profiles)
+            validate_profiles(profiles, strict_reference=True)
 
     def test_speed_ordering_is_enforced(self):
         profiles = all_profiles()
@@ -70,8 +71,8 @@ class ValidateProfilesTests(unittest.TestCase):
 
     def test_urban_factors_cannot_exceed_baseline(self):
         profiles = all_profiles()
-        profiles['TANK']['environment_profiles']['urban'][
-            'acceleration_factor'] = 1.2
+        profiles['TANK']['environment_profiles'] = {
+            'urban': {'acceleration_factor': 1.2}}
         with self.assertRaisesRegex(ValueError, '环境档'):
             validate_profiles(profiles)
 
@@ -99,15 +100,16 @@ class ProvenanceTests(unittest.TestCase):
                 parameter_source(profile, 'planning.max_acceleration_mps2'),
                 'sim_default')
 
-    def test_measured_speeds_are_labelled(self):
+    def test_restored_profiles_use_default_source_without_invented_labels(self):
         for kind in ('PLANE', 'QUAV'):
             profile = profile_for(kind)
             self.assertEqual(
                 parameter_source(profile, 'planning.max_speed_mps'),
-                'measured')
+                'sim_default')
 
     def test_manual_calibration_pending_is_accepted(self):
         profile = profile_for('TANK')
+        profile['parameter_provenance'] = {'overrides': {}}
         profile['parameter_provenance']['overrides'][
             'planning.max_deceleration_mps2'] = {
                 'source': 'manual_calibration_pending'}
@@ -162,15 +164,15 @@ class MassMonotonicMotionTests(unittest.TestCase):
 
 
 class UrbanDeratingTests(unittest.TestCase):
-    def test_urban_limits_are_strictly_lower_for_ground(self):
+    def test_restored_ground_profiles_have_no_implicit_urban_derating(self):
         for kind in ('UGV', 'TANK'):
             base = limits_for(kind)
             urban = limits_for(SimpleNamespace(
                 platform_class=kind, environment='urban'))
-            self.assertLess(urban.max_accel, base.max_accel)
-            self.assertLess(urban.max_decel, base.max_decel)
-            self.assertLess(urban.max_yaw_rate, base.max_yaw_rate)
-            self.assertLess(urban.max_lateral_accel, base.max_lateral_accel)
+            self.assertEqual(urban.max_accel, base.max_accel)
+            self.assertEqual(urban.max_decel, base.max_decel)
+            self.assertEqual(urban.max_yaw_rate, base.max_yaw_rate)
+            self.assertEqual(urban.max_lateral_accel, base.max_lateral_accel)
             self.assertEqual(urban.max_speed, base.max_speed)
 
     def test_offroad_is_the_unchanged_default(self):
@@ -192,7 +194,19 @@ class UrbanDeratingTests(unittest.TestCase):
         self.assertEqual(unit.environment, 'urban')
         base = limits_for('UGV', unit.speed_mps)
         urban = limits_for(unit)
-        self.assertLess(urban.max_accel, base.max_accel)
+        self.assertEqual(urban.max_accel, base.max_accel)
+
+    def test_explicit_urban_factors_remain_supported(self):
+        profile = profile_for('TANK')
+        profile['environment_profiles'] = {'urban': {
+            'acceleration_factor': .6, 'deceleration_factor': .8,
+            'yaw_rate_factor': .6, 'lateral_acceleration_factor': .6}}
+        with patch('vehicle_kinematics._motion_profile', return_value=profile):
+            base = limits_for('TANK')
+            urban = limits_for(SimpleNamespace(platform_class='TANK', environment='urban'))
+        self.assertAlmostEqual(urban.max_accel, base.max_accel * .6)
+        self.assertAlmostEqual(urban.max_decel, base.max_decel * .8)
+        self.assertAlmostEqual(urban.max_lateral_accel, base.max_lateral_accel * .6)
 
     def test_map_id_defaults_to_urban_without_explicit_field(self):
         from tests.test_interop import formation, message, point_task
