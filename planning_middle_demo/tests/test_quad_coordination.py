@@ -16,6 +16,18 @@ class SharedStation(Behavior):
         return dict(targets={pid: point for pid in self.pids}, phase='station', done=False)
 
 
+def test_disabled_quad_stays_frozen_and_releases_its_slot():
+    core = runner({'a': (-20, 0), 'b': (20, 0)})
+    agent = core.agents['a']
+    agent.disabled = True
+    core.behavior.report_loss('a', 0)
+    before = (agent.x, agent.y, agent.z, agent.yaw)
+    for _ in range(5):
+        core.step()
+    assert (agent.x, agent.y, agent.z, agent.yaw) == before
+    assert all(peer.pid != 'a' for peer in core.quad_slots.agents())
+
+
 def runner(starts, behavior_class=SharedStation, bounds=(-100, -100, 100, 100)):
     nav = NavMap(bounds, [])
     behavior = behavior_class(dict(job_id='quad', pos=[0, 0]), nav, list(starts),

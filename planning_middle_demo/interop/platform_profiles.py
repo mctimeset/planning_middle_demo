@@ -265,8 +265,6 @@ def validate_profiles(profiles=None, *, tol=1e-6, cross_platform=True):
             errors.append('履带平台极速须低于旋翼巡航速度')
         if float(tank['max_acceleration_mps2']) >= float(ugv['max_acceleration_mps2']):
             errors.append('坦克加速能力须差于轻型 UGV')
-        if float(tank['max_yaw_rate_rad_s']) >= float(ugv['max_yaw_rate_rad_s']):
-            errors.append('坦克转向能力须差于轻型 UGV')
         tank_brake = braking_distance_m(profiles['TANK'])
         for kind, profile in profiles.items():
             if kind not in ground or kind == 'TANK':

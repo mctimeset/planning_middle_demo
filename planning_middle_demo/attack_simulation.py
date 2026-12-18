@@ -54,7 +54,7 @@ class AttackSimulation:
             e.setdefault('state', 'normal')
             e.setdefault('phase', 'mission')
             e.setdefault('inventory', {})
-            if e['category'] not in ('platform', 'building', 'point') or e['state'] not in ('normal', 'destroyed'):
+            if e['category'] not in ('platform', 'building', 'point') or e['state'] not in ('normal', 'destroyed', 'unavailable'):
                 raise ValueError('实体类别或状态无效')
             if e['category'] == 'platform' and e.get('kind') not in self.config['platforms']:
                 raise ValueError('平台类别无效')
@@ -119,7 +119,7 @@ class AttackSimulation:
                        for o in self.obstacles)
 
     def visible(self, observer, target):
-        return (observer['state'] != 'destroyed'
+        return (observer['state'] == 'normal'
                 and observer.get('category') == 'platform'
                 and math.dist(observer['position'], target['position']) <= self.profile(observer).get('sensor_range_m', 0)
                 and self.line_visible(observer, target))
@@ -167,14 +167,14 @@ class AttackSimulation:
 
     def set_position(self, entity_id, position):
         e = self.entities[entity_id]
-        if e['state'] == 'destroyed':
+        if e['state'] != 'normal':
             raise ValueError('损毁实体不可移动')
         e['position'] = list(self.position(position))
         self.observe()
 
     def check(self, attacker_id, target_id, weapon_key):
         a, b = self.entities.get(attacker_id), self.entities.get(target_id)
-        if not a or a['state'] == 'destroyed':
+        if not a or a['state'] != 'normal':
             return 'attacker_unavailable'
         w = self.profile(a).get('weapons', {}).get(weapon_key)
         if w is None:
@@ -187,7 +187,7 @@ class AttackSimulation:
             return 'no_ammo'
         if w.get('effect') == 'smoke':
             return None
-        if not b or b['state'] == 'destroyed':
+        if not b or b['state'] != 'normal':
             return 'target_unavailable'
         if a['id'] == b['id']:
             return 'self_target'
@@ -217,7 +217,9 @@ class AttackSimulation:
             return deepcopy(saved['result'])
         reason = self.check(req.get('attacker'), req.get('target'), req.get('weapon'))
         if reason:
-            result = self.emit('attack_rejected', action_id=rid, reason=reason)
+            result = self.emit('attack_rejected', action_id=rid, reason=reason,
+                               attacker=req.get('attacker'), target=req.get('target'),
+                               weapon=req.get('weapon'), source=req['source'])
         else:
             a = self.entities[req['attacker']]
             key = req['weapon']
@@ -250,8 +252,10 @@ class AttackSimulation:
             target = self.entities[p['target']]
             hit = p['draw'] < p['probability']
             already = target['state'] == 'destroyed'
-            self.emit('attack_resolved', **p, hit=hit, target_already_destroyed=already)
-            if hit and not already:
+            unavailable = target['state'] == 'unavailable'
+            self.emit('attack_resolved', **p, hit=hit, target_already_destroyed=already,
+                      target_unavailable=unavailable)
+            if hit and not already and not unavailable:
                 if target['category'] == 'building':
                     target['durability'] = max(0, target['durability'] - self.config['building_damage'])
                     self.emit('building_damaged', target=target['id'], durability=target['durability'], action_id=p['action_id'])

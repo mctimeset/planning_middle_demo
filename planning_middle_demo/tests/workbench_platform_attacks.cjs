@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm');
+const app=fs.readFileSync(require('path').join(__dirname,'../workbench/app.js'),'utf8');
+const calls=[],ctx=new Proxy({}, {get:(o,k)=>o[k]||((...v)=>calls.push([k,...v]))});
+const state={t:5,speed:1,eventRows:[{sim_s:5,event:{kind:'attack_fired',position:[1,2,0],target_position:[20,30,0]}}],run:{scenario:{_meta:{attack_simulation:{entities:[{id:'RED',position:[20,30,0]}]}}}}};
+const context={state};vm.createContext(context);
+vm.runInContext(app.slice(app.indexOf('function drawPlatformAttacks('),app.indexOf('function draw(){')),context);
+context.drawPlatformAttacks(ctx,p=>p);
+assert(calls.some(x=>x[0]==='moveTo'&&x[1]===1&&x[2]===2));
+assert(!calls.some(x=>x[0]==='fillText'&&String(x[1]).includes('停用')));
+state.eventRows.push({sim_s:6,event:{kind:'entity_destroyed',target:'RED',target_position:[20,30,0]}});
+calls.length=0;context.drawPlatformAttacks(ctx,p=>p);
+assert(!calls.some(x=>x[0]==='fillText'&&String(x[1]).includes('停用')),'future destruction must remain hidden');
+state.t=6;calls.length=0;context.drawPlatformAttacks(ctx,p=>p);
+assert(calls.some(x=>x[0]==='fillText'&&String(x[1]).includes('停用')));
+state.t=20;calls.length=0;context.drawPlatformAttacks(ctx,p=>p);
+assert(!calls.some(x=>x[0]==='moveTo'),'expired firing must not replay');
+console.log('platform action playback checks passed');

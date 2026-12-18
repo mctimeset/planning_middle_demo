@@ -113,9 +113,15 @@ function updateCkHint(){
     '<button class="button small primary" data-ck-run="'+esc(candidate.id)+'">打开最近一次区域封控演示 →</button>';
 }
 Object.assign(behaviorEvents,{formation_assembly_started:'开始编队集结',formation_assembled:'编队集结完成',formation_started:'编队开始移动',formation_shape_changed:'编队构型切换',formation_released:'编队路径交接',formation_member_released:'成员交接返航',formation_wait_started:'开始局部机动等待',formation_wait_finished:'结束局部机动等待'});
+Object.assign(behaviorEvents,{attack_fired:'攻击动作执行',attack_resolved:'攻击效果结算',attack_waiting:'攻击条件未满足',attack_rejected:'攻击请求未执行',attack_cancelled:'攻击动作取消',entity_destroyed:'目标损毁停用',building_damaged:'建筑耐久变化',smoke_deployed:'烟雾动作执行'});
+Object.assign(events,{member_lost:'成员退出',command_abandoned:'终止成员指令'});
 function eventCategory(e){if(e.kind==='plan_emitted')return 'planning';if(e.kind==='behavior_event')return 'behavior';if(['member_lost','timeout','deviation','job_requeued','job_reassignment_pending','job_failed','cancel_sent','command_abandoned','feedback_ignored','subtask_deviation','subtask_timeout','subtask_failed','subtask_abandoned','subtask_reassigned'].includes(e.kind))return 'exception';return 'task';}
 function eventDetail(e){if(e.kind==='run_stopped')return '已保存当前进度，未完成任务保留原状态';if(String(e.kind||'').startsWith('subtask_'))return (e.subtask_id||'')+(e.old_pid?' · '+e.old_pid+'→'+e.new_pid:'')+(e.reason?' · '+e.reason:'');if(e.kind==='config_updated')return '配置 '+(e.revision??'更新')+' · 修改 '+(e.jobs||e.tasks||[]).length+' 项任务'+(e.deleted?.length?' · 删除 '+e.deleted.join('、'):'');if(e.kind==='plan_emitted')return (e.triggers||[]).map(x=>x.split(':')[0]).join(' / ')+' · '+e.n_assignments+' 项指派';if(e.kind==='behavior_event'){const ev=e.event||{},sub=ev.kind;let d=behaviorEvents[sub]||sub||'';if(ev.phase)d+=' · '+ev.phase;if(sub==='formation_shape_changed')d+=' · '+({column:'纵列',wedge:'楔形',line:'横队',echelon:'右梯队',echelon_left:'左梯队',fingertip:'指尖式'}[ev.from_shape]||ev.from_shape)+' → '+({column:'纵列',wedge:'楔形',line:'横队',echelon:'右梯队',echelon_left:'左梯队',fingertip:'指尖式'}[ev.to_shape]||ev.to_shape);if(ev.pid)d+=' · '+ev.pid;if(ev.cycle!=null)d+=' · 第'+ev.cycle+'圈';if(ev.coverage!=null)d+=' · 覆盖'+Math.round(ev.coverage*100)+'%';
   if(sub.startsWith('formation_')&&ev.stage)d+=' · '+({outbound:'出发',return:'返程',arrival_wait:'到达等待'}[ev.stage]||ev.stage);
+  if(sub.startsWith('attack_')||sub==='entity_destroyed'||sub==='smoke_deployed'){
+    if(ev.attacker)d+=' · '+ev.attacker;if(ev.target)d+=' → '+ev.target;
+    if(ev.hit!=null)d+=' · '+(ev.hit?'命中':'未命中');if(ev.reason)d+=' · '+ev.reason;
+  }
   if(sub==='formation_released'&&['task_handoff','task_phase_started'].includes(ev.reason))d+=' · 任务区独立执行';
   // T-ASL 效果判定事件的摘要字段
   if(ev.rounds!=null&&ev.pids)d+=' · '+(ev.pids||[]).map(no).join('/')+' 各'+ev.rounds+'发';
@@ -1414,6 +1420,40 @@ function drawAssaultFire(ctx,P,jobId,structure){
   ctx.restore();
 }
 
+function drawPlatformAttacks(ctx,P){
+  const pace=Math.max(1,Math.min(8,Number(state.speed)||1));
+  const rows=state.eventRows.filter(r=>r.sim_s<=state.t+1e-6);
+  const spec=state.run.scenario?._meta?.attack_simulation;
+  ctx.save();
+  for(const target of spec?.entities||[]){
+    let pos=target.position,previous={time:0,position:pos};
+    const death=rows.find(r=>r.event?.kind==='entity_destroyed'&&r.event.target===target.id);
+    const time=death?Math.min(state.t,death.sim_s):state.t;
+    for(const point of target.trajectory||[]){
+      if(time<point.time){const f=Math.max(0,(time-previous.time)/(point.time-previous.time));pos=previous.position.map((v,i)=>v+(point.position[i]-v)*f);break;}
+      previous=point;pos=point.position;
+    }
+    const [x,y]=P(death?.event.target_position||pos);
+    ctx.fillStyle=death?'#64748b':'#dc6b40';ctx.beginPath();ctx.arc(x,y,6,0,Math.PI*2);ctx.fill();
+    ctx.fillText(target.id+(death?' · 停用':''),x+9,y-8);
+  }
+  for(const row of rows){
+    const e=row.event||{},age=(state.t-row.sim_s)/pace;
+    if(e.kind==='smoke_deployed'&&e.position&&age<=1.5){
+      const [x,y]=P(e.position);ctx.globalAlpha=.4*(1-age/1.5);ctx.fillStyle='#94a3b8';
+      ctx.beginPath();ctx.arc(x,y,12+age*8,0,Math.PI*2);ctx.fill();continue;
+    }
+    if(age>1.5||!e.target_position)continue;
+    const [tx,ty]=P(e.target_position);
+    if(e.kind==='attack_fired'&&e.position){
+      const [x,y]=P(e.position);ctx.globalAlpha=1-age/1.5;ctx.strokeStyle='#e5803b';ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(tx,ty);ctx.stroke();
+    }else if(e.kind==='attack_resolved'&&e.hit&&!e.target_unavailable){
+      ctx.globalAlpha=1-age/1.5;ctx.strokeStyle='#e4a331';ctx.beginPath();ctx.arc(tx,ty,6+age*12,0,Math.PI*2);ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
 function draw(){
   if(!state.run)return;
   clearCoordinateView();
@@ -1924,6 +1964,7 @@ function draw(){
   }
   for(const l of workerLabels)placeLabel(l.text,l.x,l.y,l.color,true,!!l.small);for(const l of [...annotationLabels,...jobLabels])placeLabel(l.text,l.x,l.y,l.color,l.priority,l.small);
   if(assaultStruct&&$('#show-behaviors').checked)drawAssaultFire(ctx,P,assaultJobId,assaultStruct);
+  if($('#show-behaviors').checked)drawPlatformAttacks(ctx,P);
   if(jid&&!holdInfo&&$('#show-landmarks').checked){const job=state.run.replay.jobs.find(j=>j.job_id===jid),[x,y]=P(job.pos);if(inView(x,y)){const label=(job.landmark||'').split('（')[0];if(label)placeLabel(label,x,y+20,'#8b9e8a');}}
   if($('#show-landmarks').checked)for(const l of mapGeometry('landmarks')){if(!l.pose)continue;const [x,y]=P(l.pose);if(!inView(x,y))continue;const missing=l.missing_geometry;ctx.strokeStyle=missing?'#a77a52':'#947b42';ctx.lineWidth=1.3;ctx.setLineDash(missing?[3,3]:[]);ctx.beginPath();ctx.arc(x,y,missing?7:3,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);if($('#show-labels').checked)placeLabel(landmarkName(l),x,y,'#796b4d',false,true);}
   drawMapKeyPoints(ctx,P,inView,placeLabel);

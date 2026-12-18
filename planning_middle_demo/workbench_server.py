@@ -67,6 +67,7 @@ INTEROP_PAIRS = {'interop_containment': ('area_containment.message.json',
                  'interop_asl': ('asl_junction.message.json',
                                  'asl_junction.formation.json')}
 INTEROP_PAIRS.update({
+    'interop_platform_attack': ('platform_attack.message.json', 'platform_attack.formation.json'),
     'interop_overture_navigation': ('overture_navigation.message.json', 'overture_navigation.formation.json'),
     'interop_integrated': ('integrated_case.message.json', 'integrated_case.formation.json'),
     'interop_campus_motion20': ('campus_motion20.message.json', 'campus_motion20.formation.json')})
@@ -1516,6 +1517,15 @@ def make_handler(app):
                 if path.startswith('/api/live/'):
                     parts = path.split('/')
                     query = parse_qs(urlparse(self.path).query)
+                    if len(parts) == 5 and parts[4] == 'attack':
+                        from attack_runtime import recorded_view
+                        snapshot = app.live_state(parts[3])['state']
+                        attacks = (snapshot or {}).get('report', {}).get('attacks')
+                        if attacks is None:
+                            raise ValueError('本轮未启用攻击场景')
+                        return self.send(dict(time=attacks['time'], entities=recorded_view(
+                            attacks, query.get('mode', ['global'])[0],
+                            query.get('team', ['blue'])[0], query.get('observer', [None])[0])))
                     if len(parts) == 5 and parts[4] == 'view':
                         return self.send(app.live_view(parts[3], query.get('cursor',[None])[0]))
                     if len(parts) == 4:
@@ -1597,7 +1607,7 @@ def make_handler(app):
                         if data is None:
                             raise FileNotFoundError()
                         return self.send(agent_artifact(data, parts[3]), content_type='text/plain; charset=utf-8')
-                elif path in ('/', '/index.html', '/attack_demo.html', '/app.js', '/containment.js',
+                elif path in ('/', '/index.html', '/attack_demo.html', '/attack_live.html', '/app.js', '/containment.js',
                               '/hold.js', '/task_details.js', '/styles.css', '/display_format.js',
                               '/workbench_ui.js', '/workbench_ui.css', '/map_import.js',
                               '/desktop_bridge.js', '/scene_navigation.js', '/replay_pose.js', '/config_editor.js', '/live_map_adapter.js', '/browser_integration.js', '/platform_identity.js', '/platform_execution.js', '/gazebo_publish.js', '/ue5_publish.js', '/favicon.svg'):

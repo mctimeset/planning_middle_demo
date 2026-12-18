@@ -622,6 +622,15 @@ def to_v2_dict(scenario: Scenario, raw_message: Optional[Dict[str, Any]] = None,
     for task, job in zip(scenario.tasks, jobs):
         if 'sensor_radius_mode' in task.params:
             job.setdefault('_behavior', {})['sensor_radius_mode'] = task.params['sensor_radius_mode']
+        if 'attack_actions' in task.params:
+            if not isinstance(task.params['attack_actions'], list) or not all(
+                    isinstance(a, dict) for a in task.params['attack_actions']):
+                raise ValueError('attack_actions 须为动作对象列表')
+            job['_attack_actions'] = __import__('copy').deepcopy(task.params['attack_actions'])
+            if task.task_type == 'T-ASL' and task.params['attack_actions']:
+                if task.params.get('effect', 'damage') != 'damage':
+                    raise ValueError('attack_actions 当前仅接入突击毁伤效果')
+                job.setdefault('_behavior', {})['external_attack'] = True
         if 'sensor_radius_by_class_m' in task.params:
             job.setdefault('_behavior', {})['sensor_radius_by_class_m'] = dict(
                 task.params['sensor_radius_by_class_m'])
@@ -648,6 +657,8 @@ def to_v2_dict(scenario: Scenario, raw_message: Optional[Dict[str, Any]] = None,
             'air_recovery_mode', 'air_hold'
         ),
     }
+    if 'attack_simulation' in (scenario.meta or {}):
+        meta['attack_simulation'] = __import__('copy').deepcopy(scenario.meta['attack_simulation'])
     for task in scenario.tasks:
         relay = task.params.get("relay_target")
         if relay:

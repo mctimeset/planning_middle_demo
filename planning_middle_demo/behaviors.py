@@ -6433,6 +6433,8 @@ class AssaultBehavior(Behavior):
 
         演示口径（桩判定）：占位在 objective_radius 内且弹药>0 即视为命中。
         """
+        if self.params.get('external_attack'):
+            return
         p = self.params
         rounds = max(1, int(p['rounds_per_salvo']))
         fired, hits = [], 0
@@ -6684,12 +6686,18 @@ class AssaultBehavior(Behavior):
         if self.effect_kind == 'damage':
             rate = (self.shots_hit / self.shots_fired
                     if self.shots_fired else None)
+            external = bool(self.params.get('external_attack'))
+            if external:
+                fired = self.metrics.get('attack_actions_fired', 0)
+                rate = self.metrics.get('attack_actions_hit', 0) / fired if fired else None
             rows = [
                 dict(key='hit_rate', label='命中率',
                      value=(round(rate, 2) if rate is not None else None),
-                     unit='', verdict=('达标' if rate is not None and rate >= 0.8
+                     unit='', verdict=('已记录' if external and rate is not None else
+                                       '达标' if rate is not None and rate >= 0.8
                                        else '未达标' if rate is not None else '未开始'),
-                     note='命中/发射（桩判定：在目标环内且有弹即命中）'),
+                     note=('按完整动作记录概率结算结果' if external else
+                           '命中/发射（桩判定：在目标环内且有弹即命中）')),
                 dict(key='ammo_used', label='弹药消耗',
                      value=self.shots_fired, unit='发',
                      verdict='已记录', note='逐发记录，含各平台余弹'),
@@ -6805,6 +6813,8 @@ class AssaultBehavior(Behavior):
         已损失成员不再计入：都打光了还留着它的弹药份额，会让作业一直
         拖到执行截止，而不是按"弹药耗尽"如实终止。
         """
+        if self.params.get('external_attack'):
+            return False  # 外部动作在到期结算后统一处理终止，保留已发射效果。
         if self.effect_kind == 'seize':
             return False
         alive = [pid for pid in self.assault_pids if self._alive(pid)]
@@ -8339,11 +8349,12 @@ class AssaultBehavior(Behavior):
                           spread_s=round(spread, 2),
                           simultaneous=bool(spread <= p['sync_tol']))
             if self.position_reported and self.effect_t is None:
-                if self.window and t < self.window[0]:
+                window_t = t - (self.operational_start_t or 0.0)
+                if self.window and window_t < self.window[0]:
                     pass                      # 已到位，等攻击窗口开启
                 elif not self._window_ok(t):
                     self.metrics['attack_window_ok'] = False
-                    self.emit('attack_window_missed', window=self.window, t=round(t, 2))
+                    self.emit('attack_window_missed', window=self.window, at=round(t, 2))
                     self._terminate(t, 'attack_window_missed')
                 else:
                     self.effect_t = t

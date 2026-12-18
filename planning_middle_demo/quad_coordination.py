@@ -84,7 +84,8 @@ class QuadSlots:
                                       pairs=bad, strategy='bounded_monotonic_departure'))
 
     def agents(self):
-        return [agent for pid, agent in sorted(self.runner.agents.items()) if agent.kind == 'QUAV']
+        return [agent for pid, agent in sorted(self.runner.agents.items())
+                if agent.kind == 'QUAV' and not getattr(agent, 'disabled', False)]
 
     def clear(self, agent, point):
         from motion_contract import envelope
@@ -183,7 +184,7 @@ def speed_limit(agent, peers, desired, dt):
     unit = [value / length for value in direction]
     decel = limits_for(agent, agent.speed).max_decel
     for other in peers:
-        if other.pid == agent.pid or other.kind != 'QUAV':
+        if other.pid == agent.pid or other.kind != 'QUAV' or getattr(other, 'disabled', False):
             continue
         required = pair_spacing(agent, other)
         gap = math.dist((agent.x, agent.y), (other.x, other.y)) - required

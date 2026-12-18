@@ -280,6 +280,8 @@ for _kind,_entries in TASK_PARAM_CATALOG.items():
 
 # 载荷/传感器/续航/运动性能四类任务约束；所有任务类型共用。
 _COMMON_REQUIREMENTS = [
+    dict(key='attack_actions', kind='object_list', template=[],
+         item=dict(id='', attacker='assigned', target='', weapon='upper_missile', earliest_s=0)),
     dict(key='sensor_radius_by_class_m', kind='object',
          template={'UGV': 35, 'TANK': 35, 'PLANE': 35, 'QUAV': 35},
          label='本任务有效感知半径覆盖值（米）'),
@@ -306,6 +308,8 @@ TASK_PARAM_CATALOG['T-HLD'].append(dict(
 # Labels for every parameter key the editor can render, including nested item
 # keys. Unknown keys fall back to the raw key name in the front-end.
 PARAM_LABELS = {
+    'attack_actions': '任务攻击动作', 'attacker': '发起平台（assigned 为在任务成员中选择）',
+    'weapon': '装备键', 'earliest_s': '最早执行时间（仿真秒）',
     # 通用 / 侦察
     'duration_s': '作业时长（秒）',
     'hold_duration_s': '坚守时长（秒）',

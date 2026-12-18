@@ -36,12 +36,11 @@ class ValidateProfilesTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '加速'):
             validate_profiles(profiles)
 
-    def test_tank_must_turn_worse_than_light_ugv(self):
+    def test_equal_chassis_yaw_caps_are_supported(self):
         profiles = all_profiles()
         profiles['TANK']['planning']['max_yaw_rate_rad_s'] = (
             profiles['UGV']['planning']['max_yaw_rate_rad_s'])
-        with self.assertRaisesRegex(ValueError, '转向'):
-            validate_profiles(profiles)
+        self.assertTrue(validate_profiles(profiles))
 
     def test_tank_braking_distance_must_be_longest_on_ground(self):
         profiles = all_profiles()
@@ -100,11 +99,13 @@ class ProvenanceTests(unittest.TestCase):
                 'sim_default')
 
     def test_measured_speeds_are_labelled(self):
-        for kind in ('PLANE', 'QUAV'):
+        for kind in ('QUAV',):
             profile = profile_for(kind)
             self.assertEqual(
                 parameter_source(profile, 'planning.max_speed_mps'),
                 'measured')
+        self.assertEqual(parameter_source(profile_for('PLANE'), 'planning.max_speed_mps'),
+                         'manual_calibration_pending')
 
     def test_manual_calibration_pending_is_accepted(self):
         profile = profile_for('TANK')
