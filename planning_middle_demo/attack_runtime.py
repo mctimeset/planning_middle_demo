@@ -27,13 +27,18 @@ class RuntimeAttacks:
                 team=str(spec.get('teams', {}).get(pid, spec.get('teams', {}).get(
                     next((k for k, v in self.aliases.items() if v == pid and k != pid), pid), 'blue'))),
                 position=[*st['pos'], st.get('z', 0)], inventory=st['_ammo_inventory'],
+                visibility_height_m=0 if live.can_climb else runtime_profile(live)['envelope']['height_m']/2,
                 state='normal' if live.alive else 'unavailable'))
         self.scripted = deepcopy(spec.get('entities', []))
         for entity in self.scripted:
             if entity['id'] in self.aliases:
                 raise ValueError('脚本实体编号与受控平台冲突')
         entities.extend(self.scripted)
-        self.sim = AttackSimulation(entities, spec.get('obstacles', []), config, spec.get('seed', 0))
+        from visibility_geometry import map_obstacles
+        physical, self.geometry_info = map_obstacles(scenario, spec)
+        self.sim = AttackSimulation(entities, physical+spec.get('obstacles', []), config, spec.get('seed', 0))
+        if fleet.nav is not None:
+            fleet.nav.visibility_index = self.sim.visibility_index
         self.rules = []
         for job in scenario['jobs']:
             for action in job.get('_attack_actions', []):
@@ -125,6 +130,7 @@ class RuntimeAttacks:
             live = core.platforms[pid]
             st = fleet.platforms[pid]
             entity = dict(id=pid, kind=live.kind, team='blue', position=[*st['pos'], st.get('z', 0)],
+                          visibility_height_m=0 if live.can_climb else runtime_profile(live)['envelope']['height_m']/2,
                           inventory=inventory(runtime_profile(live)['task_function']))
             normalized = AttackSimulation([entity], config=self.sim.config).entities[pid]
             self.sim.entities[pid] = normalized
@@ -304,13 +310,19 @@ class RuntimeAttacks:
     def pending(self):
         return bool(self.sim.pending or self.queue or any(s['request']['id'] not in self.finished for s in self.scheduled))
 
-    def report(self):
+    def report(self, include_geometry=True):
         result = self.sim.snapshot()
         result['actions_by_job'] = dict(self.action_jobs)
         result['config'] = deepcopy(self.sim.config)
         result['managed'] = sorted(self.managed)
         result['queued_actions'] = [r['id'] for r in self.queue]
-        result['obstacles'] = deepcopy(self.sim.obstacles)
+        if include_geometry:
+            result['obstacles'] = deepcopy(self.sim.obstacles)
+        result['geometry_info'] = deepcopy(self.geometry_info)
+        result['ready_at'] = dict(self.sim.ready_at)
+        result['contacts'] = {a['id']: [b['id'] for b in self.sim.entities.values()
+                              if b['id'] != a['id'] and self.sim.visible(a, b)]
+                              for a in self.sim.entities.values() if a['category'] == 'platform'}
         result['observations'] = [dict(observer=a, target=b, **deepcopy(record))
                                   for (a, b), record in self.sim.observations.items()]
         return result
@@ -318,9 +330,18 @@ class RuntimeAttacks:
 
 def recorded_view(report, mode='global', team='blue', observer=None):
     """Reconstruct a read-only view without executing actions."""
-    sim = AttackSimulation(report['entities'], report.get('obstacles', []), report['config'], report['seed'])
+    sim = AttackSimulation(report['entities'], [] if 'contacts' in report else report.get('obstacles', []), report['config'], report['seed'])
     sim.time = report['time']
     sim.observations = {(r['observer'], r['target']): {k: deepcopy(v) for k, v in r.items()
                          if k not in ('observer', 'target')}
                         for r in report.get('observations', [])}
-    return sim.view(mode, team, observer)
+    return sim.view(mode, team, observer, contacts=report.get('contacts'))
+
+
+def recorded_inspection(report, index, attacker, target, weapon):
+    sim = AttackSimulation(report['entities'], [], report['config'], report['seed'])
+    sim.time = report['time']
+    sim.visibility_index = index
+    sim._line_cache.clear()
+    sim.ready_at = report.get('ready_at', {})
+    return sim.inspect(attacker, target, weapon)

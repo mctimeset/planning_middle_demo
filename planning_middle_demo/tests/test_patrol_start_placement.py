@@ -31,6 +31,16 @@ def inputs(count=5):
 
 
 class PatrolStartPlacementTests(unittest.TestCase):
+    def test_turn_clearance_stations_connect_to_the_physical_planning_grid(self):
+        from interop.routing import Router
+        message, formation = inputs(4)
+        formation['meta'].update(ground_turn_clearance=True, grid_cell_m=3)
+        fixed = prepare_patrol_starts(message, formation, 'source')
+        scene = parse_message(fixed, formation)
+        grid = Router(scene, []).profile_router('UGV')
+        self.assertTrue(all(grid.point_free(point) for point in patrol_loop(scene.tasks[0])[1]))
+        self.assertEqual(fixed['tasks'][0]['target'], message['tasks'][0]['target'])
+
     def test_blocked_derived_station_is_repaired_and_runtime_uses_same_loop(self):
         message, formation = inputs()
         original = deepcopy((message, formation))

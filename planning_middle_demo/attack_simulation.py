@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+from visibility_geometry import Volume, VisibilityIndex
 
 
 def finite(value, name, minimum=0):
@@ -17,27 +18,8 @@ def defaults():
 
 
 def blocked(start, end, obstacle):
-    """Intersect a segment with an axis-aligned scene volume, inclusive."""
-    lo, hi = 0., 1.
-    bounds = obstacle['bounds']
-    if len(bounds) != 4 or any(not math.isfinite(v) for v in bounds):
-        raise ValueError('遮挡轮廓须为有限矩形')
-    if bounds[0] >= bounds[2] or bounds[1] >= bounds[3]:
-        raise ValueError('遮挡矩形顺序无效')
-    base = finite(obstacle.get('base_z', 0), '遮挡底部')
-    height = obstacle.get('height_m')
-    top = math.inf if height is None else base + finite(height, '遮挡高度')
-    for axis, lower, upper in ((0, bounds[0], bounds[2]), (1, bounds[1], bounds[3]), (2, base, top)):
-        delta = end[axis] - start[axis]
-        if abs(delta) < 1e-12:
-            if start[axis] < lower or start[axis] > upper:
-                return False
-        else:
-            a, b = (lower - start[axis]) / delta, (upper - start[axis]) / delta
-            lo, hi = max(lo, min(a, b)), min(hi, max(a, b))
-            if lo > hi:
-                return False
-    return True
+    """Intersect a segment with an extruded scene polygon, inclusive."""
+    return Volume(obstacle).first_hit(start, end) is not None
 
 
 class AttackSimulation:
@@ -68,8 +50,6 @@ class AttackSimulation:
                 e['durability'] = finite(e.get('durability', 100), '耐久度')
             self.entities[e['id']] = e
         self.obstacles = deepcopy(list(obstacles))
-        for o in self.obstacles:
-            blocked((0, 0, 0), (1, 1, 1), o)
         self.seed = str(seed)
         self.time = 0.
         self.events = []
@@ -112,11 +92,29 @@ class AttackSimulation:
     def profile(self, entity):
         return self.config['platforms'].get(entity.get('kind'), {})
 
+    @property
+    def obstacles(self):
+        return self._obstacles
+
+    @obstacles.setter
+    def obstacles(self, value):
+        self._obstacles = value
+        self.visibility_index = VisibilityIndex(value)
+        self._line_cache = {}
+
+    def blocker(self, observer, target):
+        ignore = (observer['id'], target['id'], observer.get('geometry_id'), target.get('geometry_id'))
+        start = (*observer['position'][:2], observer['position'][2]+observer.get('visibility_height_m', 0))
+        end = (*target['position'][:2], target['position'][2]+target.get('visibility_height_m', 0))
+        key = (start, end, ignore)
+        if key not in self._line_cache:
+            if len(self._line_cache) >= 50000:
+                self._line_cache.clear()
+            self._line_cache[key] = self.visibility_index.blocker(start, end, ignore)
+        return self._line_cache[key]
+
     def line_visible(self, observer, target):
-        return not any(o.get('blocks_visibility', True)
-                       and o.get('id') not in (observer['id'], target['id'])
-                       and blocked(observer['position'], target['position'], o)
-                       for o in self.obstacles)
+        return self.blocker(observer, target) is None
 
     def visible(self, observer, target):
         return (observer['state'] == 'normal'
@@ -132,7 +130,7 @@ class AttackSimulation:
                         time=self.time, position=list(target['position']),
                         state=target['state'], source=observer['id'])
 
-    def view(self, mode='global', team=None, observer_id=None):
+    def view(self, mode='global', team=None, observer_id=None, contacts=None):
         if mode not in ('global', 'team', 'platform'):
             raise ValueError('视角无效')
         if mode == 'team' and team is None:
@@ -149,7 +147,8 @@ class AttackSimulation:
             if target['id'] in own:
                 result.append(deepcopy(target))
                 continue
-            current = [o for o in observers if self.visible(o, target)]
+            current = [o for o in observers if (target['id'] in contacts.get(o['id'], [])
+                       if contacts is not None else self.visible(o, target))]
             if current:
                 # Enemy inventory and pending actions remain private.
                 result.append(dict(id=target['id'], kind=target.get('kind'), category=target['category'],
@@ -201,6 +200,38 @@ class AttackSimulation:
         if math.dist(a['position'], b['position']) > w.get('range_m', self.profile(a)['range_m']):
             return 'out_of_range'
         return None
+
+    def inspect(self, attacker_id, target_id, weapon_key):
+        a, b = self.entities.get(attacker_id), self.entities.get(target_id)
+        w = self.profile(a).get('weapons', {}).get(weapon_key) if a else None
+        smoke = bool(w and w.get('effect') == 'smoke')
+        distance = math.dist(a['position'], b['position']) if a and b else None
+        range_m = w.get('range_m', self.profile(a).get('range_m', 0)) if w else None
+        blocker = self.blocker(a, b) if a and b and not smoke else None
+        category = b.get('kind') if b and b['category'] == 'platform' else (b or {}).get('category')
+        count = (a or {}).get('inventory', {}).get(weapon_key, 0)
+        reason = self.check(attacker_id, target_id, weapon_key)
+        checks = [
+            ('attacker', '平台可用', bool(a and a['state'] == 'normal')),
+            ('weapon', '装备可用', bool(w)),
+            ('phase', '当前阶段允许动作', bool(a and (a.get('kind') != 'PLANE' or a['phase'] in ('mission', 'loiter')))),
+            ('cooldown', '动作恢复完成', self.time >= self.ready_at.get(attacker_id, 0)),
+            ('ammo', '库存充足', count > 0),
+            ('target', '目标可用', smoke or bool(b and b['state'] == 'normal')),
+            ('relation', '阵营与自身检查', smoke or bool(a and b and a['id'] != b['id'] and
+                (self.config.get('friendly_fire', False) or a['team'] != b['team']))),
+            ('permission', '场景允许此类对象', smoke or category in self.config['permissions'].get((a or {}).get('kind'), [])),
+            ('sensor', '位于感知范围', smoke or bool(distance is not None and distance <= self.profile(a).get('sensor_range_m', 0))),
+            ('occlusion', '视线无遮挡', smoke or bool(a and b and blocker is None)),
+            ('range', '位于攻击范围', smoke or bool(distance is not None and range_m is not None and distance <= range_m)),
+        ]
+        return dict(eligible=reason is None, reason=reason, time=self.time,
+                    attacker=attacker_id, target=target_id, weapon=weapon_key,
+                    checks=[dict(key=k, label=label, ok=ok) for k, label, ok in checks],
+                    distance_m=distance, range_m=range_m, sensor_range_m=self.profile(a).get('sensor_range_m') if a else None,
+                    probability=w.get('probability') if w else None, remaining=count,
+                    consumed=min(count, w['cost']) if w else 0, blocker=blocker,
+                    cooldown_remaining_s=max(0, self.ready_at.get(attacker_id, 0)-self.time))
 
     def submit(self, request):
         """Issue one action. Repeated IDs return the original result unchanged."""

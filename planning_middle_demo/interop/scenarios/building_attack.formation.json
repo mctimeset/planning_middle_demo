@@ -1,0 +1,432 @@
+{
+  "formation": {
+    "formation_id": "BUILDING-BASELINE-001",
+    "friendly_side": "BLUE",
+    "units": [
+      {
+        "unit_id": "UGV-11",
+        "platform_type": "ifv",
+        "platform_class": "UGV",
+        "robot_id": 11,
+        "capabilities": {
+          "RCN": 2,
+          "STK": 1,
+          "PTL": 2,
+          "HLD": 2
+        },
+        "position": {
+          "x": -1200.0,
+          "y": -1680.0
+        },
+        "altitude_m": 0.35,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 5.555555556,
+        "endurance_s": 28800.0,
+        "status": "READY",
+        "payload_kg": 750
+      },
+      {
+        "unit_id": "UGV-15",
+        "platform_type": "ifv",
+        "platform_class": "UGV",
+        "robot_id": 15,
+        "capabilities": {
+          "RCN": 2,
+          "STK": 1,
+          "PTL": 2,
+          "HLD": 2
+        },
+        "position": {
+          "x": -1306.5,
+          "y": -1662.5
+        },
+        "altitude_m": 0.35,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 5.555555556,
+        "endurance_s": 28800.0,
+        "status": "READY",
+        "payload_kg": 750
+      },
+      {
+        "unit_id": "UGV-16",
+        "platform_type": "ifv",
+        "platform_class": "UGV",
+        "robot_id": 16,
+        "capabilities": {
+          "RCN": 2,
+          "STK": 1,
+          "PTL": 2,
+          "HLD": 2
+        },
+        "position": {
+          "x": -1306.5,
+          "y": -1652.5
+        },
+        "altitude_m": 0.35,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 5.555555556,
+        "endurance_s": 28800.0,
+        "status": "READY",
+        "payload_kg": 750
+      },
+      {
+        "unit_id": "UGV-17",
+        "platform_type": "ifv",
+        "platform_class": "UGV",
+        "robot_id": 17,
+        "capabilities": {
+          "RCN": 2,
+          "STK": 1,
+          "PTL": 2,
+          "HLD": 2
+        },
+        "position": {
+          "x": -1286.5,
+          "y": -1662.5
+        },
+        "altitude_m": 0.35,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 5.555555556,
+        "endurance_s": 28800.0,
+        "status": "READY",
+        "payload_kg": 750
+      },
+      {
+        "unit_id": "UGV-18",
+        "platform_type": "ifv",
+        "platform_class": "UGV",
+        "robot_id": 18,
+        "capabilities": {
+          "RCN": 2,
+          "STK": 1,
+          "PTL": 2,
+          "HLD": 2
+        },
+        "position": {
+          "x": -1296.5,
+          "y": -1652.5
+        },
+        "altitude_m": 0.35,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 5.555555556,
+        "endurance_s": 28800.0,
+        "status": "READY",
+        "payload_kg": 750
+      },
+      {
+        "unit_id": "UGV-19",
+        "platform_type": "ifv",
+        "platform_class": "UGV",
+        "robot_id": 19,
+        "capabilities": {
+          "RCN": 2,
+          "STK": 1,
+          "PTL": 2,
+          "HLD": 2
+        },
+        "position": {
+          "x": -1286.5,
+          "y": -1652.5
+        },
+        "altitude_m": 0.35,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 5.555555556,
+        "endurance_s": 28800.0,
+        "status": "READY",
+        "payload_kg": 750
+      },
+      {
+        "unit_id": "UGV-20",
+        "platform_type": "ifv",
+        "platform_class": "UGV",
+        "robot_id": 20,
+        "capabilities": {
+          "RCN": 2,
+          "STK": 1,
+          "PTL": 2,
+          "HLD": 2
+        },
+        "position": {
+          "x": -1296.5,
+          "y": -1662.5
+        },
+        "altitude_m": 0.35,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 5.555555556,
+        "endurance_s": 28800.0,
+        "status": "READY",
+        "payload_kg": 750
+      },
+      {
+        "unit_id": "TANK-24",
+        "platform_type": "tank",
+        "platform_class": "TANK",
+        "robot_id": 24,
+        "capabilities": {
+          "RCN": 1,
+          "STK": 3,
+          "PTL": 1,
+          "HLD": 3
+        },
+        "position": {
+          "x": -1434.5,
+          "y": -1010.5
+        },
+        "altitude_m": 0.35,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 15.0,
+        "endurance_s": 23040.0,
+        "status": "READY"
+      },
+      {
+        "unit_id": "TANK-25",
+        "platform_type": "tank",
+        "platform_class": "TANK",
+        "robot_id": 25,
+        "capabilities": {
+          "RCN": 1,
+          "STK": 3,
+          "PTL": 1,
+          "HLD": 3
+        },
+        "position": {
+          "x": -1454.5,
+          "y": -1010.5
+        },
+        "altitude_m": 0.35,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 15.0,
+        "endurance_s": 23040.0,
+        "status": "READY"
+      },
+      {
+        "unit_id": "TANK-26",
+        "platform_type": "tank",
+        "platform_class": "TANK",
+        "robot_id": 26,
+        "capabilities": {
+          "RCN": 1,
+          "STK": 3,
+          "PTL": 1,
+          "HLD": 3
+        },
+        "position": {
+          "x": -1454.5,
+          "y": -990.5
+        },
+        "altitude_m": 0.35,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 15.0,
+        "endurance_s": 23040.0,
+        "status": "READY"
+      },
+      {
+        "unit_id": "TANK-27",
+        "platform_type": "tank",
+        "platform_class": "TANK",
+        "robot_id": 27,
+        "capabilities": {
+          "RCN": 1,
+          "STK": 3,
+          "PTL": 1,
+          "HLD": 3
+        },
+        "position": {
+          "x": -1434.5,
+          "y": -990.5
+        },
+        "altitude_m": 0.35,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 15.0,
+        "endurance_s": 23040.0,
+        "status": "READY"
+      },
+      {
+        "unit_id": "QUAV-41",
+        "platform_type": "quadrotor_uav",
+        "platform_class": "QUAV",
+        "robot_id": 41,
+        "capabilities": {
+          "RCN": 3,
+          "STK": 0,
+          "PTL": 2,
+          "HLD": 0
+        },
+        "position": {
+          "x": -740.5,
+          "y": -897.5
+        },
+        "altitude_m": 60.0,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 14.0,
+        "endurance_s": 1800.0,
+        "status": "READY"
+      },
+      {
+        "unit_id": "QUAV-43",
+        "platform_type": "quadrotor_uav",
+        "platform_class": "QUAV",
+        "robot_id": 43,
+        "capabilities": {
+          "RCN": 3,
+          "STK": 0,
+          "PTL": 2,
+          "HLD": 0
+        },
+        "position": {
+          "x": -728.5,
+          "y": -897.5
+        },
+        "altitude_m": 60.0,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 14.0,
+        "endurance_s": 1800.0,
+        "status": "READY"
+      },
+      {
+        "unit_id": "QUAV-44",
+        "platform_type": "quadrotor_uav",
+        "platform_class": "QUAV",
+        "robot_id": 44,
+        "capabilities": {
+          "RCN": 3,
+          "STK": 0,
+          "PTL": 2,
+          "HLD": 0
+        },
+        "position": {
+          "x": -716.5,
+          "y": -897.5
+        },
+        "altitude_m": 60.0,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 14.0,
+        "endurance_s": 1800.0,
+        "status": "READY"
+      },
+      {
+        "unit_id": "QUAV-48",
+        "platform_type": "quadrotor_uav",
+        "platform_class": "QUAV",
+        "robot_id": 48,
+        "capabilities": {
+          "RCN": 3,
+          "STK": 0,
+          "PTL": 2,
+          "HLD": 0
+        },
+        "position": {
+          "x": -704.5,
+          "y": -897.5
+        },
+        "altitude_m": 60.0,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 14.0,
+        "endurance_s": 1800.0,
+        "status": "READY"
+      },
+      {
+        "unit_id": "QUAV-49",
+        "platform_type": "quadrotor_uav",
+        "platform_class": "QUAV",
+        "robot_id": 49,
+        "capabilities": {
+          "RCN": 3,
+          "STK": 0,
+          "PTL": 2,
+          "HLD": 0
+        },
+        "position": {
+          "x": -1035.0,
+          "y": -1163.0
+        },
+        "altitude_m": 60.0,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 3.141592654,
+        "speed_mps": 14.0,
+        "endurance_s": 1800.0,
+        "status": "READY"
+      },
+      {
+        "unit_id": "QUAV-50",
+        "platform_type": "quadrotor_uav",
+        "platform_class": "QUAV",
+        "robot_id": 50,
+        "capabilities": {
+          "RCN": 3,
+          "STK": 0,
+          "PTL": 2,
+          "HLD": 0
+        },
+        "position": {
+          "x": -716.5,
+          "y": -877.5
+        },
+        "altitude_m": 60.0,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 14.0,
+        "endurance_s": 1800.0,
+        "status": "READY"
+      },
+      {
+        "unit_id": "PLANE-31",
+        "platform_type": "uav_recon",
+        "platform_class": "PLANE",
+        "robot_id": 31,
+        "capabilities": {
+          "RCN": 3,
+          "STK": 1,
+          "PTL": 1,
+          "HLD": 0
+        },
+        "position": {
+          "x": -760.0,
+          "y": -850.0
+        },
+        "altitude_m": 300.0,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 28.3,
+        "endurance_s": 57600.0,
+        "status": "READY",
+        "payload_kg": 22.7
+      }
+    ]
+  },
+  "constraints": [],
+  "meta": {
+    "cell_size_m": 1.0,
+    "map_id": "overture_full",
+    "scene_bounds": [
+      -1533.2,
+      -1757.7,
+      -533.2,
+      -757.7
+    ],
+    "grid_cell_m": 3.0,
+    "grid_margin_m": 1.5,
+    "plan_id": "BUILDING-BASELINE-001",
+    "enforce_platform_profiles": true,
+    "enforce_air_turns": true,
+    "motion_model": "acceleration_limited",
+    "task_seed": 20261216,
+    "randomize_tasks": false,
+    "reseed_on_run": false
+  }
+}

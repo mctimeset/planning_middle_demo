@@ -133,6 +133,16 @@ class Behavior:
         return task_radius(self.params, kind, cap.get('sensor_range_m'),
                            can_climb=can_climb, default=default)
 
+    def sensor_line_visible(self, pid, source, target):
+        index = getattr(self.nav, 'visibility_index', None)
+        if index is None:
+            return True
+        cap = self.platform_caps.get(pid, {})
+        z = getattr(self, 'current_altitudes', {}).get(pid, cap.get('start_z', 0))
+        if not cap.get('can_climb'):
+            z += ((cap.get('motion') or {}).get('envelope') or {}).get('height_m', 0)/2
+        return index.blocker((source[0], source[1], z), (target[0], target[1], 0), (pid,)) is None
+
     def _strict_ground_router(self):
         router = getattr(self.nav, 'route_router', None)
         return (router
@@ -426,6 +436,7 @@ class PatrolBehavior(Behavior):
         self.ground_route_arc = {}
         self.ground_route_entries = {}
         self._ground_route_blocked = {}
+        self.ground_checkpoint_routes = set()
         self.cooperative_waiting_pids = set()
         self.cooperative_hold_targets = {}
         self._previous_air_positions = {}
@@ -971,6 +982,7 @@ class PatrolBehavior(Behavior):
         inset and finally repair only the blocked legs with an A* detour.
         """
         self.ground_routes = {}
+        self.ground_checkpoint_routes = set()
         self.ground_route_insets = {}
         self.ground_route_perimeters = {}
         self.ground_route_entries = {}
@@ -1095,6 +1107,16 @@ class PatrolBehavior(Behavior):
                         route, spacing = tour, tour_spacing
                         simplified = tour_simplified
                         topology = tour_topology
+            if profile_checks and (blocked or not topology['valid']):
+                # City detours can share a road segment. Track their ordered
+                # checkpoints instead of projecting onto an ambiguous arc.
+                certified = self._repair_ground_route(self.loop, kind, scoped)
+                if certified and all(scoped.profile_segment_free(a, b, kind)
+                                     for a, b in zip(certified, certified[1:]+certified[:1])):
+                    route, spacing = self._thin_ground_route(certified, kind, scoped, span, profile_checks=True)
+                    topology = self._ground_route_topology(route, kind, scoped, profile_checks=True)
+                    blocked, repaired = 0, True
+                    self.ground_checkpoint_routes.add(pid)
             if simplified or repaired:
                 raw_spacing = [distance(a, b) for a, b in
                                zip(route, route[1:] + route[:1])]
@@ -1141,7 +1163,8 @@ class PatrolBehavior(Behavior):
                           repaired=bool(repaired),
                           simplified=bool(simplified),
                           points=len(route),
-                          topology=topology)
+                          topology=topology,
+                          tracking=('checkpoints' if pid in self.ground_checkpoint_routes else 'arc'))
         self.metrics['ground_patrol'] = dict(
             routes={pid: [[round(point[0], 2), round(point[1], 2)]
                           for point in route]
@@ -2122,6 +2145,8 @@ class PatrolBehavior(Behavior):
         within the lookahead that stays on the current straight leg; the
         swept checkpoint test still credits every point actually passed.
         """
+        if pid in getattr(self, 'ground_checkpoint_routes', ()):
+            return route[(index+1) % len(route)]
         count = len(route)
         if count < 3:
             return route[(index + 1) % count]
@@ -2423,10 +2448,12 @@ class PatrolBehavior(Behavior):
             route = (self.air_routes[pid] if is_air else
                      self.ground_routes.get(pid) or self.loop)
             route_n = len(route)
-            if explicit_loop and self.phase == '巡逻':
+            if (explicit_loop and self.phase == '巡逻'
+                    and pid not in getattr(self, 'ground_checkpoint_routes', ())):
                 self._recover_stalled_patrol(pid, poses[pid], route, is_air)
             if (explicit_loop and self.phase == '巡逻' and not is_air
-                    and self.ground_routes.get(pid)):
+                    and self.ground_routes.get(pid)
+                    and pid not in getattr(self, 'ground_checkpoint_routes', ())):
                 # Ground progress is measured by projected arc length, not by
                 # ticking discrete checkpoints.  A 6.77 m TANK with a 5 m
                 # checkpoint grid can miss one point on a turn and then chase
@@ -2696,7 +2723,8 @@ class PatrolBehavior(Behavior):
                       pos=pos, elapsed_s=round(duration, 3))
         for pid, radius in self.sensor_radii.items():
             last = self.target_last_reports.get(pid)
-            if distance(poses[pid], pos) * self.cell_size_m > radius:
+            if (distance(poses[pid], pos) * self.cell_size_m > radius
+                    or not self.sensor_line_visible(pid, poses[pid], pos)):
                 if last is not None:
                     del self.target_last_reports[pid]
                     self.emit('patrol_target_lost', target_id=target_id, pid=pid)
@@ -4171,7 +4199,7 @@ class ContainmentBehavior(Behavior):
                 continue      # 离位平台不算在监视范围内
             d = distance(poses[pid], point)
             reach = self.sensor_radius_for(pid) if radius is None else radius
-            if d <= reach and d <= best_d:
+            if d <= reach and d <= best_d and self.sensor_line_visible(pid, poses[pid], point):
                 best, best_d = pid, d
         return best
 
@@ -5255,6 +5283,8 @@ class AreaReconBehavior(ReconBehavior):
         wait_for_contact = not relay and target.get('move_after_contact')
         def can_see(pid, point):
             return (self.search_strategy != 'parallel_sweep' or pid in self.search_arrivals) and distance(poses[pid], point) <= self.sensor_radii[pid] and (
+                self.sensor_line_visible(pid, poses[pid], point)
+                if getattr(self.nav, 'visibility_index', None) is not None else
                 pid in self.air_pids or self.nav.segment_free(poses[pid], point, radius=0))
 
         def tracker_rank(pid):

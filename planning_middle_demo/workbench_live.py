@@ -152,7 +152,11 @@ class LiveRun:
                          if key in self.config})
         attack_runtime = getattr(fleet, 'attack_runtime', None)
         if attack_runtime:
-            report['attacks'] = attack_runtime.report()
+            report['attacks'] = attack_runtime.report(include_geometry=False)
+            geometry_file = self.directory / '.live_attack_geometry.json'
+            if not geometry_file.exists():
+                write_json(geometry_file, dict(obstacles=attack_runtime.sim.obstacles,
+                                              info=attack_runtime.geometry_info), compact=True)
         return dict(config=config, paused=self.paused, stopping=self.stop_requested, revision=self.revision,
                     report=report, scene_jobs=self.scenario['jobs'],
                     audit_count=self.audit_count,

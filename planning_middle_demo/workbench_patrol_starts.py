@@ -1,6 +1,7 @@
 """Prepare derived patrol stations without moving the authored patrol area."""
 from copy import deepcopy
 from dataclasses import replace
+import math
 
 from interop.gate import gate_platform
 from interop.message import parse_message
@@ -44,6 +45,11 @@ class PatrolStartSpace(ReconStartSpace):
                         for p in candidates if not p.is_air}
         self.clearance = max([float(scenario.meta.get('grid_margin_m', 1.5))]
                              + [float(envelope(kind)['footprint_radius_m']) for kind in ground_kinds])
+        if ground_kinds and scenario.meta.get('ground_turn_clearance'):
+            # The planning grid reserves turning clearance and a cell diagonal.
+            # A station in a smaller pocket can pass the body test but have no
+            # certified connection to any free planning cell.
+            self.clearance += math.sqrt(2) * float(scenario.meta.get('grid_cell_m', 1.0))
         self.router = None
         self.reachable = {}
 
