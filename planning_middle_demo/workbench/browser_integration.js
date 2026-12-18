@@ -2,7 +2,7 @@
 (() => {
   const map = document.createElement('select'); map.id = 'config-map';
   map.add(new Option('实景城市全图','overture_full'));map.disabled=true;
-  const currentScenarios=new Set(['interop_containment','interop_hold','interop_patrol','interop_recon','interop_asl','interop_overture_navigation','interop_bench_multitask']);
+  const currentScenarios=new Set(['interop_containment','interop_hold','interop_patrol','interop_recon','interop_asl','interop_overture_navigation','interop_bench_multitask','interop_platform_attack']);
   const random = document.createElement('input'); random.type='checkbox'; random.checked=true;
   random.id='config-randomize-tasks';
   random.title='全图随机任务中心距初始阵地至少1000米，完整活动范围与阵地至少间隔800米。';
@@ -25,6 +25,7 @@
   if(objective){objective.id='config-objective';objective.replaceChildren(...Object.entries({makespan:'时效优先（按任务加权）',energy:'能耗优先（按任务加权）',exposure:'暴露度优先（按任务加权）'}).map(([value,label])=>new Option(label,value)));objective.value='makespan';}
   const isMesh=id=>id==='interop_overture_navigation';
   const request=data=>{
+    if(data.scenario==='interop_platform_attack')return {...data,mode:'normal',map_id:'source',randomize_tasks:false,reseed_on_run:false};
     const roadMode='free';
     if(!supportsGroundRoad&&roadMode==='strict')throw new Error('当前后端不支持严格沿路，请重新启动工作台并打开新服务地址。');
     const result={...data,mode:'normal',map_id:'overture_full',
@@ -36,6 +37,11 @@
   };
   const syncMap=()=>{
     const scenario=document.getElementById('config-scenario').value;
+    if(scenario==='interop_platform_attack'){
+      map.replaceChildren(new Option('当前想定地图','source'));map.disabled=true;
+      random.disabled=seed.disabled=true;random.checked=false;syncGroundHint();return;
+    }
+    map.replaceChildren(new Option('实景城市全图','overture_full'));
     const mesh=isMesh(scenario);
     map.value='overture_full';
     if(mesh){random.checked=false;}

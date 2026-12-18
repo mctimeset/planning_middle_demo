@@ -108,7 +108,7 @@
   function init(){
     const header=document.querySelector('.sidebar');document.querySelector('.brand span').textContent='融合工作台';
     const names={overview:'总览',tasks:'任务',platforms:'平台',runs:'报告',files:'文件'};
-    document.querySelectorAll('.nav').forEach(b=>{[...b.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).forEach(n=>{if(n.textContent.trim())n.textContent=names[b.dataset.page];});});
+    document.querySelectorAll('.nav').forEach(b=>{if(names[b.dataset.page])[...b.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).forEach(n=>{if(n.textContent.trim())n.textContent=names[b.dataset.page];});});
     header.append(document.querySelector('.connection'));
     document.querySelector('.run-right').append(document.getElementById('refresh'),document.getElementById('edit-config'),document.getElementById('open-config'));document.getElementById('open-config').textContent='＋ 新建运行';
     dom.status=document.createElement('div');dom.status.className='ui-status';document.querySelector('.run-strip').after(dom.status);

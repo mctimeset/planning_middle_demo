@@ -26,9 +26,10 @@ class WorkbenchCatalogCleanupTests(unittest.TestCase):
         import workbench_browser
         templates = workbench_browser.templates(backend)
         self.assertEqual(set(templates), set(backend.SCENARIOS) | {
-            'interop_overture_navigation', 'interop_bench_multitask'})
+            'interop_overture_navigation', 'interop_bench_multitask', 'interop_platform_attack'})
         for scenario in templates:
-            self.assertEqual(backend.validate_config(dict(scenario=scenario))['map_id'], 'overture_full')
+            self.assertEqual(backend.validate_config(dict(scenario=scenario))['map_id'],
+                             'source' if scenario=='interop_platform_attack' else 'overture_full')
         self.assertEqual(backend.validate_config({})['mode'], 'normal')
 
     def test_full_map_multitask_defaults_and_seed_control(self):

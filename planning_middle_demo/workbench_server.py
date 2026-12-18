@@ -34,7 +34,8 @@ SCENARIOS = {'interop_containment': '区域封控（T-SEC）',
              'interop_asl': '机动突击（T-ASL）'}
 MAP_SCENARIOS = {'interop_overture_navigation': '实景地图 · 到点与绕障'}
 WORKBENCH_SCENARIOS = dict(SCENARIOS, **MAP_SCENARIOS,
-    interop_bench_multitask='全景地图 · 多任务测试（五类任务）')
+    interop_bench_multitask='全景地图 · 多任务测试（五类任务）',
+    interop_platform_attack='平台攻击与成员改派验证')
 
 from interop.benchmark_scenarios import build_suite
 
@@ -1618,7 +1619,7 @@ def make_handler(app):
                         if data is None:
                             raise FileNotFoundError()
                         return self.send(agent_artifact(data, parts[3]), content_type='text/plain; charset=utf-8')
-                elif path in ('/', '/index.html', '/attack_demo.html', '/attack_live.html', '/attack_live.js', '/attack_live.css', '/app.js', '/containment.js',
+                elif path in ('/', '/index.html', '/attack_demo.html', '/attack_live.html', '/attack_live.js', '/attack_live.css', '/attack_controls.js', '/attack_controls.css', '/app.js', '/containment.js',
                               '/hold.js', '/task_details.js', '/styles.css', '/display_format.js',
                               '/workbench_ui.js', '/workbench_ui.css', '/map_import.js',
                               '/desktop_bridge.js', '/scene_navigation.js', '/replay_pose.js', '/config_editor.js', '/live_map_adapter.js', '/browser_integration.js', '/platform_identity.js', '/platform_execution.js', '/gazebo_publish.js', '/ue5_publish.js', '/favicon.svg'):

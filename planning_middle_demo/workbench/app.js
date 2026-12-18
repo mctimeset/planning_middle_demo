@@ -312,7 +312,7 @@ function renderTime(){
   $('#done-note').textContent=done===jobs.length?(returnTotal?'任务完成 · 已回收 '+returned+'/'+returnTotal:'本轮全部完成'):'按当前反馈统计';
   $('#stat-alive').textContent=state.run.replay.workers.length-f.lost.length;$('#stat-plans').textContent=state.run.report.recording?'未记录':f.plans;$('#plan-note').textContent=state.run.report.recording?'保存的专项串行记录':'整任务重试 '+f.retries+' 次 · 整任务超时 '+f.timeouts+' 次 · 席位改派 '+(f.subtaskReassignments||0)+' 次 · 席位超时 '+(f.subtaskTimeouts||0)+' 次';$('#stat-clock').textContent=num(state.t);$('#clock').textContent=num(state.taskWindow?state.t-state.taskWindow.start:state.t);$('#scrubber').value=state.t;
   $('#task-list').innerHTML=state.run.report.jobs.map(j=>{const s=f.jobs[j.job_id],pct=Math.min(100,100*s.progress/j.work);return `<button class="task-row ${selectedJobId()===j.job_id?'selected':''}" style="--task-color:${taskColor(j.job_id)}" data-job="${esc(j.job_id)}"><div class="task-line"><span class="job-icon">${icons[j.jtype]||'◇'}</span><b>${esc(taskLabel(j)||j.jtype)}<span class="task-id">${esc(j.job_id)}</span></b><span class="task-status ${s.status}">${statusLabel(s)}</span></div><div class="task-progress"><div class="progress-track"><i style="width:${pct}%"></i></div><span>${Math.round(pct)}%</span></div><div class="task-assigned">${s.pids.length?s.pids.map(no).join(' · '):'等待可行分配'}${state.run.report.behavior?' · '+esc(phaseName(s.phase)):''}</div></button>`;}).join('');
-  if(state.page==='overview'){renderInspector();renderEvents();renderBehaviors();renderStage();renderTheater();window.WorkbenchUI?.render();}
+  if(state.page==='overview'){renderInspector();renderEvents();renderBehaviors();renderStage();renderTheater();window.WorkbenchUI?.render();window.WorkbenchAttack?.render();}
   if(state.page==='tasks')renderTasks();if(state.page==='platforms')renderPlatforms();
 }
 function focus(type,id,go=false){const w=type==='worker'?state.run.replay.workers.find(w=>w.pid===id):null;state.focus={type,id,jobId:state.taskWindow?.jobId||(w?activeWorkerJob(w):null)};if(type==='job')state.selectedTaskId=id;else if(state.focus.jobId)state.selectedTaskId=state.focus.jobId;state.zoom=1;setBounds();if(go)setPage('overview');renderTime();draw();}
@@ -367,7 +367,7 @@ function renderInspector(){
   if(f.type==='worker'){
     const w=state.run.replay.workers.find(w=>w.pid===f.id);if(!w)return;const p=workerAt(w);
     const active=p.job&&frame().jobs[p.job]?.status==='running';
-    $('#inspector').innerHTML=`<div class="focus-title"><span style="color:${taskColor(activeWorkerJob(w))}">●</span> ${esc(no(w.pid))} · ${esc(kindNames[w.kind]||w.kind_name)}</div><dl><div><dt>当前坐标</dt><dd>${num(p.x)}, ${num(p.y)}</dd></div><div><dt>高度 / 场景单位</dt><dd>${num(p.z)}</dd></div><div><dt>当前作业</dt><dd>${p.lost?'成员失联':active?esc(p.job):'空闲 / 最近反馈'}</dd></div><div><dt>当前动作阶段</dt><dd>${esc(phaseName(p.phase))}</dd></div><div><dt>模型电量</dt><dd>${num(p.battery)}</dd></div><div><dt>累计反馈路程</dt><dd>${num(p.distance)}</dd></div><div><dt>最近位置反馈</dt><dd>${p.t==null?'仅场景初始位':num(p.t,0)+' s'}</dd></div></dl>`;
+    $('#inspector').innerHTML=`<div class="focus-title"><span style="color:${taskColor(activeWorkerJob(w))}">●</span> ${esc(no(w.pid))} · ${esc(kindNames[w.kind]||w.kind_name)}</div><dl><div><dt>当前坐标</dt><dd>${num(p.x)}, ${num(p.y)}</dd></div><div><dt>高度 / 场景单位</dt><dd>${num(p.z)}</dd></div><div><dt>当前作业</dt><dd>${window.WorkbenchAttack?.destroyed(w.pid)?'损毁停用':p.lost?'成员失联':active?esc(p.job):'空闲 / 最近反馈'}</dd></div><div><dt>当前动作阶段</dt><dd>${esc(phaseName(p.phase))}</dd></div><div><dt>模型电量</dt><dd>${num(p.battery)}</dd></div><div><dt>累计反馈路程</dt><dd>${num(p.distance)}</dd></div><div><dt>最近位置反馈</dt><dd>${p.t==null?'仅场景初始位':num(p.t,0)+' s'}</dd></div></dl>`;
   }else if(f.type==='observation-target'){
     const version=observationVersion();
     const target=version?.targets.find(item=>item.target_id===f.id);
@@ -839,7 +839,7 @@ function watchProcess(id){
   window.dispatchEvent(new CustomEvent('workbench-process', {detail: id}));
   async function poll() {
     try {
-      const {process} = await api(state.catalog?.features?.process_status?'/api/process':'/api/catalog');
+      const {process} = await api(state.processStatusReady||state.catalog?.features?.process_status?'/api/process':'/api/catalog');
       if (generation !== processPollGeneration) return;
       if (process?.id !== id) {
         setBusy(false);
@@ -1425,7 +1425,8 @@ function drawPlatformAttacks(ctx,P){
   const rows=state.eventRows.filter(r=>r.sim_s<=state.t+1e-6);
   const spec=state.run.scenario?._meta?.attack_simulation;
   ctx.save();
-  for(const target of spec?.entities||[]){
+  if(window.WorkbenchAttack)window.WorkbenchAttack.draw(ctx,P);
+  for(const target of window.WorkbenchAttack?[]:spec?.entities||[]){
     let pos=target.position,previous={time:0,position:pos};
     const death=rows.find(r=>r.event?.kind==='entity_destroyed'&&r.event.target===target.id);
     const time=death?Math.min(state.t,death.sim_s):state.t;
@@ -1909,7 +1910,7 @@ function draw(){
     drawPlatformIcon(ctx,w.kind,x,y,relevant?10:8,p.yaw||0,p.lost?'#aab3ac':c);
     if(relevant&&!air&&p.yaw!=null){ctx.beginPath();ctx.moveTo(x+Math.cos(p.yaw)*(R+1),y-Math.sin(p.yaw)*(R+1));ctx.lineTo(x+Math.cos(p.yaw)*(R+9),y-Math.sin(p.yaw)*(R+9));ctx.strokeStyle=c;ctx.lineWidth=1.4;ctx.stroke();}
     if(p.lost){ctx.beginPath();ctx.moveTo(x-5,y-5);ctx.lineTo(x+5,y+5);ctx.moveTo(x+5,y-5);ctx.lineTo(x-5,y+5);ctx.strokeStyle='#a04a3f';ctx.lineWidth=1.6;ctx.stroke();}
-    if(relevant){relevantWorkers++;if(showLabels){const st=structureFor(jid),role=st?.roles?.[w.pid]||'';const kindTxt=(kindNames[w.kind]||w.kind_name||'').replace('无人','');workerLabels.push({text:no(w.pid)+(state.focus?.type==='worker'&&state.focus.id===w.pid?' '+kindTxt+(role?' · '+role:''):'')+(p.lost?' · 失联':''),x,y,color:c,priority:true});}}
+    if(relevant){relevantWorkers++;if(showLabels){const st=structureFor(jid),role=st?.roles?.[w.pid]||'';const kindTxt=(kindNames[w.kind]||w.kind_name||'').replace('无人','');workerLabels.push({text:no(w.pid)+(state.focus?.type==='worker'&&state.focus.id===w.pid?' '+kindTxt+(role?' · '+role:''):'')+(window.WorkbenchAttack?.destroyed(w.pid)?' · 停用':p.lost?' · 失联':''),x,y,color:c,priority:true});}}
     else if(showLabels&&!focused&&scale>1.15){
       const phase=['return','landing'].includes(p.phase)?' · '+phaseName(p.phase):'';
       workerLabels.push({text:no(w.pid)+phase,x,y,color:c,priority:false,small:true});
@@ -1978,6 +1979,7 @@ function draw(){
   state.scene={jobId:jid,focused,plannedCount,traceCount,structureCount:structures.length,relevantWorkers,labels,bounds:[...bounds]};
 }
 canvas.addEventListener('click',e=>{if(mapDragMoved){mapDragMoved=false;return;}const b=canvas.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top;
+  if(window.WorkbenchAttack?.pick(x,y))return;
   const fit=state.hits.find(h=>h.type==='fit'&&Math.abs(x-h.x)<=h.w/2&&Math.abs(y-h.y)<=h.h/2);
   if(fit){bounds=fullBounds();state.zoom=1;draw();return;}
   const chapter=state.hits.find(h=>h.type==='chapter'&&Math.abs(x-h.x)<=h.w/2&&Math.abs(y-h.y)<=h.h/2);if(chapter){setPlaying(false);setTime(chapter.t);return;}const hits=state.hits.filter(h=>h.type!=='fit'&&Math.hypot(x-h.x,y-h.y)<=h.r).sort((a,b)=>Math.hypot(x-a.x,y-a.y)-Math.hypot(x-b.x,y-b.y));if(hits.length){const current=hits.findIndex(h=>h.id===state.focus?.id),h=hits[(current+1)%hits.length];if(h.type==='job'){selectTask(h.id);}else focus(h.type,h.id);}else if(!state.taskWindow)globalView();});
@@ -2006,6 +2008,11 @@ let last=performance.now(),lastRender=0;
 function animate(now){if(state.run?.live&&!state.run.live.paused){const delta=Math.min((now-last)/1000,.1);state.t=Math.min(state.run.live.sim_s,state.t+delta*(state.liveRate||4));if(now-lastRender>33){draw();lastRender=now;}}const dt=Math.min((now-last)/1000,.1);last=now;if(state.playing&&state.run){state.t=Math.min(state.taskWindow?.end??state.run.replay.end,state.t+dt*state.speed);draw();if(now-lastRender>110){renderTime();lastRender=now;}if(state.t>=(state.taskWindow?.end??state.run.replay.end)){setPlaying(false);renderTime();}}requestAnimationFrame(animate);}
 requestAnimationFrame(animate);renderFiles();
 document.addEventListener('DOMContentLoaded', () => {
+  api('/api/process').then(({process})=>{
+    state.processStatusReady=true;
+    if(!state.catalog)$('#connection-text').textContent='已连接 · 正在读取历史记录';
+    if(process?.state==='running'&&process.live&&!state.run)watchProcess(process.id);
+  }).catch(()=>{});
   refreshCatalog().then(() => {
     if (new URLSearchParams(location.search).get('new') === 'interop') {
       $('#config-scenario').value = 'interop_containment';

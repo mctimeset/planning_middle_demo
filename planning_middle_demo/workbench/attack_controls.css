@@ -1,0 +1,13 @@
+#attack-controls .attack-body{padding:10px 14px;font-size:12px}
+#attack-live-controls>label{display:grid;gap:4px;margin:9px 0;color:var(--muted)}
+#attack-controls select{width:100%;min-width:0;font-size:12px}
+#attack-controls [hidden]{display:none!important}
+.attack-metrics{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+.attack-metrics span{display:grid;gap:3px;color:var(--muted)}
+.attack-metrics b{font-size:17px;color:var(--ink)}
+#attack-checks{list-style:none;padding:0;margin:9px 0;display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.attack-pass{color:#28705b}.attack-error{color:#ae4834}
+#attack-fire,#attack-retry{width:100%;margin-top:8px}
+#attack-note,#attack-blocker,#attack-distance{font-size:11px;color:var(--muted)}
+#attack-result{color:#28705b;overflow-wrap:anywhere}
+.attack-event{display:block;width:100%;padding:7px 0;border:0;border-top:1px solid var(--line);background:none;text-align:left;font:inherit;color:var(--muted);cursor:pointer}
