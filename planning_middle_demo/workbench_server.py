@@ -1479,6 +1479,9 @@ def make_handler(app):
 
         def do_GET(self):
             path = unquote(urlparse(self.path).path)
+            if path == '/api/attack-demo':
+                from workbench_attack import initial_scene
+                return self.send(initial_scene())
             try:
                 if interface_get(app,path,self.send):return
                 if path in ('/map3d','/map3d/'):
@@ -1594,7 +1597,7 @@ def make_handler(app):
                         if data is None:
                             raise FileNotFoundError()
                         return self.send(agent_artifact(data, parts[3]), content_type='text/plain; charset=utf-8')
-                elif path in ('/', '/index.html', '/app.js', '/containment.js',
+                elif path in ('/', '/index.html', '/attack_demo.html', '/app.js', '/containment.js',
                               '/hold.js', '/task_details.js', '/styles.css', '/display_format.js',
                               '/workbench_ui.js', '/workbench_ui.css', '/map_import.js',
                               '/desktop_bridge.js', '/scene_navigation.js', '/replay_pose.js', '/config_editor.js', '/live_map_adapter.js', '/browser_integration.js', '/platform_identity.js', '/platform_execution.js', '/gazebo_publish.js', '/ue5_publish.js', '/favicon.svg'):
@@ -1626,7 +1629,9 @@ def make_handler(app):
             # by the route below; larger bodies are rejected without parsing.
             read_limit = (256 << 20) if self.path.startswith(
                 ('/api/desktop/', '/api/editor/', '/api/live/', '/api/zkk/', '/api/platform/')
-            ) or self.path == '/api/runs' else 4096
+            ) or self.path in ('/api/runs', '/api/attack-demo') else 4096
+            if self.path == '/api/attack-demo':
+                read_limit = 1 << 20
             if 0 < length <= read_limit:
                 body = self.rfile.read(length)
             elif length > read_limit:
@@ -1640,7 +1645,7 @@ def make_handler(app):
                 self.path.startswith('/api/runs/')
                 and self.path.endswith('/stop')
             )
-            if self.path not in INTERFACE_POSTS and not self.path.startswith('/api/live/') and not stopping_run and self.path not in ('/api/editor/task-preview', '/api/runs', '/api/compare', '/api/desktop/validate',
+            if self.path not in INTERFACE_POSTS and not self.path.startswith('/api/live/') and not stopping_run and self.path not in ('/api/attack-demo', '/api/editor/task-preview', '/api/runs', '/api/compare', '/api/desktop/validate',
                                  '/api/desktop/editor-metadata',
                                  '/api/desktop/editor-targets',
                                  '/api/desktop/editor-preview',
@@ -1648,10 +1653,18 @@ def make_handler(app):
                                  '/api/desktop/delete', '/api/desktop/restore', '/api/gazebo', '/api/ue5'):
                 return self.send({'error': '接口不存在'}, code=404)
             try:
-                limit = (256 << 20) if self.path.startswith(('/api/desktop/', '/api/editor/', '/api/live/', '/api/zkk/', '/api/platform/')) or self.path in ('/api/runs','/api/compare') else 4096
+                limit = (256 << 20) if self.path.startswith(('/api/desktop/', '/api/editor/', '/api/live/', '/api/zkk/', '/api/platform/')) or self.path in ('/api/runs','/api/compare', '/api/attack-demo') else 4096
+                if self.path == '/api/attack-demo':
+                    limit = 1 << 20
                 if length < 1 or length > limit:
                     raise ValueError('请求大小无效')
                 data = json.loads(body)
+                if self.path == '/api/attack-demo':
+                    from workbench_attack import evaluate
+                    try:
+                        return self.send(evaluate(data))
+                    except (KeyError, TypeError, AttributeError) as exc:
+                        raise ValueError('动作场景字段无效') from exc
                 if self.path == '/api/ue5':
                     if self.client_address[0] not in ('127.0.0.1', '::1'):
                         return self.send({'error':'请在本机操作 UE5 发布'}, code=403)
