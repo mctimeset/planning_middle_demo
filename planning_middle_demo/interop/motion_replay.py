@@ -1,9 +1,10 @@
 """Build ROS velocity playback from motion executed by the local simulator."""
 
+from interop.performance import timed
 from collections import defaultdict
 import csv
-import json
 import math
+from operator import itemgetter
 import xml.etree.ElementTree as ET
 
 from fleet import pose_topic_of
@@ -94,7 +95,8 @@ class MotionReplay:
     def _metric_pose(self, pose):
         return [round(value * self.scale, 8) for value in pose[:3]] + [round(pose[3], 8)]
 
-    def write(self, out, report, slots):
+    @timed('motion_export')
+    def write(self, out, report, slots, *, return_data=False):
         commands = []
         discontinuities = []
         platforms = list(self.participants.values())
@@ -148,20 +150,20 @@ class MotionReplay:
                     feedback_type='geometry_msgs/msg/PoseStamped',
                     summary=summary, platforms=platforms, discontinuities=discontinuities,
                     commands=commands)
-        (out / 'motion_commands.json').write_text(
-            json.dumps(data, ensure_ascii=False, separators=(',', ':'), allow_nan=False), encoding='utf-8')
-        axes = [f'{group}_{axis}' for group in ('linear', 'angular') for axis in 'xyz']
+        from . import command_storage
+        command_storage.write_plan(out / 'motion_commands.json', data)
         fields = ['command_id', 'source_command_id', 'attempt', 'robot_id', 'unit_id', 'topic',
-                  'task_id', 'subtask_id', 'phase', 'behavior_phase', 'at_s', 'duration_s', *axes]
-        with (out / 'motion_commands.csv').open('w', encoding='utf-8', newline='') as stream:
-            writer = csv.DictWriter(stream, fieldnames=fields)
-            writer.writeheader()
+                  'task_id', 'subtask_id', 'phase', 'behavior_phase', 'at_s', 'duration_s']
+        axes = [f'{group}_{axis}' for group in ('linear', 'angular') for axis in 'xyz']
+        metadata = itemgetter(*fields)
+        xyz = itemgetter('x', 'y', 'z')
+        with command_storage.output(out / 'motion_commands.csv') as stream:
+            writer = csv.writer(stream)
+            writer.writerow(fields + axes)
             for row in commands:
-                values = {key: row[key] for key in fields if key not in axes}
-                values.update({f'{group}_{axis}': value for group, vector in row['twist'].items()
-                               for axis, value in vector.items()})
-                writer.writerow(values)
-        return summary
+                twist = row['twist']
+                writer.writerow(metadata(row) + xyz(twist['linear']) + xyz(twist['angular']))
+        return data if return_data else summary
 
     def _time_scale(self, commands):
         scale = 1.0

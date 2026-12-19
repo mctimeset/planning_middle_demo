@@ -47,6 +47,15 @@ def project_task_access(scenario,subtasks):
     if not (scenario.meta or {}).get('enforce_platform_profiles'):return subtasks
     if (scenario.meta or {}).get('ground_road_mode')=='strict':return subtasks
     from .routing import Router
+    # All candidates of a given class use the same canonical envelope here.
+    # Keep only the scalar for this projection, never cache a platform instance.
+    radii = {}
+    def footprint(platform):
+        kind = platform.platform_class
+        if kind not in radii:
+            radii[kind] = envelope_for(kind)['footprint_radius_m']
+        return radii[kind]
+
     records={};occupied=[];router=getattr(scenario,'_task_access_router',None)
     for slot in subtasks:
         if not any(k in slot.target for k in ('point','key_point')):continue
@@ -56,7 +65,7 @@ def project_task_access(scenario,subtasks):
             and p.status=='READY'
             and all(p.capabilities.get(code,0)>=level for code,level in slot.required_capabilities.items())]
         if not platforms:continue
-        platform=max(platforms,key=lambda p:envelope_for(p.platform_class)['footprint_radius_m'])
+        platform=max(platforms,key=footprint)
         if router is None:
             router=Router(scenario,[]);scenario._task_access_router=router
         point=target_point(slot.target);scaled=tuple(v*scenario.cell_size_m for v in point)
@@ -77,7 +86,7 @@ def project_task_access(scenario,subtasks):
             scenario.meta.setdefault('task_access_failures',{})[slot.subtask_id]='原目标及任务允许范围内均无满足平台尺寸、禁行约束和连通条件的接近点'
             continue
         after=[v/scenario.cell_size_m for v in chosen]
-        occupied.append((chosen,float(envelope_for(platform.platform_class)['footprint_radius_m']),platform.is_air))
+        occupied.append((chosen,float(footprint(platform)),platform.is_air))
         slot.target=dict(slot.target,**{('point' if 'point' in slot.target else 'key_point'):after})
         records[slot.subtask_id]=dict(parent_task_id=slot.parent_task_id,role=slot.role,
             before=list(point),after=after,platform_class=platform.platform_class,policy='region_entry' if region or limit else 'external_approach')

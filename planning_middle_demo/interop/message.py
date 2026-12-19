@@ -859,7 +859,10 @@ def _parse_constraints(raw: Any) -> List[Dict[str, Any]]:
 def parse_formation(formation: Any) -> Tuple[List[Platform], List[Dict[str, Any]],
                                              List[Dict[str, Any]], Dict[str, Any]]:
     from .identifiers import normalize_robot_document
-    formation=normalize_robot_document(formation)
+    return _parse_normalized_formation(normalize_robot_document(formation))
+
+
+def _parse_normalized_formation(formation):
     if not isinstance(formation, dict):
         raise WireError("编成表必须是对象")
     if (formation.get('meta') or {}).get('platform_parameter_overrides'):
@@ -937,6 +940,10 @@ def parse_message(data: Any, formation: Any, *, allow_empty_tasks=False) -> Scen
     """校验 4.1 消息与编成表，返回统一的 Scenario。"""
     from .identifiers import normalize_robot_document
     data,formation=normalize_robot_document([data,formation])
+    return _parse_normalized_message(data, formation, allow_empty_tasks=allow_empty_tasks)
+
+
+def _parse_normalized_message(data, formation, *, allow_empty_tasks=False):
     if not isinstance(data, dict):
         raise WireError("任务消息根节点必须是对象")
 
@@ -974,7 +981,7 @@ def parse_message(data: Any, formation: Any, *, allow_empty_tasks=False) -> Scen
                 raise WireError("%s.depends_on 引用了不存在的任务 %s"
                                 % (task["task_id"], dep))
 
-    platforms, constraints, groups, meta = parse_formation(formation)
+    platforms, constraints, groups, meta = _parse_normalized_formation(formation)
     from sensor_ranges import task_radius
     for raw in normalized:
         params = raw['params']

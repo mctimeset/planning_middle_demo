@@ -11,6 +11,7 @@ no_go，并可按巡航高度越过有高度上限的建筑。``applies_to=all``
 转向更少；栅格和几何统一按米计算，输出的 path 也是米。
 """
 
+from interop.performance import timed
 import heapq
 import base64
 import hashlib
@@ -591,6 +592,7 @@ class Router(object):
         return False
 
     # ------------------------------------------------------------------
+    @timed('grid')
     def _ensure_grid(self, obstacles=None,ground=True):
         obstacles = (tuple(self.ground_polygons)
                      if obstacles is None else tuple(obstacles))
@@ -606,26 +608,36 @@ class Router(object):
             self.nx,self.ny,self.x0,self.y0,self.x1,self.y1,
             tuple(tuple((float(p[0]),float(p[1])) for p in poly) for poly in obstacles),
             self.ground_threats,self.air_threats)
-        key = map_cache.identity('route-grid',evidence,(
-            Router._ensure_grid,point_segment_distance,point_in_polygon,
-            RoadSurface.rows,RoadSurface.blocked,_mark_edge_row,rasterize_edge))
+        # Geometry is independent of randomized threat polygons. Compute its
+        # fingerprint once and share the blocked grid with later worker processes.
         static_key = map_cache.identity('blocked-grid', evidence[:-2], (
             Router._ensure_grid, point_segment_distance, point_in_polygon,
             RoadSurface.rows, RoadSurface.blocked, _mark_edge_row, rasterize_edge))
+        key = map_cache.identity('route-grid', (static_key, evidence[-2:]))
         cached = _GRID_CACHE.get(key)
-        if cached is None:
+        static_blocked = _BLOCKED_CACHE.get(static_key)
+        if cached is None and static_blocked is None:
+            saved = map_cache.read(static_key)
+            if saved is not None:
+                try:
+                    blocked = bytearray(base64.b64decode(saved['blocked'], validate=True))
+                    if len(blocked) == self.nx*self.ny and blocked.count(0)+blocked.count(1) == len(blocked):
+                        static_blocked = blocked
+                        if len(_BLOCKED_CACHE) >= 16:
+                            _BLOCKED_CACHE.popitem(last=False)
+                        _BLOCKED_CACHE[static_key] = blocked
+                except (ValueError, KeyError, TypeError):
+                    pass
+        if cached is None and static_blocked is not None:
             saved = map_cache.read(key)
             if saved is not None:
                 try:
-                    blocked = bytearray(base64.b64decode(saved['blocked'],validate=True))
-                    if len(blocked)!=self.nx*self.ny or blocked.count(0)+blocked.count(1)!=len(blocked):
-                        raise ValueError('invalid cached grid')
                     threats=[]
                     for values in (saved['ground'],saved['air']):
-                        if not all(type(i) is int and 0<=i<len(blocked) and math.isfinite(v) for i,v in values):
+                        if not all(type(i) is int and 0<=i<len(static_blocked) and math.isfinite(v) for i,v in values):
                             raise ValueError('invalid cached threat grid')
                         threats.append(SparseThreatGrid(values))
-                    cached=(blocked,*threats)
+                    cached=(static_blocked,*threats)
                     if len(_GRID_CACHE)>=32:_GRID_CACHE.clear()
                     _GRID_CACHE[key]=cached
                     self.cache_stats['grid_disk_hits']+=1
@@ -639,7 +651,6 @@ class Router(object):
                     _BLOCKED_CACHE.popitem(last=False)
                 _BLOCKED_CACHE[static_key] = self.blocked
             return cached
-        static_blocked = _BLOCKED_CACHE.get(static_key)
         blocked = (static_blocked if static_blocked is not None
                    else bytearray(self.nx * self.ny))
         ground_threat_grid = SparseThreatGrid()
@@ -652,7 +663,7 @@ class Router(object):
                 max(point[0] for point in polygon) + self.margin_m,
                 max(point[1] for point in polygon) + self.margin_m,
             )
-            for polygon in obstacles
+            for polygon in (() if static_blocked is not None else obstacles)
         ]
         ground_threat_boxes = [
             (
@@ -763,8 +774,9 @@ class Router(object):
         result = (blocked, ground_threat_grid, air_threat_grid)
         self._grid_identities[id(blocked)]=key
         _GRID_CACHE[key] = result
-        map_cache.write(key,dict(blocked=base64.b64encode(blocked).decode('ascii'),
-                                 ground=list(ground_threat_grid.items()),air=list(air_threat_grid.items())))
+        if static_blocked is None:
+            map_cache.write(static_key, dict(blocked=base64.b64encode(blocked).decode('ascii')))
+        map_cache.write(key, dict(ground=list(ground_threat_grid.items()), air=list(air_threat_grid.items())))
         return result
 
     def _cell(self, point: Point) -> Tuple[int, int]:
@@ -952,6 +964,7 @@ class Router(object):
         return router._connected(router._nearest_free(start, blocked),
                                  router._nearest_free(goal, blocked), blocked)
 
+    @timed('astar')
     def _astar(self, start: Point, goal: Point, threats=None,
                blocked=None) -> List[Point]:
         """Exact A*: prefer larger travelled cost when total estimates tie."""

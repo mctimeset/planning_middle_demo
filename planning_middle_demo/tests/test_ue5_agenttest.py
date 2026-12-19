@@ -74,7 +74,7 @@ class AgentTestProtocolTests(unittest.TestCase):
             ue.bind(('127.0.0.1',0));ue.settimeout(.01)
             with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as probe:
                 probe.bind(('127.0.0.1',0));local_port=probe.getsockname()[1]
-            plan,form=plan_and_formation(.12);d=Path(folder)
+            plan,form=plan_and_formation(.82);d=Path(folder)
             form['formation']['units'][1]['_ue5_car_id']=12
             (d/'motion_commands.json').write_text(json.dumps(plan),encoding='utf8')
             (d/'input_formation.json').write_text(json.dumps(form),encoding='utf8')
@@ -114,7 +114,7 @@ class AgentTestProtocolTests(unittest.TestCase):
             self.assertEqual(errors,[])
             self.assertEqual({m.CarID for m in received},{11,12,21,22})
             self.assertEqual(len(received),11)
-            self.assertAlmostEqual(times[4]-times[0],.1,delta=.08)
+            self.assertAlmostEqual(times[4]-times[0],.5,delta=.10)
             quad=[m for m in received if m.CarID==12]
             self.assertEqual(len(quad),3)
             self.assertGreater(quad[0].Roll,0)

@@ -1,4 +1,5 @@
 """Offline corridor inspection and smooth slot changes on one reference path."""
+from interop.performance import timed
 import math
 from bisect import bisect_right
 from vehicle_kinematics import limits_for, clamp_angle
@@ -51,6 +52,7 @@ def corridor_width(router, agents, point, tangent, max_width, samples=6):
     return side_clear(-1.0), side_clear(1.0)
 
 
+@timed('adapt')
 def adapt_plan(plan,agents,router,merge=None,intent=None):
     """Bounded coarse tests; no Router.route call and no per-tick inspection."""
     from formation_motion import _at, sample, clear, length, thin_path, isolate_straights

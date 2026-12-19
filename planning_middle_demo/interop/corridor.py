@@ -60,6 +60,13 @@ class CorridorReservations(object):
         self.cell_m = float(cell_m)
         self.windows = {}
 
+    def _cells(self, path):
+        key = (self.cell_m, tuple(map(tuple, path)))
+        previous = getattr(self, '_last_cells', None)
+        if previous is None or previous[0] != key:
+            self._last_cells = (key, corridor_cells(key[1], self.cell_m))
+        return self._last_cells[1]
+
     def clear(self):
         self.windows = {}
 
@@ -67,7 +74,7 @@ class CorridorReservations(object):
                 subtask_id=""):
         departure_s = float(departure_s)
         duration_s = max(0.0, float(duration_s))
-        cells = corridor_cells(path, self.cell_m)
+        cells = self._cells(path)
         if not cells:
             return
         total = max(s_exit for _ux, _uy, _s0, s_exit in cells.values())
@@ -83,7 +90,7 @@ class CorridorReservations(object):
         """Return ``(cell, other_unit, end_s)`` for real occupancy clashes."""
         departure_s = float(departure_s)
         duration_s = max(0.0, float(duration_s))
-        cells = corridor_cells(path, self.cell_m)
+        cells = self._cells(path)
         if not cells:
             return []
         total = max(s_exit for _ux, _uy, _s0, s_exit in cells.values())

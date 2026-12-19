@@ -24,9 +24,9 @@ def _profile(kind):
         return profile_for('UGV')
 
 
-def braking_deceleration(agent):
+def braking_deceleration(agent, limits=None):
     """The active curve's angular limits can require gentler braking."""
-    maximum = limits_for(agent, agent.speed).max_decel
+    maximum = (limits or limits_for(agent, agent.speed)).max_decel
     legs = getattr(agent, '_curve_path', ())
     index = getattr(agent, '_curve_leg', 0)
     return min(maximum, legs[index].decel) if legs and index < len(legs) else maximum
@@ -358,12 +358,15 @@ def _brake_on_curve(agent, dt):
     agent._curve_w = clamp_angle(agent.yaw-before_yaw)/dt
 
 
-def advance(agent, dt, wanted, segment_free=None, context=None):
+def advance(agent, dt, wanted, segment_free=None, context=None, *, fixed_route=None):
     """Advance one accepted path tick; callers retain swept-body validation."""
     from motion_contract import line_step
-    limits = limits_for(agent, agent.speed)
+    if fixed_route is None:
+        limits = limits_for(agent, agent.speed)
+        signature = (tuple(tuple(p) for p in agent.path), context)
+    else:
+        limits, signature = fixed_route
     continuous_patrol = bool(getattr(agent, 'continuous_patrol', False))
-    signature = (tuple(tuple(p) for p in agent.path), context)
     legs = getattr(agent, '_curve_path', None)
     if legs is None or getattr(agent, '_curve_signature', None) != signature:
         # reset() starts at zero. Consume the route origin BEFORE any braking
@@ -397,7 +400,7 @@ def advance(agent, dt, wanted, segment_free=None, context=None):
         if (on_reference and previous[1] == context
                 and _reuse_prefix(agent, points, indices, segment_free)):
             agent._curve_signature = signature
-            return advance(agent, dt, wanted, segment_free, context)
+            return advance(agent, dt, wanted, segment_free, context, fixed_route=fixed_route)
         initial = None
         old_w = getattr(agent, '_curve_w', 0.0)
         heading = math.atan2(points[1][1]-points[0][1], points[1][0]-points[0][0])

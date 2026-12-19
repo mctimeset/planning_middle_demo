@@ -85,8 +85,10 @@
     new ResizeObserver(draw).observe(surface);
     document.addEventListener('click',e=>{if(map&&e.target.closest('.nav,[data-goto]'))close();},true);
     document.getElementById('run-select').addEventListener('change',close);
-    fetch('/api/maps').then(r=>{if(!r.ok)throw Error('地图目录未就绪');return r.json();}).then(items=>{for(const item of items)picker.add(new Option(item.label,item.id));}).catch(()=>{picker.options[0].text='目录不可用，可导入 map.json';});
-    const requested=new URLSearchParams(location.search).get('map');if(requested){let n=0;const timer=setInterval(()=>{if(state.catalog&&(state.run||!state.catalog.runs.length)){clearInterval(timer);loadPreset(requested);}else if(++n>100){clearInterval(timer);toast('请先确认工作台服务已连接，再选择城市地图。');}},100);}
+    // The initial screen has its own map selector. Load the optional
+    // standalone map viewer catalog only when its selector receives focus.
+    picker.addEventListener('focus',()=>fetch('/api/maps').then(r=>{if(!r.ok)throw Error('地图目录未就绪');return r.json();}).then(items=>{for(const item of items)picker.add(new Option(item.label,item.id));}).catch(()=>{picker.options[0].text='目录不可用，可导入 map.json';}),{once:true});
+    const requested=new URLSearchParams(location.search).get('map');if(requested){let n=0;const timer=setInterval(()=>{if(state.catalog&&(state.run||window.InitialState?.current())){clearInterval(timer);loadPreset(requested);}else if(++n>100){clearInterval(timer);toast('请先确认工作台服务已连接，再选择城市地图。');}},100);}
   }
   window.WorkbenchMaps={open,close,validate,active:()=>!!map,document:()=>map};
   document.addEventListener('DOMContentLoaded',init);

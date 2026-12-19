@@ -205,11 +205,7 @@
       '<button class="button primary" id="hl-start">运行一次要点坚守演示 →</button></div>';
     const btn = el('#hl-start');
     if (btn) btn.addEventListener('click', () => {
-      const dialog = el('#config-dialog');
-      const select = el('#config-scenario');
-      if (select) select.value = 'interop_hold';
-      if (dialog && dialog.showModal) dialog.showModal();
-      if (select) select.dispatchEvent(new Event('change'));
+      window.openInitialEditor('new', 'T-HLD');
     });
   }
 

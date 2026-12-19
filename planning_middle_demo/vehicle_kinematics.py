@@ -175,6 +175,17 @@ def _speed_of(platform, speed_mps):
     return 0.0
 
 
+def _runtime_limits(kind, speed, profile, factors):
+    # Runtime profiles share plain JSON dictionaries. Compare shallow snapshots
+    # in C so edits still invalidate the spec without rebuilding field tuples.
+    planning, rule = profile['planning'], profile['turning_rule']
+    item = getattr(profile, '_limits', None)
+    if item is None or item[0] != planning or item[1] != rule or item[2].profile is not profile:
+        item = (planning.copy(), rule.copy(), _LimitSpec(planning, rule, profile))
+        profile._limits = item
+    return _calculate_spec_limits(kind, speed, item[2], factors)
+
+
 def limits_for(platform, speed_mps=None):
     """Return motion limits from the canonical platform planning summary."""
     kind = _kind_of(platform)
@@ -191,6 +202,8 @@ def limits_for(platform, speed_mps=None):
     planning = profile['planning']
     rule = profile['turning_rule']
     factors = _environment_factors(profile, environment)
+    if hasattr(profile, '_limits'):
+        return _runtime_limits(kind, speed, profile, factors)
     if isinstance(planning,_TrackedParams) and isinstance(rule,_TrackedParams):
         revision=(planning._revision,rule._token,rule._revision)
         cached=getattr(planning,'_limit_spec',None)

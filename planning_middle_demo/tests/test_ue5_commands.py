@@ -148,22 +148,25 @@ class UE5CommandTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             UE5CommandSchedule(plan,formation).export(folder)
             exported=json.loads((Path(folder)/'ue5_motion_commands.json').read_text(encoding='utf8'))
-            self.assertEqual(len(exported['commands']),11)
+            self.assertEqual(len(exported['commands']),8)
             for row in exported['commands']:
                 check_fields(self,row['command'])
         self.assertEqual(plan,before)
 
-    def test_ten_hz_export_grid_and_terminal_frame(self):
+    def test_two_hz_export_grid_and_terminal_frame(self):
         plan,form=plan_and_formation(1.1)
+        plan['summary']['recommended_time_scale']=30
         with tempfile.TemporaryDirectory() as folder:
             UE5CommandSchedule(plan,form).export(folder)
             data=json.loads((Path(folder)/'ue5_motion_commands.json').read_text(encoding='utf8'))
-        self.assertEqual(data['publish_rate_hz'],10)
-        self.assertEqual(len(data['commands']),38)
+        self.assertEqual(data['publish_rate_hz'],2)
+        self.assertEqual(data['summary']['recommended_time_scale'],1)
+        self.assertEqual(data['motion_duration_s'],1.1)
+        self.assertEqual(len(data['commands']),14)
         schedule=UE5FileSchedule(data)
-        self.assertEqual([t for t,_ in schedule.frames],[i/10 for i in range(12)])
-        self.assertEqual([len(frame) for _,frame in schedule.frames],[4]+[3]*10+[4])
-        self.assertTrue(all(r['duration_s']==.1 for r in data['commands'] if 'CarlD' in r['command']))
+        self.assertEqual([t for t,_ in schedule.frames],[0.,.5,1.,1.5])
+        self.assertEqual([len(frame) for _,frame in schedule.frames],[4,3,3,4])
+        self.assertTrue(all(r['duration_s']==.5 for r in data['commands'] if 'CarlD' in r['command'] or r['command'].get('CarID')==121))
         self.assertTrue(all(c.get('MoveSpeed',c.get('Speed')) in (0,None) for c in schedule.frames[-1][1]))
         self.assertTrue(all(schedule.frames[-1][1][1][k]==0 for k in STICKS))
         for change in ('grid','missing','duration','format','terminal'):
@@ -174,6 +177,54 @@ class UE5CommandTests(unittest.TestCase):
             elif change=='format':invalid['format']='ue5-motion-22-need/v1'
             else:invalid['commands'][-1]['command']['MoveSpeed']=1.
             with self.assertRaises(ValueError):UE5FileSchedule(invalid)
+
+    def test_short_inputs_between_ticks_and_idle_intervals(self):
+        plan,form=plan_and_formation(.1)
+        for row in plan['commands'][1:]:
+            row['at_s']=.2
+        plan['commands'][0]['duration_s']=1.
+        with tempfile.TemporaryDirectory() as folder:
+            UE5CommandSchedule(plan,form).export(folder)
+            data=json.loads((Path(folder)/'ue5_motion_commands.json').read_text(encoding='utf8'))
+        frames=UE5FileSchedule(data).frames
+        self.assertAlmostEqual(frames[0][1][2]['MoveSpeed'],.4)
+        self.assertGreater(frames[0][1][1]['Roll'],0.)
+        self.assertEqual(frames[1][1][1]['GearOrControl'],10)
+        self.assertEqual(frames[1][1][0]['Roll'],0.)
+
+    def test_old_v4_playback_retains_terminal_without_rewriting(self):
+        from unittest.mock import patch
+        plan,form=plan_and_formation(1.2)
+        with tempfile.TemporaryDirectory() as folder, patch(
+                'interop.ue5_commands.PUBLISH_RATE_HZ',10), patch('interop.ue5_commands.PERIOD_S',.1):
+            UE5CommandSchedule(plan,form).export(folder)
+            data=json.loads((Path(folder)/'ue5_motion_commands.json').read_text(encoding='utf8'))
+        original=deepcopy(data)
+        schedule=UE5FileSchedule(data)
+        self.assertEqual([t for t,_ in schedule.frames],[0.,.5,1.,1.2])
+        self.assertEqual([len(c) for _,c in schedule.frames],[4,3,3,4])
+        self.assertEqual(schedule.frames[-1][1][-1]['GearOrControl'],10)
+        self.assertEqual(data,original)
+        data['commands'][1]['command']['Roll']=2
+        with self.assertRaises(ValueError):
+            UE5FileSchedule(data)
+
+    def test_plane_subperiod_turns_share_a_packet_and_preserve_route(self):
+        plan,form=plan_and_formation()
+        plan['platforms']=plan['platforms'][:1]
+        row=plan['commands'][0]
+        points=[[0,0,10,0],[1,0,10,0],[1,1,10,0],[1,1,11,0],[0,1,11,0]]
+        plan['commands']=[dict(row, at_s=i*.1, duration_s=.1, start_pose=a, end_pose=b,
+                               behavior_phase=str(i))
+                          for i,(a,b) in enumerate(zip(points,points[1:]))]
+        with tempfile.TemporaryDirectory() as folder:
+            UE5CommandSchedule(plan,form).export(folder)
+            data=json.loads((Path(folder)/'ue5_motion_commands.json').read_text(encoding='utf8'))
+        frames=UE5FileSchedule(data).frames
+        self.assertEqual([at for at,_ in frames],[0.,.5])
+        self.assertEqual(frames[0][1][0]['MoveTags'],
+                         [dict(x=x*100,y=y*100,z=z*100) for x,y,z,_ in points[1:]])
+        self.assertEqual(frames[0][1][0]['Speed'],8.)
 
     def test_air_straight_line_only_needs_endpoint(self):
         plan,form=plan_and_formation(1.)

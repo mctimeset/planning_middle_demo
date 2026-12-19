@@ -64,7 +64,9 @@ class EditorObstaclePositionsTests(unittest.TestCase):
         msg,frm=inputs();scene=parse_message(msg,frm);unit=scene.platforms[0]
         unit.position=(15,0)
         with self.assertRaisesRegex(ValueError,'平台.*障碍|平台.*净空'):validate_positions(scene)
-        unit.position=(7.9,0) # Centre outside; real footprint still overlaps.
+        from motion_contract import envelope
+        # Keep the centre just outside the wall with an overlapping footprint.
+        unit.position=(10 - envelope(unit)['footprint_radius_m'] + 0.1, 0)
         with self.assertRaisesRegex(ValueError,'平台.*净空'):validate_positions(scene)
         unit.position=(-40,0);router=Router(scene,[])
         self.assertFalse(router.profile_segment_free((0,0),(30,0),unit))

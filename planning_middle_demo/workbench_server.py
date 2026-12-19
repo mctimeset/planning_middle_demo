@@ -37,6 +37,7 @@ WORKBENCH_SCENARIOS = dict(SCENARIOS, **MAP_SCENARIOS,
     interop_bench_multitask='全景地图 · 多任务测试（五类任务）')
 
 from interop.benchmark_scenarios import build_suite
+from interop import command_storage, performance
 
 _BENCHMARK_SUITE = build_suite()
 BENCHMARK_SCENARIOS = {
@@ -96,7 +97,7 @@ SOURCES = {'entry': ROOT.parent / 'README.md',
            'readme': ROOT / 'README_v2.md', 'planner': ROOT / 'planner_v2.py',
            'coordinator': ROOT / 'coordinator_v2.py', 'fleet': ROOT / 'mock_fleet.py',
            'contracts': ROOT / 'contracts_v2.py'}
-WORKBENCH_VERSION = '2026-12-15-patrol-coverage-v115'
+WORKBENCH_VERSION = '2026-12-19-prepared-map-v120'
 RUN_STOP_GRACE_S = 10
 RUN_STOP_SAVE_GRACE_S = 45
 RUN_KILL_WAIT_S = 2
@@ -410,7 +411,8 @@ def _write_inputs(out, bundle):
     write_json(out / 'input_formation.json', bundle['formation'], compact=True)
 
 
-def run_worker(out):
+@performance.measure
+def run_worker(out, *, verify_token=None):
     """Reuse the planner and its exporters; retain every run in a fresh directory."""
     from run_demo_v2 import simulate
     from reporting_v2 import render_text
@@ -424,11 +426,12 @@ def run_worker(out):
         started_at=lifecycle.get('started_at') or now(),finished_at=None,state='running')
     progress = RunProgress(out)
     progress.update('placement')
-    config = validate_config(read_json(out / 'request.json'))
-    desktop_input = read_json(out / 'desktop_input.json') if (out / 'desktop_input.json').is_file() else None
-    from workbench_replay_editor import SEED_FILE, run_seed
-    seed_path = out / SEED_FILE
-    replay_seed = read_json(seed_path) if seed_path.is_file() else None
+    with progress.measure('input_read'):
+        config = validate_config(read_json(out / 'request.json'))
+        desktop_input = read_json(out / 'desktop_input.json') if (out / 'desktop_input.json').is_file() else None
+        from workbench_replay_editor import SEED_FILE, read_seed, run_seed
+        seed_path = out / SEED_FILE
+        replay_seed = read_seed(out) if seed_path.is_file() else None
     if replay_seed is not None:
         bundle = replay_seed['scenario']['_meta']['interop']
         desktop_input = dict(request=config, message=bundle['message'], formation=bundle['formation'])
@@ -437,6 +440,8 @@ def run_worker(out):
     raw_message = None
     raw_formation = None
     chain_recorder = None
+    from workbench_checkpoints import EditorIndex
+    editor_index = EditorIndex(out)
     inputs = {}
     nav = None
     if config['scenario'] in INTEROP_SCENARIOS:
@@ -449,30 +454,37 @@ def run_worker(out):
             message, formation = interop_inputs_for(config['scenario'])
             desktop_input = dict(request=config, message=message, formation=formation)
         from desktop_workflow import validate_draft
-        desktop_input, _ = validate_draft(sys.modules[__name__], desktop_input,
-            materialize_inputs=replay_seed is None, place_template=generated_template)
-        write_json(out / 'desktop_input.json', desktop_input)
-        _write_inputs(out, desktop_input)
+        with progress.measure('validation'):
+            desktop_input, parsed = validate_draft(sys.modules[__name__], desktop_input,
+                materialize_inputs=replay_seed is None, place_template=generated_template,
+                progress=progress, return_scene=True)
+        with progress.measure('snapshots'):
+            write_json(out / 'desktop_input.json', desktop_input, compact=True)
+            _write_inputs(out, desktop_input)
         message_path, formation_path = out / 'input_message.json', out / 'input_formation.json'
-        raw_message = read_json(message_path)
-        raw_formation = read_json(formation_path)
-        scenario41 = parse_message(raw_message, raw_formation)
-        scenario = to_v2_dict(scenario41, raw_message, raw_formation)
-        scenario['objective'] = {'energy': 'energy',
-                                 'exposure': 'exposure',
-                                 'balanced': 'balanced'}.get(
-                                     config['objective'], 'makespan')
-        custom = InteropPlanner(scenario41, objective=config['objective'],
-                                data=scenario)
-        custom.progress_callback = progress.plan
+        raw_message = desktop_input['message']
+        raw_formation = desktop_input['formation']
+        if replay_seed is None:
+            with progress.measure('conversion'):
+                scenario41 = parsed or parse_message(raw_message, raw_formation)
+                scenario = to_v2_dict(scenario41, raw_message, raw_formation)
+            scenario['objective'] = {'energy': 'energy',
+                                     'exposure': 'exposure',
+                                     'balanced': 'balanced'}.get(
+                                         config['objective'], 'makespan')
+            with progress.measure('initialization'):
+                custom = InteropPlanner(scenario41, objective=config['objective'],
+                                        data=scenario)
+                custom.progress_callback = progress.plan
         source = message_path
         inputs = {'message': str(message_path), 'formation': str(formation_path)}
         # 融合层样例没有 _meta.sdf；静态地图改由 4.1 编成表的 no_go 约束构造，
         # 行为层（绕障/占位）才在同一张地图上跑，不去猜 simple_city 坐标。
-        if config['avoid']:
+        if config['avoid'] and replay_seed is None:
             from interop.runtime import nav_from_scenario
-            nav = nav_from_scenario(
-                scenario41, avoid_threats=(config['objective'] == 'exposure'))
+            with progress.measure('map_navigation'):
+                nav = nav_from_scenario(
+                    scenario41, avoid_threats=(config['objective'] == 'exposure'))
     else:
         source = ROOT / 'scenarios' / (config['scenario'] + '.json')
         scenario = read_json(source)
@@ -482,24 +494,29 @@ def run_worker(out):
     # 效果类型注入（T-ASL 规范 §7）：新建演示选择的效果分类写进突击作业
     # 的 _behavior.effect_kind，行为层与评估接口据此走对应判定分支。
     # 4.1 原生突击样例以消息里的 effect 为权威，工作台不覆盖。
-    if scenario41 is None:
+    if scenario41 is None and replay_seed is None:
         for job in scenario.get('jobs', []):
             if job.get('type') == 'assault':
                 bh = job.setdefault('_behavior', {})
                 bh['effect_kind'] = config['effect_kind']
-    if custom is None and config['planner'] == 'interop':
+    if replay_seed is None and custom is None and config['planner'] == 'interop':
         from interop.runtime import planner_from_v2
         custom = planner_from_v2(scenario, objective=scenario.get('objective'))
     if raw_message is not None and raw_formation is not None:
-        chain_recorder = ChainRecorder(raw_message, raw_formation, planner=custom)
+        with progress.measure('initialization'):
+            chain_recorder = ChainRecorder(raw_message, raw_formation, planner=custom,
+                                           share_constraints=True)
     if replay_seed is not None:
-        scenario, scenario41, report, audit = run_seed(replay_seed, out, recorder=chain_recorder,progress=progress)
+        scenario, scenario41, report, audit = run_seed(
+            replay_seed, out, recorder=chain_recorder, progress=progress,
+            editor_index=editor_index, verify_token=verify_token, parsed=parsed)
         custom = chain_recorder.planner
     else:
         if scenario41 is not None:
             from motion import MOTION_MODEL
-            write_json(seed_path, dict(scenario=scenario, config=config,
-                history=[], motion_model=MOTION_MODEL))
+            from workbench_replay_editor import write_initial_seed
+            with progress.measure('snapshots'):
+                write_initial_seed(out, scenario, config, MOTION_MODEL)
         live = None
         if config.get('live'):
             from workbench_live import LiveRun
@@ -508,10 +525,13 @@ def run_worker(out):
             progress.tick(core,fleet,tick+1)
             result = live(core,fleet,tick+1) if live else None
             from run_control import stop_requested
+            if scenario41 is not None:
+                editor_index.record(core, fleet, tick, scenario, live.revision if live else 0)
             if result is False or stop_requested(out):
                 progress.stopping()
                 return False
             return result
+        progress.begin_initialization()
         report, audit = simulate(scenario, mode=config['mode'], motion=config['motion'],
                              avoid=config['avoid'], max_ticks=config['max_ticks'],
                              behavior=config['behavior'], planner=custom, nav=nav,
@@ -522,7 +542,8 @@ def run_worker(out):
             scenario41 = custom.scenario
     progress.update('reporting')
     if scenario41 is not None:
-        _write_inputs(out, scenario['_meta']['interop'])
+        if replay_seed is not None or config.get('live'):
+            _write_inputs(out, scenario['_meta']['interop'])
         inputs.update(message_sha256=sha256_file(message_path),
                       formation_sha256=sha256_file(formation_path))
     if config['planner'] == 'base' and config['objective'] in ('exposure', 'balanced'):
@@ -534,6 +555,7 @@ def run_worker(out):
     plan_files = []
     progress.publish_result(scenario,report,audit,config,source,inputs)
     if scenario41 is not None:
+        editor_index.finish()
         # 一并保存 4.2 计划产物，工作台可直接下载/核对：路径、指令、
         progress.update('exporting')
         # ros2_commands.txt 与 run 的反馈轨迹是两份不同来源的数据。
@@ -613,8 +635,9 @@ def run_worker(out):
         report['config_switch_resolution'] = config_resolution(audit,chain_recorder.commands,chain_recorder.feedback,
             report['simulated_until_s'],max(1,int(scenario.get('K',8))))
         if chain_recorder.motion is not None:
-            report['motion_commands'] = chain_recorder.motion.write(out,report,
-                {cid:row.get('subtask_id') for cid,row in chain_recorder.command_rows.items()})
+            motion_plan = chain_recorder.motion.write(out,report,
+                {cid:row.get('subtask_id') for cid,row in chain_recorder.command_rows.items()}, return_data=True)
+            report['motion_commands'] = motion_plan['summary']
             plan_files.extend(['motion_commands.json','motion_commands.csv'])
     chain_summary = None
     if chain_recorder is not None:
@@ -628,9 +651,9 @@ def run_worker(out):
         if chain_recorder.motion is not None:
             from interop.ue5_commands import UE5CommandSchedule,read_formation,FILENAME
             try:
-                motion_plan=read_json(out/'motion_commands.json')
-                report['ue5_commands']=UE5CommandSchedule(motion_plan,read_formation(out),
-                    motion_plan['summary'].get('recommended_time_scale',1.)).export(out)
+                # Gazebo drive limits apply only to its own replay clock.
+                report['ue5_commands']=UE5CommandSchedule(
+                    motion_plan, read_formation(out)).export(out)
                 plan_files.append(FILENAME)
             except (ValueError,KeyError,TypeError) as error:
                 report['ue5_commands']=dict(status='error',error=str(error))
@@ -781,6 +804,28 @@ def plan_objective_metrics(out):
         return doc.get('objective_metrics') or {}
     except (OSError, ValueError, KeyError, TypeError):
         return {}
+
+
+def workbench_data_root():
+    """Keep local settings and archives beside the corresponding run directory."""
+    root = OUTPUTS.resolve()
+    name = 'workbench_data' if root.name == 'outputs' else root.name + '.workbench_data'
+    return root.parent / name
+
+
+def _migrate_workbench_data(data):
+    # Move entire directories only. Never merge two sets of user preferences.
+    for old, new in (('_initial_state', 'initial_state'), ('_ue5_publish', 'ue5_publish'),
+                     ('_gazebo_publish', 'gazebo_publish'), ('_feedback', 'feedback'),
+                     ('.deleted', 'deleted_runs')):
+        source, target = OUTPUTS / old, data / new
+        if not source.is_dir():
+            continue
+        if source.resolve() != OUTPUTS.resolve() / old or target.exists() or target.is_symlink():
+            logging.warning('保留旧目录 %s，请检查工作台数据目录 %s', source, target)
+            continue
+        data.mkdir(parents=True, exist_ok=True)
+        source.rename(target)
 
 
 def run_roots():
@@ -1180,11 +1225,13 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
         self.current = None
         self._stop_enforcement_started = False
         from interop.platform_feedback import PlatformFeedbackStore
-        self.feedback=PlatformFeedbackStore(OUTPUTS / "_feedback")
+        data = workbench_data_root()
+        _migrate_workbench_data(data)
+        self.feedback = PlatformFeedbackStore(data / 'feedback')
         from interop.gazebo_publish import GazeboPublisher
-        self.gazebo = GazeboPublisher(OUTPUTS / '_gazebo_publish' / 'config.json')
+        self.gazebo = GazeboPublisher(data / 'gazebo_publish' / 'config.json')
         from interop.ue5_motion import UE5Publisher
-        self.ue5 = UE5Publisher(OUTPUTS / '_ue5_publish' / 'config.json')
+        self.ue5 = UE5Publisher(data / 'ue5_publish' / 'config.json')
 
     def _finalize_forced_stop(self, directory):
         """Record a worker that did not exit during the cooperative grace period."""
@@ -1321,7 +1368,8 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
             config = desktop_input['request']
         if desktop_input is not None:
             from desktop_workflow import validate_draft
-            desktop_input, _ = validate_draft(sys.modules[__name__], desktop_input, materialize_inputs=False)
+            if edit is None:  # edited_draft already validated this request
+                desktop_input, _ = validate_draft(sys.modules[__name__], desktop_input, materialize_inputs=False)
             if desktop_input["request"] != config:
                 raise ValueError("运行参数与输入快照不一致")
             if not config['randomize_tasks'] and config['map_id'] != 'source':
@@ -1329,7 +1377,9 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
                 # geometry before creating a run; expensive placement stays in
                 # the worker. Randomized templates have not been placed yet.
                 from interop.random_tasks import validate_task_bounds
-                validate_task_bounds(desktop_input['message'], config['map_id'])
+                from workbench_initial import prepared_bounds
+                bounds = prepared_bounds(sys.modules[__name__], desktop_input['formation'], config['map_id'])
+                validate_task_bounds(desktop_input['message'], config['map_id'], bounds=bounds)
         with self.lock:
             if self.process and self.process.poll() is None:
                 raise RuntimeError('已有仿真正在运行，请等待完成')
@@ -1376,7 +1426,7 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
             pass
         return None
 
-    def catalog(self):
+    def catalog(self, *, include_maps=True):
         from workbench_records import run_record, read, history_order
         process=self.status()
         runs = []
@@ -1422,7 +1472,7 @@ class Workbench(InterfaceWorkbench, SessionWorkbench):
                     default_run=default_run,
                     interfaces=self.interface_status(),
                     scenarios=ALL_SCENARIOS,
-                    maps=__import__('workbench_maps', fromlist=['map_catalog']).map_catalog(),
+                    maps=__import__('workbench_maps', fromlist=['map_catalog']).map_catalog() if include_maps else [],
                     modes=MODES, runs=runs, process=self.status())
 
     @staticmethod
@@ -1490,6 +1540,8 @@ def make_handler(app):
                     body, mime = resource(path)
                     return self.send(body, mime)
                 if path == '/api/catalog':
+                    if urlparse(self.path).query == 'home=1':
+                        return self.send(app.catalog(include_maps=False))
                     return self.send(app.catalog())
                 if path == '/api/capabilities':
                     return self.send(app.capabilities())
@@ -1524,17 +1576,57 @@ def make_handler(app):
                     run_id = path[len('/api/editor/'):] if path.startswith('/api/editor/') else None
                     if run_id and 'at_s' in query:
                         from workbench_replay_editor import playback_config
-                        draft=playback_config(run_path(run_id), query['at_s'][0])
-                        from interop.platform_profiles import editor_profiles
-                        draft['platform_profiles']=editor_profiles((draft['formation'].get('meta') or {}).get('platform_parameter_overrides'))
+                        draft=playback_config(run_path(run_id), query['at_s'][0], compact=query.get('compact') == ['1'])
                         return self.send(app.feedback_config(draft))
-                    return self.send(app.feedback_config(configuration(sys.modules[__name__],
-                        query.get('preset', ['interop_containment'])[0], run_id,
-                        query.get('map_id', [None])[0],
-                        defer_placement=query.get('defer_placement',['0'])[0]=='1')))
+                    if not run_id and query.get('compact') == ['1'] and query.get('defer_placement', ['0'])[0] != '1':
+                        from workbench_presets import MAP, PRESETS, preview
+                        preset = query.get('preset', ['interop_containment'])[0]
+                        if preset in PRESETS and query.get('map_id') == [MAP]:
+                            return self.send(preview(sys.modules[__name__], preset))
+                    def read_editor():
+                        return configuration(sys.modules[__name__], query.get('preset', ['interop_containment'])[0],
+                            run_id, query.get('map_id', [None])[0],
+                            defer_placement=query.get('defer_placement',['0'])[0]=='1',
+                            compact_input=query.get('compact') == ['1'])
+                    if run_id and query.get('compact') == ['1']:
+                        from workbench_initial import initial_snapshot
+                        draft = initial_snapshot(run_path(run_id), read_editor)
+                    else:
+                        draft = read_editor()
+                    return self.send(app.feedback_config(draft))
+                if path.startswith('/api/initial-map/'):
+                    from workbench_initial import version, maps
+                    map_id = path.split('/')[-1]
+                    version(map_id)
+                    geo = maps._map_items(map_id)
+                    return self.send({k: geo[k] for k in ('id','label','bounds','surfaces','roads','obstacles')})
                 if path == '/api/maps':
                     from interop.urban_maps import map_catalog
                     return self.send(map_catalog())
+                if (path == '/api/maps/overture_full' and urlparse(self.path).query == 'editor=1'
+                        and 'gzip' in self.headers.get('Accept-Encoding', '')):
+                    # The editor only draws the original polygons. Skip rebuilding
+                    # extra navigation nodes and serializing the full map.
+                    from interop.urban_maps import map_resource
+                    from workbench_initial import version
+                    etag = '"' + version('overture_full') + '"'
+                    if self.headers.get('If-None-Match') == etag:
+                        self.send_response(304)
+                        self.send_header('ETag', etag)
+                        self.send_header('Vary', 'Accept-Encoding')
+                        self.end_headers()
+                        return
+                    body = map_resource('overture_full').read_bytes()
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json; charset=utf-8')
+                    self.send_header('Content-Encoding', 'gzip')
+                    self.send_header('ETag', etag)
+                    self.send_header('Vary', 'Accept-Encoding')
+                    self.send_header('Content-Length', str(len(body)))
+                    self.send_header('Cache-Control', 'private, no-cache')
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 if path.startswith('/api/maps/'):
                     from workbench_maps import map_document
                     return self.send(map_document(path[len('/api/maps/'):]))
@@ -1596,14 +1688,29 @@ def make_handler(app):
                         return self.send(agent_artifact(data, parts[3]), content_type='text/plain; charset=utf-8')
                 elif path in ('/', '/index.html', '/app.js', '/containment.js',
                               '/hold.js', '/task_details.js', '/styles.css', '/display_format.js',
-                              '/workbench_ui.js', '/workbench_ui.css', '/map_import.js',
+                              '/workbench_ui.js', '/workbench_ui.css', '/map_import.js', '/initial_state.js',
                               '/desktop_bridge.js', '/scene_navigation.js', '/replay_pose.js', '/config_editor.js', '/live_map_adapter.js', '/browser_integration.js', '/platform_identity.js', '/platform_execution.js', '/gazebo_publish.js', '/ue5_publish.js', '/favicon.svg'):
                     file = STATIC / ('index.html' if path == '/' else path[1:])
                 else:
                     raise FileNotFoundError()
-                body = file.read_bytes()
                 mime = mimetypes.guess_type(file.name)[0] or 'text/plain'
-                return self.send(body, mime + '; charset=utf-8')
+                if file.name in command_storage.NAMES:
+                    # Stream large plain exports without loading the whole file into memory.
+                    with file.open('rb') as stream:
+                        self.send_response(200)
+                        self.send_header('Content-Type', mime + '; charset=utf-8')
+                        self.send_header('Content-Length', str(os.fstat(stream.fileno()).st_size))
+                        self.send_header('Cache-Control', 'no-store')
+                        self.send_header('X-Content-Type-Options', 'nosniff')
+                        self.send_header('Connection', 'close')
+                        self.end_headers()
+                        self.close_connection = True
+                        try:
+                            shutil.copyfileobj(stream, self.wfile, length=256*1024)
+                        except (ConnectionError, TimeoutError):
+                            pass
+                        return
+                return self.send(file.read_bytes(), mime + '; charset=utf-8')
             except FileNotFoundError:
                 self.send({'error': '文件或运行不存在'}, code=404)
             except (ValueError, KeyError, TypeError) as exc:
@@ -1626,7 +1733,7 @@ def make_handler(app):
             # by the route below; larger bodies are rejected without parsing.
             read_limit = (256 << 20) if self.path.startswith(
                 ('/api/desktop/', '/api/editor/', '/api/live/', '/api/zkk/', '/api/platform/')
-            ) or self.path == '/api/runs' else 4096
+            ) or self.path in ('/api/runs', '/api/compare','/api/initial') else 4096
             if 0 < length <= read_limit:
                 body = self.rfile.read(length)
             elif length > read_limit:
@@ -1640,7 +1747,7 @@ def make_handler(app):
                 self.path.startswith('/api/runs/')
                 and self.path.endswith('/stop')
             )
-            if self.path not in INTERFACE_POSTS and not self.path.startswith('/api/live/') and not stopping_run and self.path not in ('/api/editor/task-preview', '/api/runs', '/api/compare', '/api/desktop/validate',
+            if self.path not in INTERFACE_POSTS and not self.path.startswith('/api/live/') and not stopping_run and self.path not in ('/api/initial','/api/editor/task-preview', '/api/runs', '/api/compare', '/api/desktop/validate',
                                  '/api/desktop/editor-metadata',
                                  '/api/desktop/editor-targets',
                                  '/api/desktop/editor-preview',
@@ -1648,10 +1755,37 @@ def make_handler(app):
                                  '/api/desktop/delete', '/api/desktop/restore', '/api/gazebo', '/api/ue5'):
                 return self.send({'error': '接口不存在'}, code=404)
             try:
-                limit = (256 << 20) if self.path.startswith(('/api/desktop/', '/api/editor/', '/api/live/', '/api/zkk/', '/api/platform/')) or self.path in ('/api/runs','/api/compare') else 4096
+                limit = (256 << 20) if self.path.startswith(('/api/desktop/', '/api/editor/', '/api/live/', '/api/zkk/', '/api/platform/')) or self.path in ('/api/runs','/api/compare','/api/initial') else 4096
                 if length < 1 or length > limit:
                     raise ValueError('请求大小无效')
                 data = json.loads(body)
+                if self.path == '/api/initial':
+                    if self.client_address[0] not in ('127.0.0.1', '::1'):
+                        return self.send({'error': '请在本机管理初始配置'}, code=403)
+                    if isinstance(data, dict) and data.get('action') in ('open_map', 'open_profile', 'delete'):
+                        if origin != expected or self.headers.get_content_type() != 'application/json':
+                            return self.send({'error': '请通过本机工作台管理配置文件'}, code=403)
+                    from workbench_initial import state
+                    return self.send(state(sys.modules[__name__], data))
+                if isinstance(data, dict) and self.path in ('/api/runs','/api/compare','/api/editor/task-preview'):
+                    from workbench_presets import restore_map
+                    envelope = {'/api/runs': 'edit', '/api/compare': 'desktop_input'}.get(self.path)
+                    payload = data.get(envelope) if envelope else data
+                    if isinstance(payload, dict):
+                        form = payload.get('formation')
+                        if isinstance(form, dict) and '_initial_map' in (form.get('meta') or {}):
+                            from workbench_initial import check_reference
+                            check_reference(form, data.get('map_id'))
+                            if self.path == '/api/compare':
+                                from interop.urban_maps import apply_map_to_formation
+                                payload['formation'], _ = apply_map_to_formation(
+                                    form, data['map_id'], place_fleet=False, share_geometry=True)
+                        restore_map(form, defer=(
+                            self.path == '/api/runs' and data.get('map_id') == 'overture_full'
+                            and data.get('scenario') == 'interop_bench_multitask'
+                            and data.get('ground_road_mode', 'free') == 'free'
+                            and not data.get('randomize_tasks') and isinstance(form, dict)
+                            and bool((form.get('meta') or {}).get('mesh_deployment'))))
                 if self.path == '/api/ue5':
                     if self.client_address[0] not in ('127.0.0.1', '::1'):
                         return self.send({'error':'请在本机操作 UE5 发布'}, code=403)
@@ -1751,9 +1885,10 @@ def main():
     parser.add_argument('--open-path', default='/',
                         help='--open 时打开的页面路径，例如 /?new=interop')
     parser.add_argument('--worker', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--verify-edit', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.worker:
-        try:run_worker(args.worker)
+        try:run_worker(args.worker, verify_token=args.verify_edit)
         except Exception:
             from workbench_records import stamp, now
             stamp(args.worker,finished_at=now(),state='error')

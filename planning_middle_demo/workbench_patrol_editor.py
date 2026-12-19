@@ -276,33 +276,36 @@ def _fit_recon_points(task, scenario, prepared_obstacles):
     return replace(task, params=params), {'search_points': params['search_points']}
 
 
-def check_initial_geometry(scenario, map_id):
-    """Check edited geometry/bounds without treating targets as platform poses."""
+def check_initial_geometry(scenario, map_id, *, bounds=None):
+    """Validate authored geometry. Only explicit recon stations need obstacles."""
     from interop.templates import recon_start_points
+    need_zones = any(t.task_type == 'T-RCN' and (
+        'search_points' in t.params or 'search_starts' in t.params) for t in scenario.tasks)
     if map_id != 'source':
-        from interop.urban_maps import _map_items
-        geometry = _map_items(map_id)
-        constraints = [zone for zone in scenario.constraints
-                       if not str(zone.get('source', '')).startswith('urban_map:')]
-        constraints += [
-            dict(type='no_go', area={'polygon': item['polygon']},
-                 applies_to=item.get('applies_to', 'all'), height_m=item.get('height_m'),
-                 constraint_id=item.get('id', 'map'), source='urban_map:'+map_id)
-            for item in geometry.get('obstacles', [])]
+        constraints = scenario.constraints
+        if need_zones or bounds is None:
+            from interop.urban_maps import _map_items
+            geometry = _map_items(map_id)
+            bounds = geometry['bounds']
+            if need_zones:
+                constraints = [zone for zone in constraints
+                               if not str(zone.get('source', '')).startswith('urban_map:')]
+                constraints += [
+                    dict(type='no_go', area={'polygon': item['polygon']},
+                         applies_to=item.get('applies_to', 'all'), height_m=item.get('height_m'),
+                         constraint_id=item.get('id', 'map'), source='urban_map:'+map_id)
+                    for item in geometry.get('obstacles', [])]
         scenario = replace(scenario, constraints=constraints,
-                           meta=dict(scenario.meta, map_id=map_id, map_scene_bounds=geometry['bounds']))
+                           meta=dict(scenario.meta, map_id=map_id, map_scene_bounds=bounds))
     from interop.mesh_maps import validate_positions
     validate_positions(scenario, platforms=False)
-    obstacles = _obstacles(scenario)
-    from interop.random_tasks import _prepare_obstacles
-    prepared = _prepare_obstacles([polygon for _, polygon in obstacles if polygon])
     for task in scenario.tasks:
         if task.task_type == 'T-RCN' and (
                 'search_points' in task.params or 'search_starts' in task.params):
             recon_start_points(task)
             from workbench_recon_starts import ReconStartSpace
             ReconStartSpace(task, scenario, check_routes=False).validate()
-        error = task_geometry_error(task, scenario, obstacles, prepared_obstacles=prepared)
+        error = task_geometry_error(task, scenario, ())
         if error:
             raise ValueError('%s · %s。可使用“推荐位置”调整执行点后重新试算。'
                              % (task.task_id, error))

@@ -14,12 +14,12 @@ def templates(backend):
     return result
 
 
-def configuration(backend, preset, run_id=None, map_id=None, defer_placement=False):
+def configuration(backend, preset, run_id=None, map_id=None, defer_placement=False, compact_input=False):
     from desktop_workflow import get_config, validate_draft
     from workbench_task_editor import editor_param_labels
     from workbench_target_editor import editor_target_slots, editor_targets
     if run_id:
-        draft = get_config(backend, preset, run_id)['draft']
+        draft = get_config(backend, preset, run_id, compact_input=compact_input)['draft']
         preset = draft['request']['scenario']
     else:
         message, formation = backend.interop_inputs_for(preset)
@@ -61,11 +61,13 @@ def edited_draft(backend, edit, request, *, prepare=True):
         # Queue new edited runs without selecting/deploying the template a second time.
         message, formation = backend.interop_inputs_for(request['scenario'])
         base = dict(message=message, formation=formation)
-    message, formation = deepcopy(base['message']), deepcopy(base['formation'])
+    message = deepcopy(base['message'])
     if 'formation' in edit:
         # Carry the editor's prepared map snapshot through the queue unchanged.
         if not isinstance(edit['formation'],dict):raise ValueError('编成快照格式无效')
         formation=deepcopy(edit['formation'])
+    else:
+        formation=deepcopy(base['formation'])
     message['tasks'] = deepcopy(edit['tasks'])
     formation['formation']['units'] = deepcopy(edit['units'])
     if 'threats' in edit:
@@ -79,16 +81,21 @@ def edited_draft(backend, edit, request, *, prepare=True):
     payload = dict(request=request, message=message, formation=formation)
     if 'targets' in edit:
         payload['targets'] = edit['targets']
-    draft, _ = validate_draft(backend, payload, materialize_inputs=prepare)
+    draft, parsed = validate_draft(backend, payload, materialize_inputs=prepare,
+                                   return_scene=not prepare)
+    original_message = draft['message']
     from workbench_recon_starts import prepare_recon_starts
     draft['message'] = prepare_recon_starts(draft['message'], draft['formation'], request['map_id'])
     from workbench_patrol_starts import prepare_patrol_starts
     draft['message'] = prepare_patrol_starts(draft['message'], draft['formation'], request['map_id'])
-    scenario = parse_message(draft['message'], draft['formation'])
+    scenario = (parsed if not prepare and draft['message'] is original_message else
+                parse_message(draft['message'], draft['formation']))
     decompose(scenario)
     if not prepare:
         from workbench_patrol_editor import check_initial_geometry
-        check_initial_geometry(scenario, request['map_id'])
+        from workbench_initial import prepared_bounds
+        check_initial_geometry(scenario, request['map_id'],
+                               bounds=prepared_bounds(backend, formation, request['map_id']))
     if prepare:
         check_task_drafts(scenario, objective=OBJECTIVE_MAP.get(request['objective'], 'timeliness'))
     return draft

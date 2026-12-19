@@ -42,6 +42,10 @@ py -3 -X utf8 -m unittest discover -s tests -q
 
 工作台默认写 `../desktop_app/dist/data/runs/`；若该目录不存在则回退本目录 `outputs/`，环境变量 `MARL_WORKBENCH_OUTPUTS` 优先。命令行输出遵从 `--out`。
 
+工作台将运行记录保存在 `outputs/workbench_*/`，将本机设置与归档保存在同级的 `workbench_data/`。其中 `initial_state/` 保存默认选择、平台配置和配置回收目录，`ue5_publish/` 与 `gazebo_publish/` 保存发布设置，`feedback/` 保存独立平台反馈，`deleted_runs/` 保存已删除的运行记录。迁移项目时请一并复制 `workbench_data/`。
+
+使用其他名称的运行目录时，工作台在其旁边使用 `<目录名>.workbench_data/`。启动时自动迁移旧目录，若新旧目录同时存在，工作台优先使用新目录并保留旧文件。
+
 旧 `README_v2.md` 保留为兼容跳转；其早期基座长文已作为历史原件归档，不能据旧的六场景、瞬移或中性任务限制操作当前工作台。本地模拟不代表外部 ROS2/Gazebo/UE5 联调完成。
 
 
@@ -51,7 +55,7 @@ py -3 -X utf8 -m unittest discover -s tests -q
 
 物理机使用Python3和Docker；容器沿用已验证的Jazzy/Harmonic Python绑定及Gazebo分区环境。后台复制及回放独立执行，保留预检、仿真时钟调度、停止归零和原ROS2导出入口。旧离线工具包接口及独立回放程序保留备用。
 
-配置保存在当前输出根目录 `_gazebo_publish/config.json`。独立仓库未附完整工程的现场操作手册。
+配置默认保存在 `workbench_data/gazebo_publish/config.json`。独立仓库未附完整工程的现场操作手册。
 
 Gazebo发布配置新增TCP位姿采集，默认地址为 `127.0.0.1:28765`。可随发布自动开启，也可独立开始、停止；在对应运行目录追加 `gazebo_poses.jsonl`、`gazebo_pose_sessions.jsonl`，并更新 `gazebo_pose_status.json`。采集不调用原下级平台反馈接口，不改变任务状态或原始运动指令。
 

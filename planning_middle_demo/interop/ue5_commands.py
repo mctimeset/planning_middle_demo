@@ -1,4 +1,5 @@
 """UE5 command bodies defined by 22_下达, separate from Gazebo replay."""
+from interop.performance import timed
 import json
 import math
 from bisect import bisect_right
@@ -15,7 +16,7 @@ FILENAME = 'ue5_motion_commands.json'
 LEGACY_FORMAT = 'ue5-motion-22-need/v2'
 BATCH_FORMAT = 'ue5-motion-22-need/v3'
 FORMAT = 'ue5-motion-22-need/v4'
-PUBLISH_RATE_HZ = 10
+PUBLISH_RATE_HZ = 2
 PERIOD_S = 1.0 / PUBLISH_RATE_HZ
 CM_PER_M = 100.0
 STICKS = ('Throttle','Yaw','Pitch','Roll')
@@ -47,6 +48,28 @@ def _tag_cm(point):
 
 def ground_gear(speed):
     return GEAR_FORWARD if speed > 0 else GEAR_NEUTRAL
+
+
+def _average_control(samples, period):
+    """Integrate short inputs over one output interval. Gaps contribute zero."""
+    first = samples[0][0]
+    if len(samples) == 1 and abs(samples[0][1] - period) < 1e-9:
+        return first
+    if 'CarlD' not in first:
+        return dict(first, **{k: max(-1., min(1., sum(c[k]*dt for c,dt in samples)/period))
+                              for k in STICKS})
+    # Average vectors, not compass angles (e.g. 359 and 1 degrees).
+    x = y = 0.
+    for c,dt in samples:
+        angle = math.radians(c['MoveDirection'])
+        distance = c['MoveSpeed'] * dt
+        x += math.cos(angle) * distance
+        y += math.sin(angle) * distance
+    speed = math.hypot(x, y) / period
+    if speed < 1e-9:
+        return dict(first, MoveSpeed=0., GearOrControl=GEAR_NEUTRAL)
+    return dict(first, MoveSpeed=speed, MoveDirection=math.degrees(math.atan2(y, x)) % 360.,
+                GearOrControl=GEAR_FORWARD)
 
 
 def _smooth_ground(rows):
@@ -203,59 +226,96 @@ class UE5CommandSchedule:
     def commands_at(self,elapsed):
         return [self.body(topic,elapsed) for topic in self.schedule.rows]
 
+    def _period_control(self, topic, at):
+        rows = self.schedule.rows[topic]
+        refs = self.schedule.references[topic]
+        index = max(0, bisect_right(self.schedule.starts[topic], at) - 1)
+        samples = []
+        reference = None
+        while index < len(rows) and rows[index][0] < at + PERIOD_S:
+            start, end, _ = rows[index]
+            lo, hi = max(start, at), min(end, at + PERIOD_S)
+            if hi > lo:
+                row = refs[index][1]
+                if reference is None:
+                    reference = row
+                samples.append((self.body(topic, (lo + hi) / 2, row), hi - lo))
+            index += 1
+        if not samples:
+            return {}, self.body(topic, at)
+        return reference, _average_control(samples, PERIOD_S)
+
     def _air_rows(self, topic, terminal_at):
-        """Use original 3D samples and scaled segment times, independent of ground ticks."""
+        """Batch waypoints on the same clock, without repeating long straight legs."""
         identity = self.identities[topic]
         pose = identity['initial_pose'][:3]
-        cursor = 0.
-        key = None
-        points = [pose]
+        rows = self.schedule.rows[topic]
+        refs = self.schedule.references[topic]
+        index = 0
+        batch = None
 
         def finish(end):
             tags = points[1:] or points
-            command = self.body(topic, start, reference)
+            if reference is None:
+                command = self._body(identity, points[0], points[0], (0.,)*6, 0., False)
+            else:
+                command = self.body(topic, start, reference)
             command['MoveTags'] = [_tag_cm(p) for p in tags]
             command['SetHight'] = command['MoveTags'][-1]['z']
-            command['Speed'] = length / (cursor - start)
-            return dict(at_s=start, duration_s=end-start, terminal=False,
-                        task_id=reference.get('task_id'), subtask_id=reference.get('subtask_id'),
-                        command=command)
+            command['Speed'] = length / (end - start)
+            return dict(at_s=start, duration_s=end-start, terminal=start==terminal_at,
+                        task_id=(reference or {}).get('task_id'),
+                        subtask_id=(reference or {}).get('subtask_id'), command=command)
 
-        def hold(at, duration, terminal=False):
-            command = self._body(identity,pose,pose,(0.,)*6,0.,False)
-            return dict(at_s=at, duration_s=duration, terminal=terminal,
-                        task_id=None, subtask_id=None, command=command)
-
-        for (at,end,_), (_,row) in zip(self.schedule.rows[topic], self.schedule.references[topic]):
-            if end <= at:
-                continue
-            before, after = row['start_pose'][:3], row['end_pose'][:3]
-            distance = math.dist(before, after)
-            dz = after[2] - before[2]
-            next_key = (row.get('task_id'), row.get('subtask_id'), row.get('phase'),
-                        row.get('behavior_phase'), distance > 0, (dz > 0) - (dz < 0))
-            gap = at - cursor > 1e-7
-            if (key != next_key or gap or math.dist(before,pose) > 1e-7
-                    or len(points) > MAX_AIR_TAGS):
-                if key is not None:
-                    yield finish(cursor)
-                if gap:
-                    yield hold(cursor, at-cursor)
-                start, reference, key = at, row, next_key
-                points, length = [before], 0.
-            _append_waypoint(points, after)
-            length += distance
-            pose, cursor = after, end
-        if key is not None:
-            if length and terminal_at-cursor >= PERIOD_S:
-                yield finish(cursor)
-                yield hold(cursor, terminal_at-cursor)
+        for tick in range(round(terminal_at * PUBLISH_RATE_HZ)):
+            at = tick / PUBLISH_RATE_HZ
+            end = at + PERIOD_S
+            waypoints = [pose]
+            sample = None
+            distance = 0.
+            changes = set()
+            # Split a source leg only at tick boundaries. Retain every turn
+            # within the tick, even when more than one source phase is present.
+            while index < len(rows) and rows[index][0] < end:
+                lo, hi, _ = rows[index]
+                row = refs[index][1]
+                if hi > max(at, lo):
+                    before, after = row['start_pose'][:3], row['end_pose'][:3]
+                    ratio = min(1., (end - lo) / (hi - lo))
+                    point = after if ratio == 1. else [
+                        a + ratio*(b-a) for a,b in zip(before, after)]
+                    step = math.dist(pose, point)
+                    dz = point[2] - pose[2]
+                    changes.add((row.get('task_id'), row.get('subtask_id'), row.get('phase'),
+                                 row.get('behavior_phase'), step > 0, (dz > 0) - (dz < 0)))
+                    if sample is None or (not distance and step):
+                        sample = row
+                    _append_waypoint(waypoints, point)
+                    pose = point
+                    distance += step
+                if hi > end:
+                    break
+                index += 1
+            key = frozenset(changes)
+            if len(waypoints)-1 > MAX_AIR_TAGS:
+                raise ValueError('固定翼单周期关键航点超过 32 个')
+            if batch is not None and (batch != key or len(key) > 1
+                                      or len(points)+len(waypoints)-2 > MAX_AIR_TAGS):
+                yield finish(at)
+                batch = None
+            if batch is None:
+                batch, start, reference = key, at, sample
+                points, length = waypoints, distance
             else:
-                yield finish(terminal_at)
-        elif terminal_at:
-            yield hold(0.,terminal_at)
-        yield hold(terminal_at, PERIOD_S, True)
+                for point in waypoints[1:]:
+                    _append_waypoint(points, point)
+                length += distance
+        if batch is not None:
+            yield finish(terminal_at)
+        start, reference, points, length = terminal_at, None, [pose], 0.
+        yield finish(terminal_at + PERIOD_S)
 
+    @timed('ue5_export')
     def export(self,directory):
         rows=[]
         terminal_tick = math.ceil(round(self.schedule.duration * PUBLISH_RATE_HZ, 7))
@@ -267,8 +327,7 @@ class UE5CommandSchedule:
             first = len(rows)
             for tick in range(terminal_tick+1):
                 at = tick / PUBLISH_RATE_HZ
-                reference = self.schedule.reference_at(topic,at)
-                command = self.body(topic,at)
+                reference, command = self._period_control(topic, at)
                 if tick == terminal_tick:
                     if kind == 'QUAV':
                         command.update(dict.fromkeys(STICKS, 0.0))
@@ -281,6 +340,7 @@ class UE5CommandSchedule:
                 _smooth_ground(rows[first:])
         rows.sort(key=lambda row: row['at_s'])
         summary=dict(self.plan['summary'],command_count=len(rows),platform_count=len(self.identities),
+                     recommended_time_scale=self.schedule.time_scale,
                      publish_rate_hz=PUBLISH_RATE_HZ,air_mode='plane_waypoints_quav_sticks')
         data=dict(format=FORMAT,run_id=Path(directory).name,time_scale=self.schedule.time_scale,
             publish_rate_hz=PUBLISH_RATE_HZ,duration_s=(terminal_tick+1)/PUBLISH_RATE_HZ,
@@ -288,7 +348,8 @@ class UE5CommandSchedule:
             position_units='cm',speed_units='m/s',time_units='s',
             platforms=[dict(p, initial_pose=_pose_cm(p['initial_pose'])) for p in self.identities.values()],
             summary=summary,commands=rows)
-        (Path(directory)/FILENAME).write_text(json.dumps(data,ensure_ascii=False,allow_nan=False,separators=(',',':')),encoding='utf-8')
+        from . import command_storage
+        command_storage.write_plan(Path(directory)/FILENAME, data)
         return data['summary']
 
     def pose_at(self,topic,elapsed):
@@ -307,10 +368,13 @@ class UE5FileSchedule:
     def __init__(self,data):
         legacy = data.get('format') == LEGACY_FORMAT
         current = data.get('format') == FORMAT
-        rate = PUBLISH_RATE_HZ if current else 2
-        period = 1. / rate
-        if data.get('format') not in (FORMAT, BATCH_FORMAT, LEGACY_FORMAT) or data.get('publish_rate_hz')!=rate:
+        rate = data.get('publish_rate_hz')
+        # Existing v4 runs used 10 Hz. Validate the original time grid before
+        # combining periodic controls for playback; keep waypoint events intact.
+        if (data.get('format') not in (FORMAT, BATCH_FORMAT, LEGACY_FORMAT)
+                or rate not in ((PUBLISH_RATE_HZ, 10) if current else (2,))):
             raise ValueError('UE5 命令文件版本或频率无效，请重新生成任务演示')
+        period = 1. / rate
         if data.get('summary',{}).get('status')!='complete':
             raise ValueError('需要完整的UE5运动指令')
         units = data.get('position_units')
@@ -329,6 +393,7 @@ class UE5FileSchedule:
                 raise ValueError('UE5命令文件的初始位姿无效')
             self.platforms[number]=dict(platform, initial_pose=_pose_cm(pose)) if units == 'm' else platform
         groups={}
+        pending={}
         next_at = dict.fromkeys(self.platforms, 0.)
         self.duration=data.get('duration_s')
         if type(self.duration) not in (int,float) or not math.isfinite(self.duration) or self.duration < period or round(self.duration*rate)/rate != self.duration:
@@ -385,6 +450,17 @@ class UE5FileSchedule:
                 if units == 'm':
                     body = dict(body, MoveTags=[_tag_cm(tag) for tag in tags],
                                 SetHight=None if height is None else height * CM_PER_M)
+            if rate == 10 and (ground or sticks) and at < terminal_at:
+                tick = round(at * rate)
+                stride = rate // PUBLISH_RATE_HZ
+                bucket = (tick // stride) / PUBLISH_RATE_HZ
+                samples = pending.setdefault(number, [])
+                samples.append((body, period))
+                if len(samples) < stride and tick + 1 < round(terminal_at * rate):
+                    continue
+                body = _average_control(samples, len(samples) * period)
+                samples.clear()
+                at = bucket
             values=groups.setdefault(at,{})
             if number in values:raise ValueError('同一周期包含重复平台命令')
             values[number]=body

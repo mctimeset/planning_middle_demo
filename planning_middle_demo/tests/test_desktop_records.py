@@ -16,20 +16,22 @@ class DesktopRecordTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_record_delete_restore_preserves_exact_bytes_and_excludes_catalog(self):
-        with tempfile.TemporaryDirectory() as directory, patch.object(backend,'OUTPUTS',Path(directory)):
-            root=Path(directory);run=root/'workbench_test';run.mkdir()
+        with tempfile.TemporaryDirectory() as directory, patch.object(backend,'OUTPUTS',Path(directory)/'outputs'):
+            root=backend.OUTPUTS;run=root/'workbench_test';run.mkdir(parents=True)
             content=b'{"original":true}';(run/'manifest.json').write_bytes(content)
             app=backend.Workbench()
             result=workflow.move_record(backend,app,{'id':run.name})
             self.assertFalse(run.exists())
+            self.assertEqual(Path(result['directory']).parent, Path(directory).resolve()/'workbench_data'/'deleted_runs')
+            self.assertEqual(list(root.iterdir()), [])
             self.assertEqual((Path(result['directory'])/'manifest.json').read_bytes(),content)
             self.assertNotIn(run.name,[p.parent.name for p in root.glob('*/manifest.json')])
             workflow.move_record(backend,app,{'token':result['token']},restore=True)
             self.assertEqual((run/'manifest.json').read_bytes(),content)
 
     def test_running_record_and_traversal_cannot_be_deleted(self):
-        with tempfile.TemporaryDirectory() as directory,patch.object(backend,'OUTPUTS',Path(directory)):
-            run=Path(directory)/'workbench_running';run.mkdir()
+        with tempfile.TemporaryDirectory() as directory,patch.object(backend,'OUTPUTS',Path(directory)/'outputs'):
+            run=backend.OUTPUTS/'workbench_running';run.mkdir(parents=True)
             app=backend.Workbench();app.current=run.name
             class Running:
                 def poll(self):return None
@@ -40,8 +42,8 @@ class DesktopRecordTests(unittest.TestCase):
                 with self.assertRaises(ValueError):workflow.move_record(backend,app,payload,restore=operation)
 
     def test_restore_cannot_overwrite_another_record(self):
-        with tempfile.TemporaryDirectory() as directory,patch.object(backend,'OUTPUTS',Path(directory)):
-            run=Path(directory)/'workbench_test';run.mkdir();app=backend.Workbench()
+        with tempfile.TemporaryDirectory() as directory,patch.object(backend,'OUTPUTS',Path(directory)/'outputs'):
+            run=backend.OUTPUTS/'workbench_test';run.mkdir(parents=True);app=backend.Workbench()
             result=workflow.move_record(backend,app,{'id':run.name});run.mkdir()
             with self.assertRaises(ValueError):workflow.move_record(backend,app,{'token':result['token']},restore=True)
             self.assertTrue(Path(result['directory']).exists())

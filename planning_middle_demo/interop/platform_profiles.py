@@ -114,35 +114,21 @@ def physical_for(platform_class, profile=None):
 def editor_profiles(overrides=None):
     """One server-owned four-class catalog, shared by new/live/replay editors."""
     from .message import PHYSICAL_PROFILE_DEFAULTS, CLASS_BASE_PROFILE
-    result={}
+    from .profile_configuration import resolved_profile, CLASS_NAMES
+    from .fused_parameters import editor_rows
+    result = {}
     for kind in CLASS_PROFILE_IDS:
-        from .profile_configuration import resolved_profile, binding, CLASS_NAMES
-        profile=resolved_profile(kind,overrides);reference=_references_by_id()[CLASS_PROFILE_IDS[kind]]
-        result[kind]=dict(model=profile['model'],name=profile['platform_name'],
-            motion=motion_spec_for(kind,profile),envelope=profile['envelope'],
+        profile = resolved_profile(kind, overrides)
+        sensor = deepcopy(PHYSICAL_PROFILE_DEFAULTS[kind]['sensor_spec'])
+        sensor['channels'] = deepcopy(profile['task_function'])
+        result[kind] = dict(
+            model=profile['model'], name=CLASS_NAMES[kind],
+            motion=motion_spec_for(kind, profile), envelope=deepcopy(profile['envelope']),
             speed_mps=profile['planning']['planning_speed_mps'],
             endurance_s=profile['planning']['mission_time_budget_s'],
-            payload=CLASS_BASE_PROFILE[kind]['payload'],
-            sensor=deepcopy(PHYSICAL_PROFILE_DEFAULTS[kind]['sensor_spec']),
+            payload=CLASS_BASE_PROFILE[kind]['payload'], sensor=sensor,
             configuration_note=profile['model_configuration_note'],
-            parameters=[dict(key=section+'.'+key,name=r['name'],value=r['value'],unit=r.get('unit'),
-                             status=r['status'],value_type=r.get('value_type'))
-                        for section in ('basic_parameters','kinematic_parameters','supplementary_parameters')
-                        for key,r in profile[section].items()])
-    summary=_restore_precision(json.loads((PROFILE_PATH.parent/'platform_planning_summary.json').read_text(encoding='utf8')))
-    for kind,entry in result.items():
-        profile=resolved_profile(kind,overrides)
-        for field in summary['fields']:
-            section,key=field['key'].split('.')
-            if section in profile and key in profile[section]:
-                entry['parameters'].append(dict(key='planning_summary.'+field['key'],name=field['name'],unit=field['unit'],value=profile[section][key],status='available',value_type='boolean' if type(profile[section][key]) is bool else 'number'))
-        entry['name']=CLASS_NAMES[kind]
-        for row in entry['parameters']:row['edit_key']=binding(kind,row['key'])
-    from .fused_parameters import editor_rows
-    for kind,entry in result.items():
-        entry['parameters']=editor_rows(kind,resolved_profile(kind,overrides))
-        entry['range']=deepcopy(resolved_profile(kind,overrides)['range'])
-        entry['sensor']['channels']=deepcopy(resolved_profile(kind,overrides)['task_function'])
+            parameters=editor_rows(kind, profile), range=deepcopy(profile['range']))
     return result
 
 

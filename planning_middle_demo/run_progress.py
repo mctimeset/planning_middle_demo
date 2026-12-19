@@ -1,4 +1,5 @@
 """Atomic, bounded run progress and an early read-only planning preview."""
+from contextlib import contextmanager
 import html
 import json
 import logging
@@ -16,19 +17,45 @@ LABELS = dict(placement='准备地图与任务位置', planning='计算规划', 
 class RunProgress:
     def __init__(self, directory):
         self.directory=directory
-        self.started=time.monotonic()
+        self.started=time.perf_counter()
         self.stage_started=self.started
         self.last_write=-1e9
         self.data=dict(schema='run-progress/v1',stage=None,plan_ready=False,result_ready=False)
         self.timings={}
+        self.prep = dict.fromkeys(('map_navigation', 'input_read', 'validation', 'snapshots',
+                                   'conversion', 'initialization', 'other'), 0.0)
+        self._section = None
+
+    @contextmanager
+    def measure(self, name):
+        # Nested operations count exclusively, e.g. map work in validate_draft.
+        parent = self._section
+        start = time.perf_counter()
+        self._section = name
+        try:
+            yield
+        finally:
+            elapsed = time.perf_counter() - start
+            self.prep[name] += elapsed
+            if parent:
+                self.prep[parent] -= elapsed
+            self._section = parent
+
+    def begin_initialization(self):
+        self._init_started = time.perf_counter()
 
     def update(self, stage, **fields):
-        now=time.monotonic()
+        now=time.perf_counter()
         changed=stage!=self.data['stage']
         if changed:
             previous=self.data['stage']
             if previous:
                 self.timings[previous]=self.timings.get(previous,0)+now-self.stage_started
+            if previous == 'placement':
+                if hasattr(self, '_init_started'):
+                    self.prep['initialization'] += now - self._init_started
+                self.prep['other'] = max(0., self.timings[previous] - sum(self.prep.values()))
+                self.data['preparation_times_s'] = {k:round(v,4) for k,v in self.prep.items()}
             self.stage_started=now
         self.data.update(fields,stage=stage,label=LABELS[stage])
         if changed or now-self.last_write>=1 or stage=='complete':
@@ -55,8 +82,8 @@ class RunProgress:
             return
         if not self.data['plan_ready']:
             publish_plan(self.directory,plan,scene)
-            self.data['first_planning_s']=round(time.monotonic()-self.stage_started,2)
-            self.data['first_plan_available_s']=round(time.monotonic()-self.started,2)
+            self.data['first_planning_s']=round(time.perf_counter()-self.stage_started,2)
+            self.data['first_plan_available_s']=round(time.perf_counter()-self.started,2)
         self.update('execution',plan_ready=True,assigned=len(plan.assignments),
                     unassigned=len(plan.unassigned),sim_s=sim_s)
 
