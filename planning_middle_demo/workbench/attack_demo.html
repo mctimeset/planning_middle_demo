@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>平台动作验证</title>
+<style>
+body{margin:0;background:#101c29;color:#e5edf5;font:15px system-ui}main{max-width:1180px;margin:24px auto;padding:16px}a{color:#79d9cf}h1{font-size:25px}p{color:#afc2d6}button,select,input{padding:9px;background:#24384c;color:white;border:1px solid #526c83;border-radius:5px;margin:4px}button{cursor:pointer}textarea{box-sizing:border-box;width:100%;height:280px;background:#142536;color:#d1e6ee;border:1px solid #526c83;padding:12px}canvas{background:#162b3b;width:100%;border:1px solid #526c83}pre{max-height:320px;overflow:auto;white-space:pre-wrap}.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}#error{color:#ffb2a0}label{display:inline-block}@media(max-width:760px){.grid{grid-template-columns:1fr}}
+</style>
+<main><a href="/">返回工作台</a><h1>平台动作验证</h1>
+<p>独立场景验证入口。Python 负责结算，主任务运行与外部发布尚未接入。场景时间由按钮推进，暂停期间不会消耗冷却时间。</p>
+<div><label>发起平台<select id="attacker"></select></label><label>目标<select id="target"></select></label><label>装备<select id="weapon"></select></label><label>来源<select id="source"><option value="manual">手动</option><option value="task">任务触发测试</option></select></label><button id="fire">执行一次</button><button id="advance">推进1秒</button><button id="reset">重置</button><button id="download">导出记录</button></div>
+<div><label>视角<select id="view"><option value="global">全局</option><option value="team">蓝方</option><option value="platform">选中平台</option></select></label><span id="clock"></span></div><p id="error" role="alert"></p>
+<div class="grid"><section><canvas id="map" width="560" height="350"></canvas><p>俯视投影。圆圈为选中平台感知范围与装备范围，实际判定包含高度。丢失图标保留最后位置。</p><pre id="entities"></pre></section><section><p>编辑场景 JSON 可设置装备范围、概率、库存、建筑耐久、遮挡体、高度和移动步骤。应用后重建独立仿真。</p><textarea id="scene" aria-label="场景配置"></textarea><button id="apply">应用场景</button><pre id="events"></pre></section></div></main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);let scene,result;
+function select(id,rows){const old=el(id).value;el(id).replaceChildren(...rows.map(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;return o}));if(rows.some(r=>r[0]===old))el(id).value=old;}
+function weapons(){const a=scene.entities.find(e=>e.id===el('attacker').value);select('weapon',Object.keys(scene.config.platforms[a?.kind]?.weapons||{}).map(k=>[k,k]));}
+function options(){select('attacker',scene.entities.filter(e=>e.category!=='building'&&e.team==='blue').map(e=>[e.id,e.id]));select('target',scene.entities.filter(e=>e.team!=='blue').map(e=>[e.id,e.id]));weapons();}
+async function run(){try{scene.view=el('view').value;scene.observer=el('attacker').value;const r=await fetch('/api/attack-demo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(scene)});result=await r.json();if(!r.ok)throw new Error(result.error);el('error').textContent='';el('scene').value=JSON.stringify(scene,null,2);el('clock').textContent=`仿真时间 ${result.time} s`;el('entities').textContent=JSON.stringify(result.view_entities,null,2);el('events').textContent=JSON.stringify(result.events,null,2);draw();}catch(e){el('error').textContent=e.message;}}
+function draw(){const c=el('map').getContext('2d');c.clearRect(0,0,560,350);const xy=p=>[70+p[0]*2,240-p[1]*2];const a=result.view_entities.find(e=>e.id===el('attacker').value);if(a){const p=scene.config.platforms[a.kind],w=p?.weapons[el('weapon').value];for(const [radius,color] of [[p?.sensor_range_m,'#436f8e'],[w?.range_m??p?.range_m,'#59c3a3']]){c.beginPath();c.strokeStyle=color;c.arc(...xy(a.position),radius*2,0,Math.PI*2);c.stroke();}}for(const o of scene.obstacles){const b=o.bounds,[x,y]=xy([b[0],b[3]]);c.fillStyle='#6b7380';c.fillRect(x,y,(b[2]-b[0])*2,(b[3]-b[1])*2);}for(const e of result.view_entities){const [x,y]=xy(e.position);c.fillStyle=e.state==='destroyed'?'#808991':e.visibility==='lost'?'#a3a8b4':e.team==='blue'?'#65d7d0':'#ffac88';c.beginPath();c.arc(x,y,5,0,Math.PI*2);c.fill();c.fillText(`${e.id} z=${e.position[2]}`,x+8,y-7);}}
+el('attacker').onchange=()=>{weapons();run()};el('weapon').onchange=draw;el('view').onchange=run;
+el('fire').onclick=()=>{scene.steps.push({time:scene.time,request:{id:`ATK-${scene.steps.length+1}`,attacker:el('attacker').value,target:el('target').value,weapon:el('weapon').value,source:el('source').value}});run()};
+el('advance').onclick=()=>{scene.time+=1;run()};el('apply').onclick=()=>{try{scene=JSON.parse(el('scene').value);options();run()}catch(e){el('error').textContent=e.message}};
+async function reset(){const r=await fetch('/api/attack-demo');scene=await r.json();options();await run()}el('reset').onclick=reset;
+el('download').onclick=()=>{const blob=new Blob([JSON.stringify({scene,result},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='attack_record.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};reset().catch(e=>el('error').textContent=e.message);
+</script></html>

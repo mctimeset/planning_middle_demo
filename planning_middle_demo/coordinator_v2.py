@@ -191,11 +191,11 @@ class CoordinatorV2:
                                      final_failure=event.get("final_failure") is True,
                                      attempt_complete=event.get('attempt_complete') is True)
 
-    def _subtask_member_lost(self, pid, now):
+    def _subtask_member_lost(self, pid, now, reason='member_lost'):
         for state in self.subtask_states.values():
             if (state.get("pid") == pid
                     and state["status"] in ("assigned", "running")):
-                self._subtask_failed(state, now, "member_lost")
+                self._subtask_failed(state, now, reason)
 
     def _subtask_failed(self, state, now, reason, terminal=False, final_failure=False, attempt_complete=False):
         if state["status"] in ("succeeded", "failed", "abandoned"):
@@ -549,7 +549,7 @@ class CoordinatorV2:
         self.now = now
 
     # ---------------- 上游事件：成员损失 ----------------
-    def notify_member_lost(self, pid, now):
+    def notify_member_lost(self, pid, now, reason='member_lost'):
         """上层编组通知失联。失联平台不会再有任何反馈，
         其在途指令按「成员变化」路径直接放弃（这是与超时路径的
         显式区别：超时等取消确认，失联不等——没有谁会确认）。"""
@@ -558,7 +558,8 @@ class CoordinatorV2:
         if p is None or not p.alive:
             return False
         p.alive = False
-        self.record("member_lost", pid=pid)
+        p.loss_reason = reason
+        self.record("member_lost", pid=pid, reason=reason)
         # 放弃该平台在途指令
         cid = self.platform_cmd.get(pid)
         if cid is not None:
@@ -567,10 +568,10 @@ class CoordinatorV2:
             if cmd is not None:
                 self.cmd_progress.pop(cid, None)
                 self.record("command_abandoned", command_id=cid,
-                            job_id=cmd.job_id, reason="member_lost")
+                            job_id=cmd.job_id, reason=reason)
                 self._job_after_command_released(cmd)
         self.pending.append(("member_change", "成员损失(%s)" % pid))
-        self._subtask_member_lost(pid, now)
+        self._subtask_member_lost(pid, now, reason)
         return True
 
     # ---------------- 反馈消费 ----------------
@@ -1106,7 +1107,10 @@ class CoordinatorV2:
             jobs=jobs,
             platforms=[dict(pid=p.pid, kind=p.kind, robot_no=p.robot_no,
                             pos=list(p.pos), battery=round(p.battery, 1),
-                            alive=p.alive, topic=p.topic)
+                            alive=p.alive, topic=p.topic,
+                            loss_reason=getattr(p, 'loss_reason', None),
+                            lifecycle=('destroyed' if getattr(p, 'loss_reason', None) == 'destroyed'
+                                       else 'normal' if p.alive else 'lost'))
                        for p in self.platforms.values()],
             active_commands=len(self.active),
             plans=self.plan_id,

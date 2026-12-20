@@ -1,0 +1,291 @@
+{
+  "formation": {
+    "formation_id": "F-SUBTASK",
+    "units": [
+      {
+        "unit_id": "U1",
+        "platform_type": "ifv",
+        "platform_class": "UGV",
+        "robot_id": 1,
+        "capabilities": {
+          "RCN": 2,
+          "STK": 1,
+          "PTL": 2,
+          "HLD": 2
+        },
+        "position": {
+          "x": -30,
+          "y": 0
+        },
+        "altitude_m": 0.0,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 5.555555556,
+        "endurance_s": 21600.0,
+        "status": "READY"
+      },
+      {
+        "unit_id": "U2",
+        "platform_type": "ifv",
+        "platform_class": "UGV",
+        "robot_id": 2,
+        "capabilities": {
+          "RCN": 2,
+          "STK": 1,
+          "PTL": 2,
+          "HLD": 2
+        },
+        "position": {
+          "x": -30,
+          "y": 15
+        },
+        "altitude_m": 0.0,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 5.555555556,
+        "endurance_s": 21600.0,
+        "status": "READY"
+      },
+      {
+        "unit_id": "U3",
+        "platform_type": "ifv",
+        "platform_class": "UGV",
+        "robot_id": 3,
+        "capabilities": {
+          "RCN": 2,
+          "STK": 1,
+          "PTL": 2,
+          "HLD": 2
+        },
+        "position": {
+          "x": -30,
+          "y": 30
+        },
+        "altitude_m": 0.0,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 5.555555556,
+        "endurance_s": 21600.0,
+        "status": "READY"
+      },
+      {
+        "unit_id": "U4",
+        "platform_type": "ifv",
+        "platform_class": "UGV",
+        "robot_id": 4,
+        "capabilities": {
+          "RCN": 2,
+          "STK": 1,
+          "PTL": 2,
+          "HLD": 2
+        },
+        "position": {
+          "x": -30,
+          "y": 45
+        },
+        "altitude_m": 0.0,
+        "vertical_speed_mps": 0.0,
+        "heading_rad": 0.0,
+        "speed_mps": 5.555555556,
+        "endurance_s": 21600.0,
+        "status": "READY"
+      }
+    ]
+  },
+  "constraints": [],
+  "meta": {
+    "cell_size_m": 1.0,
+    "plan_id": "P-SUBTASK",
+    "attack_simulation": {
+      "config": {
+        "schema_version": 1,
+        "friendly_fire": false,
+        "history_s": 10,
+        "cooldown_s": 1,
+        "effect_delay_s": 1,
+        "building_damage": 25,
+        "platforms": {
+          "TANK": {
+            "range_m": 60,
+            "sensor_range_m": 180,
+            "weapons": {
+              "missile": {
+                "cost": 1,
+                "initial_count": 10,
+                "probability": 0.6
+              },
+              "assault_shell": {
+                "cost": 1,
+                "initial_count": 10,
+                "probability": 0.6
+              },
+              "machine_gun": {
+                "cost": 10,
+                "initial_count": 300,
+                "probability": 0.4
+              },
+              "grenade": {
+                "cost": 1,
+                "initial_count": 10,
+                "probability": 0.6
+              },
+              "heat_shell": {
+                "cost": 1,
+                "initial_count": 10,
+                "probability": 0.6
+              },
+              "ap_shell": {
+                "cost": 1,
+                "initial_count": 10,
+                "probability": 0.6
+              },
+              "smoke_left": {
+                "cost": 1,
+                "initial_count": 4,
+                "effect": "smoke"
+              },
+              "smoke_right": {
+                "cost": 1,
+                "initial_count": 4,
+                "effect": "smoke"
+              }
+            }
+          },
+          "UGV": {
+            "range_m": 40,
+            "sensor_range_m": 120,
+            "weapons": {
+              "upper_missile": {
+                "cost": 1,
+                "initial_count": 5,
+                "probability": 0.6
+              },
+              "lower_missile": {
+                "cost": 1,
+                "initial_count": 5,
+                "probability": 0.6
+              },
+              "right_rocket": {
+                "cost": 1,
+                "initial_count": 5,
+                "probability": 0.6
+              },
+              "left_rocket": {
+                "cost": 1,
+                "initial_count": 5,
+                "probability": 0.6
+              },
+              "machine_gun": {
+                "cost": 10,
+                "initial_count": 250,
+                "probability": 0.4
+              }
+            }
+          },
+          "PLANE": {
+            "range_m": 150,
+            "sensor_range_m": 400,
+            "weapons": {
+              "tracking_left": {
+                "cost": 1,
+                "initial_count": 2,
+                "probability": 0.7
+              },
+              "tracking_right": {
+                "cost": 1,
+                "initial_count": 2,
+                "probability": 0.7
+              }
+            }
+          },
+          "QUAV": {
+            "range_m": 0,
+            "sensor_range_m": 260,
+            "weapons": {}
+          }
+        },
+        "permissions": {
+          "TANK": [
+            "TANK",
+            "UGV",
+            "PLANE",
+            "QUAV",
+            "building",
+            "point"
+          ],
+          "UGV": [
+            "TANK",
+            "UGV",
+            "PLANE",
+            "QUAV",
+            "building",
+            "point"
+          ],
+          "PLANE": [
+            "TANK",
+            "UGV",
+            "PLANE",
+            "QUAV",
+            "building",
+            "point"
+          ],
+          "QUAV": []
+        }
+      },
+      "seed": 1,
+      "entities": [
+        {
+          "id": "RED-01",
+          "category": "platform",
+          "kind": "UGV",
+          "team": "red",
+          "position": [
+            -10,
+            0,
+            0
+          ],
+          "inventory": {
+            "upper_missile": 5
+          }
+        },
+        {
+          "id": "RED-02",
+          "kind": "UGV",
+          "category": "platform",
+          "team": "red",
+          "position": [
+            10,
+            20,
+            0
+          ],
+          "inventory": {}
+        }
+      ],
+      "schedule": [
+        {
+          "time": 5,
+          "request": {
+            "id": "RED-A1",
+            "attacker": "RED-01",
+            "target": "U1",
+            "weapon": "upper_missile",
+            "source": "task"
+          }
+        }
+      ]
+    },
+    "enforce_platform_profiles": true,
+    "scene_bounds": [
+      -100,
+      -100,
+      100,
+      100
+    ],
+    "grid_bounds_m": [
+      -100,
+      -100,
+      100,
+      100
+    ]
+  }
+}

@@ -93,6 +93,8 @@
 .map-card .map-legend>span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .legend-platform{width:24px;height:24px;flex-shrink:0}
 .map-legend i{display:inline-block;flex-shrink:0;width:15px;height:11px}
+.legend-hostile i{width:15px!important;height:15px!important;background:#dc2626;border:2px solid #fff;box-shadow:0 0 0 1px #991b1b;transform:rotate(45deg);position:relative}
+.legend-hostile i:after{content:'';position:absolute;left:4px;top:4px;width:3px;height:3px;border-radius:50%;background:#fff}
 .legend-target i{width:13px;height:13px;border:1.5px dashed #568d82;border-radius:50%;position:relative}
 .legend-target i:after{content:'';position:absolute;inset:4px;background:#568d82;border-radius:50%}
 .legend-route i{height:0;border-top:2px solid #548878;width:24px}

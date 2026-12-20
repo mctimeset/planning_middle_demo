@@ -174,6 +174,31 @@ class DecomposeTests(unittest.TestCase):
 
 
 class ContainmentBehaviorTests(unittest.TestCase):
+    def test_optional_wait_for_appeared_unidentified_targets(self):
+        def run(wait, start, release=0):
+            b = ContainmentBehavior(
+                dict(job_id='T1', pos=[50, 50]), _Nav(), ['p1', 'p2', 'p3'],
+                _params(duration_s=2, identification_wait_s=wait,
+                        intruders=[_intruder(start=start, t_start_s=release,
+                                             authorized=True)]))
+            return _run(b)
+
+        original = run(0, [50, -55])
+        self.assertIsNone(original.targets[0].detected_t)
+        detected = run(25, [50, -55])
+        self.assertEqual(_kinds(detected).count('identification_wait'), 1)
+        self.assertIn('target_authorized', _kinds(detected))
+        self.assertEqual(detected.control_released_at, detected.targets[0].detected_t)
+        self.assertGreater(detected.control_released_at, original.control_released_at)
+        self.assertNotIn('attack_fired', _kinds(detected))
+        late = run(3, [50, -150])
+        self.assertEqual(late.control_released_at, original.control_released_at + 3)
+        self.assertTrue(late.verdict['timeout'])
+        self.assertEqual(late.verdict['verdict'], 'failed')
+        self.assertIn('IN-1', late.verdict['reason'])
+        future = run(25, [50, -55], release=8)
+        self.assertEqual(future.control_released_at, original.control_released_at)
+
     def test_gate_patrol_target_is_snapped_out_of_a_planter(self):
         b = ContainmentBehavior(
             dict(job_id="T1", pos=[50, 50]),

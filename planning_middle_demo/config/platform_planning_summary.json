@@ -83,20 +83,20 @@
         "planning_speed_mps": 5.56,
         "max_acceleration_mps2": 1.8,
         "max_deceleration_mps2": 3,
-        "mission_time_budget_s": 1e+30,
+        "mission_time_budget_s": 1000000000000000019884624838656,
         "mission_path_budget_m": 400000,
-        "min_turn_radius_ref_m": 5.73,
+        "min_turn_radius_ref_m": 17.19,
         "can_stop_on_route": true,
         "min_altitude_agl_m": 0,
-        "max_altitude_agl_m": 1e+30,
+        "max_altitude_agl_m": 1000000000000000019884624838656,
         "max_climb_mps": 0,
         "max_descent_mps": 0,
-        "max_speed_mps": 5.56,
+        "max_speed_mps": 16.67,
         "max_reverse_speed_mps": 2.78,
-        "max_yaw_rate_rad_s": 0.97,
+        "max_yaw_rate_rad_s": 0.63,
         "max_yaw_acceleration_rad_s2": 1.4,
         "max_lateral_acceleration_mps2": 5.39,
-        "pivot_yaw_rate_rad_s": 0.7,
+        "pivot_yaw_rate_rad_s": 0.63,
         "can_pivot": true
       },
       "turning_rule": {
@@ -156,7 +156,24 @@
         "left_rocket_speed_mps": 850,
         "machine_gun_count": 250,
         "machine_gun_speed_mps": 1150
-      }
+      },
+      "parameter_provenance": {
+        "overrides": {
+          "planning.max_speed_mps": {
+            "source": "manual_calibration_pending",
+            "basis": "User supplied simulation configuration, 2026-12-18."
+          },
+          "planning.max_yaw_rate_rad_s": {
+            "source": "manual_calibration_pending",
+            "basis": "User supplied chassis rotation limit, 2026-12-18."
+          },
+          "planning.min_turn_radius_ref_m": {
+            "source": "sim_default",
+            "basis": "Retain lateral acceleration bound after maximum speed update."
+          }
+        }
+      },
+      "motion_revision": "20261218"
     },
     {
       "platform_id": "MBT",
@@ -166,20 +183,20 @@
         "planning_speed_mps": 15,
         "max_acceleration_mps2": 0.8,
         "max_deceleration_mps2": 1.5,
-        "mission_time_budget_s": 1e+30,
+        "mission_time_budget_s": 1000000000000000019884624838656,
         "mission_path_budget_m": 400000,
-        "min_turn_radius_ref_m": 48,
+        "min_turn_radius_ref_m": 49.52,
         "can_stop_on_route": true,
         "min_altitude_agl_m": 0,
-        "max_altitude_agl_m": 1e+30,
+        "max_altitude_agl_m": 1000000000000000019884624838656,
         "max_climb_mps": 0,
         "max_descent_mps": 0,
-        "max_speed_mps": 18.78,
+        "max_speed_mps": 19.44,
         "max_reverse_speed_mps": 6.94,
-        "max_yaw_rate_rad_s": 0.31,
+        "max_yaw_rate_rad_s": 0.63,
         "max_yaw_acceleration_rad_s2": 1.2,
         "max_lateral_acceleration_mps2": 5.89,
-        "pivot_yaw_rate_rad_s": 0.6,
+        "pivot_yaw_rate_rad_s": 0.63,
         "can_pivot": true
       },
       "turning_rule": {
@@ -238,7 +255,24 @@
         "smoke_left_count": 4,
         "smoke_right_count": 4,
         "smoke_effect": "坦克周围"
-      }
+      },
+      "parameter_provenance": {
+        "overrides": {
+          "planning.max_speed_mps": {
+            "source": "manual_calibration_pending",
+            "basis": "User supplied simulation configuration, 2026-12-18."
+          },
+          "planning.max_yaw_rate_rad_s": {
+            "source": "manual_calibration_pending",
+            "basis": "User supplied chassis rotation limit, 2026-12-18."
+          },
+          "planning.min_turn_radius_ref_m": {
+            "source": "sim_default",
+            "basis": "Retain lateral acceleration bound after maximum speed update."
+          }
+        }
+      },
+      "motion_revision": "20261218"
     },
     {
       "platform_id": "FWUAV",
@@ -248,15 +282,15 @@
         "planning_speed_mps": 28.3,
         "max_acceleration_mps2": 3,
         "max_deceleration_mps2": 2,
-        "mission_time_budget_s": 1e+30,
+        "mission_time_budget_s": 1000000000000000019884624838656,
         "mission_path_budget_m": 200000,
         "min_turn_radius_ref_m": 175.14,
         "can_stop_on_route": false,
         "min_altitude_agl_m": 0,
-        "max_altitude_agl_m": 1e+30,
+        "max_altitude_agl_m": 1000000000000000019884624838656,
         "max_climb_mps": 10,
         "max_descent_mps": 3,
-        "max_speed_mps": 46.3,
+        "max_speed_mps": 58.33,
         "max_reverse_speed_mps": 0,
         "max_yaw_rate_rad_s": 0.16,
         "max_yaw_acceleration_rad_s2": 0.5,
@@ -285,7 +319,9 @@
         "can_hover": false,
         "can_vtol": false,
         "max_climb_angle_deg": 90,
-        "max_descent_angle_deg": 90
+        "max_descent_angle_deg": 90,
+        "max_roll_rate_rad_s": 1.26,
+        "instantaneous_turn_rate_rad_s": 1.05
       },
       "launch_recovery": {
         "launch_method": "轨道发射",
@@ -314,7 +350,16 @@
         "tracking_left_count": 2,
         "tracking_right_count": 2,
         "tracking_speed_mps": 200
-      }
+      },
+      "parameter_provenance": {
+        "overrides": {
+          "planning.max_speed_mps": {
+            "source": "manual_calibration_pending",
+            "basis": "User supplied simulation configuration, 2026-12-18."
+          }
+        }
+      },
+      "motion_revision": "20261218"
     },
     {
       "platform_id": "QUAV",
@@ -324,20 +369,20 @@
         "planning_speed_mps": 19.89,
         "max_acceleration_mps2": 6,
         "max_deceleration_mps2": 6,
-        "mission_time_budget_s": 1e+30,
+        "mission_time_budget_s": 1000000000000000019884624838656,
         "mission_path_budget_m": 30000,
         "min_turn_radius_ref_m": 66,
         "can_stop_on_route": true,
         "min_altitude_agl_m": 0,
-        "max_altitude_agl_m": 1e+30,
+        "max_altitude_agl_m": 1000000000000000019884624838656,
         "max_climb_mps": 4.83,
         "max_descent_mps": 4.83,
         "max_speed_mps": 19.89,
         "max_reverse_speed_mps": 10,
-        "max_yaw_rate_rad_s": 0.35,
+        "max_yaw_rate_rad_s": 2.09,
         "max_yaw_acceleration_rad_s2": 0.8,
         "max_lateral_acceleration_mps2": 6,
-        "pivot_yaw_rate_rad_s": 0.35,
+        "pivot_yaw_rate_rad_s": 2.09,
         "can_pivot": true
       },
       "turning_rule": {
@@ -388,38 +433,57 @@
         "camera_fov_h_deg": 87,
         "camera_fov_v_deg": 58,
         "point_cloud_range_m": 70
-      }
+      },
+      "parameter_provenance": {
+        "overrides": {
+          "planning.max_yaw_rate_rad_s": {
+            "source": "manual_calibration_pending",
+            "basis": "User supplied rotation limit, 2026-12-18."
+          }
+        }
+      },
+      "motion_revision": "20261218"
     }
   ],
+  "motion_revision": "20261218",
   "numeric_precision": {
     "display_decimal_places": 2,
     "internal_values": {
       "platforms/0/planning/planning_speed_mps": "5.555555556",
-      "platforms/0/planning/max_speed_mps": "5.555555556",
-      "platforms/0/planning/max_yaw_rate_rad_s": "0.9695559434554972",
+      "platforms/0/planning/min_turn_radius_ref_m": "17.189999998624803",
+      "platforms/0/planning/max_speed_mps": "16.666666666666668",
+      "platforms/0/planning/max_yaw_rate_rad_s": "0.6283185307179586",
       "platforms/0/planning/max_lateral_acceleration_mps2": "5.3864219085170095",
+      "platforms/0/planning/pivot_yaw_rate_rad_s": "0.6283185307179586",
       "platforms/0/envelope/footprint_radius_m": "1.6324827717314507",
       "platforms/0/terrain/max_grade_deg": "30.96375653207352",
       "platforms/0/terrain/max_side_slope_deg": "16.69924423399362",
       "platforms/0/task_function/upper_yaw_rate_rad_s": "0.5235987755982988",
-      "platforms/1/planning/max_speed_mps": "18.77568",
-      "platforms/1/planning/max_yaw_rate_rad_s": "0.312928",
+      "platforms/1/planning/min_turn_radius_ref_m": "49.51592592592592",
+      "platforms/1/planning/max_speed_mps": "19.444444444444443",
+      "platforms/1/planning/max_yaw_rate_rad_s": "0.6283185307179586",
       "platforms/1/planning/max_lateral_acceleration_mps2": "5.8903607518718255",
+      "platforms/1/planning/pivot_yaw_rate_rad_s": "0.6283185307179586",
       "platforms/1/envelope/footprint_radius_m": "5.190857347298228",
       "platforms/1/terrain/max_grade_deg": "30.96375653207352",
       "platforms/1/terrain/max_obstacle_height_m": "1.0668",
       "platforms/1/terrain/max_trench_width_m": "2.7432",
       "platforms/1/task_function/upper_yaw_rate_rad_s": "0.3490658503988659",
       "platforms/2/planning/min_turn_radius_ref_m": "175.137702229",
+      "platforms/2/planning/max_speed_mps": "58.33333333333333",
       "platforms/2/planning/max_yaw_rate_rad_s": "0.16158713766266355",
       "platforms/2/planning/max_lateral_acceleration_mps2": "4.5729159958533785",
       "platforms/2/turning_rule/radius_floor_m": "175.137702229",
       "platforms/2/turning_rule/turn_diameter_ref_m": "350.275404458",
       "platforms/2/envelope/footprint_radius_m": "2.7060118255469616",
+      "platforms/2/flight/max_roll_rate_rad_s": "1.2566370614359172",
+      "platforms/2/flight/instantaneous_turn_rate_rad_s": "1.0471975511965976",
       "platforms/3/planning/planning_speed_mps": "19.888888888888886",
       "platforms/3/planning/max_climb_mps": "4.833333333333333",
       "platforms/3/planning/max_descent_mps": "4.833333333333333",
       "platforms/3/planning/max_speed_mps": "19.888888888888886",
+      "platforms/3/planning/max_yaw_rate_rad_s": "2.0943951023931953",
+      "platforms/3/planning/pivot_yaw_rate_rad_s": "2.0943951023931953",
       "platforms/3/envelope/footprint_radius_m": "0.5115173506343651",
       "platforms/3/flight/max_speed_avoidance_mps": "19.888888888888886"
     }

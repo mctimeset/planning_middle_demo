@@ -13,7 +13,7 @@ AREA_TASK_KEYS = {
 }
 
 # Demo effective radii, separate from each device's hardware capability limit.
-TASK_SENSOR_RADII_M = {'UGV': 50.0, 'TANK': 80.0, 'PLANE': 200.0, 'QUAV': 100.0}
+TASK_SENSOR_RADII_M = {'UGV': 120.0, 'TANK': 180.0, 'PLANE': 400.0, 'QUAV': 260.0}
 
 # Starter footprint policy, in metres and seconds.  The span is not a magic
 # number: it is the largest of the ground crossing budget, the convoy length,

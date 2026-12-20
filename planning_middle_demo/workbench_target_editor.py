@@ -31,35 +31,37 @@ SLOTS = {
         help='侦察区内出现、驶向区外。可等待跟踪平台建立接触再移动。',
         fields=('target_id', 'start', 'goal', 'speed_mps', 'move_after_s',
                 'track_outside_s', 'track_until_stop', 'move_after_contact',
-                'stop_orbit_s'),
+                'stop_orbit_s', 'target_type'),
         defaults={'target_id': '', 'speed_mps': 3, 'move_after_s': 0,
                   'track_outside_s': 20, 'track_until_stop': True,
-                  'move_after_contact': True, 'stop_orbit_s': 18}),
+                  'move_after_contact': True, 'stop_orbit_s': 18,
+                  'target_type': None}),
     'observation': dict(
         label='观察目标', task_types=('T-PTL',), param='observation_target',
         multi=False, deletable=True, help='巡逻警戒中需要跟踪上报的移动目标',
-        fields=('target_id', 'start', 'goal', 'speed_mps'),
-        defaults={'target_id': '', 'speed_mps': 2}),
+        fields=('target_id', 'start', 'goal', 'speed_mps', 'target_type'),
+        defaults={'target_id': '', 'speed_mps': 2, 'target_type': None}),
     'relay': dict(
         label='接力目标', task_types=('T-RCN',), param='relay_target',
         multi=False, deletable=True,
         help='接力场景的同一目标；由 RCN 任务交接给后续任务',
-        fields=('target_id', 'start', 'goal', 'speed_mps'),
-        defaults={'target_id': '', 'speed_mps': 2}),
+        fields=('target_id', 'start', 'goal', 'speed_mps', 'target_type'),
+        defaults={'target_id': '', 'speed_mps': 2, 'target_type': None}),
     'intruder': dict(
         label='闯入目标', task_types=('T-SEC',), param='intruders',
         multi=True, deletable=True,
         help='出场计时起点由任务的「目标出场方式」决定。',
         fields=('target_id', 'start', 'goal', 'speed_mps', 't_start_s',
-                'authorized', 'compliance'),
+                'authorized', 'compliance', 'target_type'),
         defaults={'target_id': '', 'speed_mps': 2.5, 't_start_s': 0,
-                  'authorized': False, 'compliance': True}),
+                  'authorized': False, 'compliance': True,
+                  'target_type': None}),
     'assault': dict(
         label='突击目标点', task_types=('T-ASL',), param=None,
         multi=False, deletable=False,
         help='机动突击的打击目标点；由任务本身派生，不能删除',
-        fields=('target_id', 'object_label', 'point'),
-        defaults={'target_id': '', 'object_label': ''}),
+        fields=('target_id', 'object_label', 'point', 'target_type'),
+        defaults={'target_id': '', 'object_label': '', 'target_type': None}),
 }
 
 FIELD_KINDS = {
@@ -69,7 +71,7 @@ FIELD_KINDS = {
     'track_outside_s': 'number', 't_start_s': 'number',
     'authorized': 'bool', 'compliance': 'bool',
     'track_until_stop': 'bool', 'move_after_contact': 'bool',
-    'stop_orbit_s': 'number',
+    'stop_orbit_s': 'number', 'target_type': 'text',
 }
 
 _TRACK_SWITCHES = ('track_until_stop', 'move_after_contact')
@@ -151,6 +153,13 @@ def _clean_target(slot, entry, base=None):
                 raise ValueError('目标编号不能为空')
         elif key == 'object_label':
             out[key] = _text(value, label)
+        elif key == 'target_type':
+            text = _text(value if value is not None else '', label)
+            if text:
+                from target_registry import normalize_target_type
+                out[key] = normalize_target_type(text)
+            else:
+                out.pop(key, None)
         else:
             minimum = 0.0
             if key in ('speed_mps', 'track_outside_s'):
@@ -201,7 +210,8 @@ def editor_targets(message):
                 entry = dict(slot=name, task_id=task_id, kind=kind,
                              target_id=str(params.get('target_id') or ''),
                              object_label=str(params.get('object_label') or ''),
-                             point=point)
+                             point=point,
+                             target_type=params.get('target_type'))
                 targets.append(entry)
             elif spec['multi']:
                 values = params.get(spec['param']) or []
@@ -338,6 +348,10 @@ def apply_targets(tasks, targets, skip_task_ids=()):
             task['target'] = target
             params['target_id'] = cleaned['target_id']
             params['object_label'] = cleaned['object_label']
+            if 'target_type' in cleaned:
+                params['target_type'] = cleaned['target_type']
+            else:
+                params.pop('target_type', None)
             continue
         key = (slot, task_id)
         if spec['multi']:

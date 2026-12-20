@@ -89,12 +89,28 @@ class Behavior:
         self._events = []
         self.history = []          # 全量事件（drain 不清空，供测试/复盘）
         self.platform_caps = {}    # 平台画像（类目/爬升/载荷），第二道能力闸门用
+        # 平台攻击接入点：状态机只标记原目标是否已损毁并公开权威位置，
+        # 不在这里扣弹或重新做命中裁决。
+        self._attack_destroyed_targets = set()
+        self._attack_external_policy = bool(
+            job.get('_attack_policy', {}).get('enabled')
+            or (params or {}).get('attack_policy'))
         # 空中平台遇到威胁区时，运动层会把逻辑航点投影到安全边界外。
         # 行为层仍保留原始航点事件，但到点判断要认这个安全投影点；否则
         # 飞机已停在安全位置，状态机却一直等待原始威胁区内坐标。
         self._effective_targets = {}
         self.metrics = dict(site=[round(v, 2) for v in self.site],
                             site_snap_offset=self.site_snap)
+        self._external_contacts = []
+        for spec in self.params.get('external_targets') or []:
+            if not isinstance(spec, dict) or not spec.get('target_id'):
+                continue
+            row = dict(spec)
+            row.update(
+                pos=list(spec.get('start') or self.site),
+                started=False, detected=False, stopped=False,
+                detected_at=None, detected_by=None)
+            self._external_contacts.append(row)
 
     # ---- 工具 ----
     def emit(self, kind, **fields):
@@ -106,6 +122,131 @@ class Behavior:
     def drain(self):
         out, self._events = self._events, []
         return out
+
+    def attack_target_destroyed(self, target_id):
+        return str(target_id) in self._attack_destroyed_targets
+
+    def mark_attack_target_destroyed(self, target_id):
+        target_id = str(target_id)
+        if target_id in self._attack_destroyed_targets:
+            return False
+        self._attack_destroyed_targets.add(target_id)
+        return True
+
+    def attack_allowed_members(self):
+        return list(self.pids)
+
+    def attack_target_states(self):
+        return []
+
+    def attack_target_ids(self):
+        return sorted({row['id'] for row in self.attack_target_states()
+                       if row.get('id') and row.get('eligible', True)})
+
+    def attack_target_eligible(self, target_id):
+        return True
+
+    def attack_targets_can_grow(self):
+        return any(
+            not contact.get('started') and not contact.get('stopped')
+            for contact in self._external_contacts)
+
+    def _step_external_contacts(self, poses, t, origin_s):
+        if origin_s is None:
+            return
+        local_t = t - float(origin_s)
+        for contact in self._external_contacts:
+            if self.attack_target_destroyed(contact['target_id']):
+                contact['stopped'] = True
+                continue
+            if contact.get('stopped'):
+                continue
+            start_s = float(contact.get('t_start_s', 0.0) or 0.0)
+            if local_t + 1e-9 < start_s:
+                continue
+            if not contact['started']:
+                contact['started'] = True
+                self.emit(
+                    'external_event_entered_scene',
+                    target_id=contact['target_id'],
+                    pos=list(contact['start']),
+                    goal=list(contact['goal']),
+                    speed_mps=float(contact['speed_mps']),
+                    source='任务区外随机进入')
+            elapsed = max(0.0, local_t - start_s)
+            start, goal = contact['start'], contact['goal']
+            length = distance(start, goal)
+            fraction = min(
+                1.0, elapsed * float(contact['speed_mps'])
+                / max(length, 1e-9))
+            contact['pos'] = [
+                start[0] + (goal[0] - start[0]) * fraction,
+                start[1] + (goal[1] - start[1]) * fraction,
+            ]
+            if contact['detected']:
+                if t - float(contact.get('last_report_at', t)) >= 1.0 - 1e-9:
+                    contact['last_report_at'] = t
+                    self.emit(
+                        'external_position_report',
+                        target_id=contact['target_id'],
+                        pid=contact['detected_by'],
+                        pos=[round(value, 3) for value in contact['pos']])
+                continue
+            observer = None
+            best = float('inf')
+            for pid in self.pids:
+                if pid in getattr(self, 'lost_pids', ()):
+                    continue
+                pose = poses.get(pid)
+                if pose is None:
+                    continue
+                reach = self.sensor_radius_for(pid)
+                range_m = distance(pose, contact['pos'])
+                if range_m > reach or range_m >= best:
+                    continue
+                try:
+                    visible = self.sensor_line_visible(
+                        pid, pose, contact['pos'])
+                except Exception:
+                    visible = True
+                if visible:
+                    observer, best = pid, range_m
+            if observer is None:
+                continue
+            contact['detected'] = True
+            contact['detected_at'] = t
+            contact['detected_by'] = observer
+            contact['last_report_at'] = t
+            self.emit(
+                'external_event_detected',
+                target_id=contact['target_id'], pid=observer,
+                pos=[round(value, 3) for value in contact['pos']],
+                range=round(best, 2),
+                sensor_radius_m=round(self.sensor_radius_for(observer), 2))
+            self.emit(
+                'target_detected', target_id=contact['target_id'],
+                pid=observer,
+                pos=[round(value, 3) for value in contact['pos']],
+                source='radar')
+
+    def external_contact_attack_states(self):
+        rows = []
+        for contact in self._external_contacts:
+            if not contact.get('detected'):
+                continue
+            rows.append(dict(
+                id=contact['target_id'],
+                position=[contact['pos'][0], contact['pos'][1], 0.0],
+                present=not self.attack_target_destroyed(contact['target_id']),
+                writer='task:%s:external:%s' % (
+                    self.job_id, contact['target_id']),
+                purpose='external_contact',
+                target_type=contact.get('target_type'),
+                team=contact.get('team') or 'red',
+                create=True,
+                eligible=not self.attack_target_destroyed(
+                    contact['target_id'])))
+        return rows
 
     def set_platform_caps(self, caps):
         """注入平台画像（类目/爬升/载荷/速度）。
@@ -132,6 +273,16 @@ class Behavior:
         from sensor_ranges import task_radius
         return task_radius(self.params, kind, cap.get('sensor_range_m'),
                            can_climb=can_climb, default=default)
+
+    def sensor_line_visible(self, pid, source, target):
+        index = getattr(self.nav, 'visibility_index', None)
+        if index is None:
+            return True
+        cap = self.platform_caps.get(pid, {})
+        z = getattr(self, 'current_altitudes', {}).get(pid, cap.get('start_z', 0))
+        if not cap.get('can_climb'):
+            z += ((cap.get('motion') or {}).get('envelope') or {}).get('height_m', 0)/2
+        return index.blocker((source[0], source[1], z), (target[0], target[1], 0), (pid,)) is None
 
     def _strict_ground_router(self):
         router = getattr(self.nav, 'route_router', None)
@@ -387,6 +538,10 @@ class PatrolBehavior(Behavior):
         self.target_first_detection_s = None
         self.target_last_detection_s = None
         self.target_last_reports = {}
+        self.target_active = False
+        self.target_position = None
+        self.target_sample = None
+        self.target_destroyed_at = None
         self.patrol_groups = {'ground': self.pids, 'air': []}
         self.sensor_radii = {}
         self.cell_size_m = float(self.params.get('cell_size_m', 1.0))
@@ -426,6 +581,7 @@ class PatrolBehavior(Behavior):
         self.ground_route_arc = {}
         self.ground_route_entries = {}
         self._ground_route_blocked = {}
+        self.ground_checkpoint_routes = set()
         self.cooperative_waiting_pids = set()
         self.cooperative_hold_targets = {}
         self._previous_air_positions = {}
@@ -971,6 +1127,7 @@ class PatrolBehavior(Behavior):
         inset and finally repair only the blocked legs with an A* detour.
         """
         self.ground_routes = {}
+        self.ground_checkpoint_routes = set()
         self.ground_route_insets = {}
         self.ground_route_perimeters = {}
         self.ground_route_entries = {}
@@ -1095,6 +1252,16 @@ class PatrolBehavior(Behavior):
                         route, spacing = tour, tour_spacing
                         simplified = tour_simplified
                         topology = tour_topology
+            if profile_checks and (blocked or not topology['valid']):
+                # City detours can share a road segment. Track their ordered
+                # checkpoints instead of projecting onto an ambiguous arc.
+                certified = self._repair_ground_route(self.loop, kind, scoped)
+                if certified and all(scoped.profile_segment_free(a, b, kind)
+                                     for a, b in zip(certified, certified[1:]+certified[:1])):
+                    route, spacing = self._thin_ground_route(certified, kind, scoped, span, profile_checks=True)
+                    topology = self._ground_route_topology(route, kind, scoped, profile_checks=True)
+                    blocked, repaired = 0, True
+                    self.ground_checkpoint_routes.add(pid)
             if simplified or repaired:
                 raw_spacing = [distance(a, b) for a, b in
                                zip(route, route[1:] + route[:1])]
@@ -1141,7 +1308,8 @@ class PatrolBehavior(Behavior):
                           repaired=bool(repaired),
                           simplified=bool(simplified),
                           points=len(route),
-                          topology=topology)
+                          topology=topology,
+                          tracking=('checkpoints' if pid in self.ground_checkpoint_routes else 'arc'))
         self.metrics['ground_patrol'] = dict(
             routes={pid: [[round(point[0], 2), round(point[1], 2)]
                           for point in route]
@@ -2122,6 +2290,8 @@ class PatrolBehavior(Behavior):
         within the lookahead that stays on the current straight leg; the
         swept checkpoint test still credits every point actually passed.
         """
+        if pid in getattr(self, 'ground_checkpoint_routes', ()):
+            return route[(index+1) % len(route)]
         count = len(route)
         if count < 3:
             return route[(index + 1) % count]
@@ -2423,10 +2593,12 @@ class PatrolBehavior(Behavior):
             route = (self.air_routes[pid] if is_air else
                      self.ground_routes.get(pid) or self.loop)
             route_n = len(route)
-            if explicit_loop and self.phase == '巡逻':
+            if (explicit_loop and self.phase == '巡逻'
+                    and pid not in getattr(self, 'ground_checkpoint_routes', ())):
                 self._recover_stalled_patrol(pid, poses[pid], route, is_air)
             if (explicit_loop and self.phase == '巡逻' and not is_air
-                    and self.ground_routes.get(pid)):
+                    and self.ground_routes.get(pid)
+                    and pid not in getattr(self, 'ground_checkpoint_routes', ())):
                 # Ground progress is measured by projected arc length, not by
                 # ticking discrete checkpoints.  A 6.77 m TANK with a 5 m
                 # checkpoint grid can miss one point on a turn and then chase
@@ -2518,7 +2690,7 @@ class PatrolBehavior(Behavior):
             self.phase == '巡逻' or not getattr(self.nav,'enforce_platform_profiles',False)) else {}
         if air_scale and self.phase == '巡逻':
             air_scale = self._air_spacing_speed(poses, air_scale)
-        if explicit_loop:
+        if explicit_loop or observation_target is not None:
             self._observe_target(poses)
         cycles_done = all(
             self.cycles[pid] >= required_cycles for pid in self.pids)
@@ -2647,12 +2819,28 @@ class PatrolBehavior(Behavior):
         if not target:
             return
         target_id = target['target_id']
+        if self.attack_target_destroyed(target_id):
+            self.target_active = False
+            self.target_sample = dict(
+                target_id=target_id,
+                pos=(list(self.target_position)
+                     if self.target_position is not None else None),
+                status='destroyed', destroyed_at_s=self.target_destroyed_at)
+            if self.target_finished_at is None:
+                self.target_finished_at = self.t
+            self.emit(
+                'patrol_target_disabled', target_id=target_id,
+                pos=list(self.target_position) if self.target_position else None,
+                detected=bool(self.target_report_count),
+                reason='原观察目标已损毁，停止观察与位置推进')
+            return
         start = target.get('start', target.get('point'))
         goal = target.get('goal', start)
         if 'start' not in target:
             # 兼容旧场景中在起巡后一段时间出现的定点目标。
             if (self.patrol_started_at is None
                     or self.t - self.patrol_started_at < target['appear_after_s']):
+                self.target_active = False
                 return
             duration = 0.0
             target_active_at = self.patrol_started_at + float(
@@ -2661,14 +2849,17 @@ class PatrolBehavior(Behavior):
             duration = distance(start, goal) / target['speed_mps']
             delay = float(target.get('start_after_patrol_s', 0.0))
             if self.patrol_started_at is None and delay > 0.0:
+                self.target_active = False
                 return
             patrol_origin = (self.patrol_started_at
                              if self.patrol_started_at is not None else 0.0)
             target_active_at = patrol_origin + delay
             if self.t + 1e-9 < target_active_at:
+                self.target_active = False
                 return
         if self.relay_target:
             if self.relay_target.started_at is None:
+                self.target_active = False
                 return
             pos = [round(v, 3) for v in self.relay_target.position(
                 self.relay_origin_s + self.t)]
@@ -2677,9 +2868,22 @@ class PatrolBehavior(Behavior):
             fraction = min(1.0, elapsed / duration) if duration else 1.0
             pos = [round(a + (b - a) * fraction, 3)
                    for a, b in zip(start, goal)]
+        self.target_active = True
+        self.target_position = [*pos, 0.0] if len(pos) == 2 else list(pos)
+        self.target_sample = dict(
+            target_id=target_id, pos=[round(v, 3) for v in pos],
+            status=('approaching' if target.get('external_generated')
+                    and not self.target_report_count else 'active'),
+            detected=bool(self.target_report_count))
         if not self.target_started:
             self.target_started = True
             self.target_started_at = target_active_at
+            if target.get('external_generated'):
+                self.emit(
+                    'external_event_entered_scene', target_id=target_id,
+                    pos=list(start), goal=list(goal),
+                    speed_mps=float(target['speed_mps']),
+                    source='任务区外随机进入')
             self.emit('patrol_target_started', target_id=target_id,
                       pos=pos if self.relay_target else start, goal=goal,
                       duration_s=(distance(pos, goal) / target['speed_mps']
@@ -2692,11 +2896,13 @@ class PatrolBehavior(Behavior):
                      or self.t - target_active_at >= duration - 1e-9)
                 and self.target_finished_at is None):
             self.target_finished_at = self.t
+            self.target_active = False
             self.emit('patrol_target_departed', target_id=target_id,
                       pos=pos, elapsed_s=round(duration, 3))
         for pid, radius in self.sensor_radii.items():
             last = self.target_last_reports.get(pid)
-            if distance(poses[pid], pos) * self.cell_size_m > radius:
+            if (distance(poses[pid], pos) * self.cell_size_m > radius
+                    or not self.sensor_line_visible(pid, poses[pid], pos)):
                 if last is not None:
                     del self.target_last_reports[pid]
                     self.emit('patrol_target_lost', target_id=target_id, pid=pid)
@@ -2705,6 +2911,12 @@ class PatrolBehavior(Behavior):
                 self.target_detected = True
                 if self.target_first_detection_s is None:
                     self.target_first_detection_s = round(self.t, 3)
+                    if target.get('external_generated'):
+                        self.emit(
+                            'external_event_detected', target_id=target_id,
+                            pid=pid, pos=list(pos),
+                            range=round(distance(poses[pid], pos), 2),
+                            sensor_radius_m=round(radius, 2))
                 self.target_last_detection_s = round(self.t, 3)
                 self.emit('target_detected', target_id=target_id, pid=pid, pos=pos)
             elif self.t - last < 1.0 - 1e-9:
@@ -2717,11 +2929,15 @@ class PatrolBehavior(Behavior):
 
     def _settle_patrol(self):
         target = self.params.get('observation_target')
-        if target and self.target_started:
+        destroyed_early = bool(
+            target and self.attack_target_destroyed(target.get('target_id')))
+        if target and (self.target_started or destroyed_early):
             detected = bool(self.target_report_count)
+            destroyed = self.attack_target_destroyed(target['target_id'])
             verdict = 'succeeded' if detected else 'failed'
             reason = ('target_detected_and_reported' if detected
-                      else 'target_not_detected')
+                      else 'target_destroyed_before_detection'
+                      if destroyed else 'target_not_detected')
             result = dict(
                 overall=verdict,
                 label='巡逻警戒与目标侦察',
@@ -2744,11 +2960,50 @@ class PatrolBehavior(Behavior):
                 target_report_count=self.target_report_count,
                 target_first_detection_s=self.target_first_detection_s,
                 target_last_detection_s=self.target_last_detection_s,
+                target_destroyed_at_s=self.target_destroyed_at,
                 result=dict(result),
             )
             self.result = result
             self.emit('patrol_result', **result)
         self._finish('patrol_cycles_done')
+
+    def attack_target_states(self):
+        target = self.params.get('observation_target')
+        if not target or not target.get('target_id'):
+            return []
+        relay = self.relay_target
+        writer = ('relay:%s' % relay.spec.get('source_job_id')
+                  if relay else 'task:%s:patrol' % self.job_id)
+        present = bool(self.target_active
+                       and not self.attack_target_destroyed(target['target_id'])
+                       and (not target.get('external_generated')
+                            or bool(self.target_report_count)))
+        position = (list(self.target_position)
+                    if self.target_position is not None
+                    else [*(target.get('start') or target.get('point') or [0, 0]), 0.0])
+        return [dict(
+            id=target['target_id'], position=position, present=present,
+            writer=writer, purpose='observation',
+            target_type=target.get('target_type'),
+            team=target.get('team') or 'red',
+            create=True, eligible=present)]
+
+    def attack_target_eligible(self, target_id):
+        target = self.params.get('observation_target') or {}
+        if not target or target.get('target_id') != target_id:
+            return True
+        return (self.target_active
+                and (not target.get('external_generated')
+                     or bool(self.target_report_count))
+                and not self.attack_target_destroyed(target_id))
+
+    def mark_attack_target_destroyed(self, target_id):
+        changed = super().mark_attack_target_destroyed(target_id)
+        if changed:
+            self.target_destroyed_at = self.t
+            self.target_active = False
+            self.target_finished_at = self.t
+        return changed
 
     def progress_frac(self):
         if self.done:
@@ -3014,6 +3269,9 @@ class _ContainmentTarget:
         self.withdraw_goal = list(self.start)
         self.track = []
         self.version = 1
+        self.attack_destroyed = False
+        self.destroyed_t = None
+        self.external_generated = bool(spec.get("external_generated"))
 
     def velocity(self, retreat=False):
         tx, ty = (self.withdraw_goal if retreat else self.goal)
@@ -3040,7 +3298,9 @@ class _ContainmentTarget:
                     detected_at_s=self.detected_t, warned_at_s=self.warned_t,
                     intercepted_at_s=self.intercept_t,
                     resolved_at_s=self.resolved_t, breach_at_s=self.breach_t,
-                    interceptor=self.interceptor)
+                    interceptor=self.interceptor,
+                    attack_destroyed=self.attack_destroyed,
+                    destroyed_at_s=self.destroyed_t)
 
 
 class ContainmentBehavior(Behavior):
@@ -3081,6 +3341,7 @@ class ContainmentBehavior(Behavior):
         # its own sentries are still in transit.  Explicit ``task_clock``
         # callers retain the legacy absolute-clock semantics.
         target_start_mode="after_control",
+        identification_wait_s=0.0,
         max_leak_rate=0.0,
         min_coverage=0.5,
         min_intercept_rate=0.8,
@@ -3596,9 +3857,19 @@ class ContainmentBehavior(Behavior):
             if on_station:
                 targets_out[pid] = self._patrol_target(pid, t) or post
 
+        wait = float(p['identification_wait_s'])
         if self.control_established_at is not None and not self.done:
-            if t - self.control_established_at >= float(p['duration_s']):
-                self._finalize(t)
+            end = self.control_established_at + float(p['duration_s'])
+            if t >= end:
+                pending = self._unidentified() if wait else []
+                if not pending:
+                    self._finalize(t)
+                elif t >= end + wait:
+                    self._finalize(t, timeout=True)
+                elif self.phase != '等待识别':
+                    self.set_phase('等待识别')
+                    self.emit('identification_wait', target_ids=pending,
+                              deadline_s=end + wait)
         # ``max_steps`` includes the ingress budget.  Once control is
         # established, the configured hold/control duration must still be
         # observable; otherwise a late but valid arrival is cut off merely
@@ -3606,7 +3877,7 @@ class ContainmentBehavior(Behavior):
         deadline = float(p['max_steps'])
         if self.control_established_at is not None:
             deadline = max(deadline, self.control_established_at
-                           + float(p['duration_s']) + 1.0)
+                           + float(p['duration_s']) + wait + 1.0)
         if t > deadline:
             self._finalize(t, timeout=True)
         # 巡视/待机时把平台限速到巡逻速度：跟随器按"距离越近越慢"走，
@@ -4002,6 +4273,10 @@ class ContainmentBehavior(Behavior):
     # ---------------- 目标推进与处置 ----------------
     def _update_target(self, target, poses, t, dt, warn_range):
         p = self.params
+        if getattr(target, 'attack_destroyed', False):
+            target.track.append([round(t, 1), round(target.pos[0], 2),
+                                 round(target.pos[1], 2)])
+            return
         if target.state in (CN_STATE_HELD, CN_STATE_BREACH,
                             CN_STATE_WITHDRAWN, CN_STATE_PASSED):
             return
@@ -4021,6 +4296,12 @@ class ContainmentBehavior(Behavior):
             self.emit('target_appeared', target_id=target.id,
                       authorized=target.authorized,
                       pos=[round(v, 2) for v in target.pos])
+            if target.external_generated:
+                self.emit(
+                    'external_event_entered_scene', target_id=target.id,
+                    pos=list(target.start), goal=list(target.goal),
+                    speed_mps=float(target.speed),
+                    source='任务区外随机进入')
             self._log(t, 'target_appeared', target=target.id,
                       authorized=target.authorized)
         if target.state == CN_STATE_WARNED and target.compliance:
@@ -4057,6 +4338,13 @@ class ContainmentBehavior(Behavior):
                 return
             target.detected_t = round(t, 2)
             target.state = CN_STATE_WATCH
+            if target.external_generated:
+                self.emit(
+                    'external_event_detected', target_id=target.id,
+                    pid=observer, pos=[round(v, 2) for v in target.pos],
+                    range=round(distance(poses[observer], target.pos), 2),
+                    sensor_radius_m=round(
+                        self.sensor_radius_for(observer) or 0.0, 2))
             self.emit('target_detected', target_id=target.id, pid=observer,
                       authorized=target.authorized,
                       range=round(distance(poses[observer], target.pos), 2))
@@ -4162,6 +4450,82 @@ class ContainmentBehavior(Behavior):
                   pos=[round(v, 2) for v in target.pos])
         self._log(t, 'breach', target=target.id, pid=pid)
 
+    def attack_allowed_members(self):
+        return [pid for pid in self.pids if pid not in self.lost_pids]
+
+    def attack_target_states(self):
+        rows = []
+        relay = self.relay_target
+        for target in self.targets:
+            if not target.appeared:
+                continue
+            shares_relay = (relay
+                            and relay.spec.get('target_id') == target.id)
+            writer = (
+                'task:%s:intruder:%s' % (self.job_id, target.id)
+                if not shares_relay or relay.containment is target
+                else 'relay:%s' % relay.spec.get('source_job_id'))
+            rows.append(dict(
+                id=target.id, position=[target.pos[0], target.pos[1], 0.0],
+                present=bool(not target.attack_destroyed),
+                writer=writer, purpose='intruder',
+                target_type=self._target_type(target.id),
+                team=self._target_team(target.id),
+                create=True, eligible=not target.attack_destroyed))
+        return rows
+
+    def _target_spec(self, target_id):
+        return next((item for item in (self.params.get('intruders') or [])
+                     if isinstance(item, dict)
+                     and str(item.get('target_id') or item.get('id')) == target_id),
+                    {})
+
+    def _target_type(self, target_id):
+        spec = self._target_spec(target_id)
+        return spec.get('target_type')
+
+    def _target_team(self, target_id):
+        spec = self._target_spec(target_id)
+        return spec.get('team') or 'red'
+
+    def attack_target_eligible(self, target_id):
+        target = next((item for item in self.targets if item.id == target_id),
+                      None)
+        if target is None:
+            return True
+        if target.attack_destroyed or not target.appeared:
+            return False
+        if target.authorized:
+            return False
+        if self.authority == 'none' or self.control_level != 'block':
+            return False
+        return target.state in (
+            CN_STATE_WARNED, CN_STATE_INTERCEPT, CN_STATE_BREACH)
+
+    def mark_attack_target_destroyed(self, target_id):
+        changed = super().mark_attack_target_destroyed(target_id)
+        if not changed:
+            return False
+        target = next((item for item in self.targets if item.id == target_id),
+                      None)
+        if target is None:
+            return True
+        target.attack_destroyed = True
+        target.destroyed_t = round(self.t, 2)
+        if target.interceptor is not None:
+            self.intercept_tasks.pop(target.interceptor, None)
+            target.interceptor = None
+        if target.resolved_t is None:
+            target.resolved_t = round(self.t, 2)
+        self.emit(
+            'target_disabled', target_id=target.id,
+            pos=[round(v, 2) for v in target.pos],
+            prior_state=target.state,
+            record='原行为停止推进；不记为已拦阻，历史越界记录保留')
+        self._log(self.t, 'target_disabled', target=target.id,
+                  prior_state=target.state)
+        return True
+
     def _nearest_observer(self, poses, point, radius=None):
         best, best_d = None, float('inf')
         for pid in self.posts:
@@ -4171,7 +4535,7 @@ class ContainmentBehavior(Behavior):
                 continue      # 离位平台不算在监视范围内
             d = distance(poses[pid], point)
             reach = self.sensor_radius_for(pid) if radius is None else radius
-            if d <= reach and d <= best_d:
+            if d <= reach and d <= best_d and self.sensor_line_visible(pid, poses[pid], point):
                 best, best_d = pid, d
         return best
 
@@ -4408,6 +4772,10 @@ class ContainmentBehavior(Behavior):
                               role=self._role_label(pid))
 
     # ---------------- 结算 ----------------
+    def _unidentified(self):
+        return [x.id for x in self.targets if x.appeared and x.detected_t is None
+                and not x.attack_destroyed and x.state != CN_STATE_BREACH]
+
     def _finalize(self, t, timeout=False):
         if self.done:
             return
@@ -4570,6 +4938,8 @@ class ContainmentBehavior(Behavior):
         failed = [x for x in items if x['required'] and not x['ok']]
         if timeout and p.get('target_start_mode') == 'after_control' and self.control_established_at is None:
             verdict, reason = 'failed', '封控时段结束前未建立控制，目标未出场'
+        elif timeout and p['identification_wait_s'] and self._unidentified():
+            verdict, reason = 'failed', '封控识别超时，未识别目标 ' + '、'.join(self._unidentified())
         elif timeout:
             verdict, reason = 'failed', '封控时段结束前未完成本次封控'
         elif metrics['unauthorized_approaches'] == 0 and objective in (
@@ -4806,9 +5176,19 @@ class AreaReconBehavior(ReconBehavior):
         self.tracking_target = self.params.get('tracking_target')
         if self.tracking_target:
             target = self.tracking_target
-            if (not geom.inside(self.area, target['start']) or geom.inside(self.area, target['goal'])
-                    or target['speed_mps'] <= 0 or target['move_after_s'] < 0
-                    or target['track_outside_s'] <= 0):
+            inbound = bool(target.get('entry_tracking'))
+            if inbound:
+                if (geom.inside(self.area, target['start'])
+                        or not geom.inside(self.area, target['goal'])
+                        or target['speed_mps'] <= 0
+                        or target['track_outside_s'] <= 0):
+                    raise ValueError(
+                        '随机进入的跟踪目标须从区外驶入区内，并给出正速度和跟踪时长')
+            elif (not geom.inside(self.area, target['start'])
+                  or geom.inside(self.area, target['goal'])
+                  or target['speed_mps'] <= 0
+                  or target['move_after_s'] < 0
+                  or target['track_outside_s'] <= 0):
                 raise ValueError('跟踪目标须从区内驶向区外，并给出正速度和跟踪时长')
         self.detected_at = None
         self.track_pid = None
@@ -4820,6 +5200,7 @@ class AreaReconBehavior(ReconBehavior):
         self.target_sample = None
         self.track_contact_seen = False
         self.track_move_started_at = None
+        self._external_entered = False
         self.stop_orbit_seconds = 0.0
         self.search_strategy = self.params.get('search_strategy', 'station_scan')
         if self.search_strategy not in ('parallel_sweep', 'station_scan'):
@@ -5252,9 +5633,24 @@ class AreaReconBehavior(ReconBehavior):
         start, goal = target['start'], target['goal']
         target_id = target['target_id']
         relay = self.relay_target
+        if self.attack_target_destroyed(target_id):
+            last = ((self.target_sample or {}).get('pos')
+                    or target.get('start') or [0.0, 0.0])
+            self.target_sample = dict(
+                target_id=target_id, pos=[round(v, 3) for v in last],
+                moving=False, pid=self.track_pid, status='destroyed',
+                follow_point=None, destroyed_at_s=self.t)
+            self.emit(
+                'recon_target_disabled', target_id=target_id,
+                pos=[round(v, 3) for v in last],
+                completed=self.track_complete,
+                reason='原跟踪目标已损毁，停止推进；不进入跟踪完成状态')
+            return None
         wait_for_contact = not relay and target.get('move_after_contact')
         def can_see(pid, point):
             return (self.search_strategy != 'parallel_sweep' or pid in self.search_arrivals) and distance(poses[pid], point) <= self.sensor_radii[pid] and (
+                self.sensor_line_visible(pid, poses[pid], point)
+                if getattr(self.nav, 'visibility_index', None) is not None else
                 pid in self.air_pids or self.nav.segment_free(poses[pid], point, radius=0))
 
         def tracker_rank(pid):
@@ -5266,8 +5662,16 @@ class AreaReconBehavior(ReconBehavior):
                     distance(poses[pid], pos), pid)
 
         pos = relay.position(self.relay_origin_s + self.t) if relay else start
-        movement_at = self.track_move_started_at if wait_for_contact else (
-            None if self.detected_at is None else self.detected_at + target['move_after_s'])
+        inbound = bool(target.get('entry_tracking'))
+        if inbound and self.track_move_started_at is None:
+            self.track_move_started_at = (
+                (self.search_started_at or self.t)
+                + float(target.get('start_delay_s', 0.0) or 0.0))
+        movement_at = (
+            self.track_move_started_at
+            if wait_for_contact or target.get('move_from_start')
+            else None if self.detected_at is None
+            else self.detected_at + target['move_after_s'])
         if not relay and movement_at is not None:
             elapsed = max(0, self.t - movement_at)
             fraction = min(1.0, elapsed * target['speed_mps'] / distance(start, goal))
@@ -5276,6 +5680,17 @@ class AreaReconBehavior(ReconBehavior):
         moving = not stopped and bool(relay or (movement_at is not None and self.t > movement_at))
         self.target_sample = dict(target_id=target_id, pos=[round(v, 3) for v in pos],
                                   moving=bool(moving), pid=self.track_pid, status='waiting')
+        if (inbound and not self._external_entered
+                and self.t + 1e-9 >= movement_at):
+            self._external_entered = True
+            self.emit(
+                'external_event_entered_scene', target_id=target_id,
+                pos=list(start), goal=list(goal),
+                speed_mps=float(target['speed_mps']),
+                source='任务区外随机进入')
+        if inbound and self.t + 1e-9 < movement_at:
+            self.target_sample['status'] = 'scheduled'
+            return None
         if self.track_complete:
             self.target_sample['status'] = 'completed'
             return None
@@ -5285,6 +5700,12 @@ class AreaReconBehavior(ReconBehavior):
             if observers:
                 observer = min(observers, key=lambda pid: (distance(poses[pid], pos), pid))
                 self.detected_at = self.t
+                if inbound:
+                    self.emit(
+                        'external_event_detected', target_id=target_id,
+                        pid=observer, pos=[round(value, 3) for value in pos],
+                        range=round(distance(poses[observer], pos), 2),
+                        sensor_radius_m=round(self.sensor_radii[observer], 2))
                 self.emit('target_detected', target_id=target_id, pid=observer, pos=pos)
                 self.emit('recon_target_report', target_id=target_id, pid=observer, pos=pos,
                           coordinate_frame='scenario_xy_m', source='simulation')
@@ -5335,7 +5756,11 @@ class AreaReconBehavior(ReconBehavior):
         self.track_contact_seen |= observed
         self.target_sample.update(pid=report_pid, status='tracking' if observed else
                                   ('reacquiring' if self.track_contact_seen else 'approaching'))
-        if observed and self.target_entered_area and not geom.inside(self.area, pos):
+        if inbound:
+            self.track_seconds = (
+                self.track_seconds + dt if observed and geom.inside(self.area, pos)
+                else 0.0)
+        elif observed and self.target_entered_area and not geom.inside(self.area, pos):
             self.track_seconds += dt
         else:
             self.track_seconds = 0.0
@@ -5426,7 +5851,11 @@ class AreaReconBehavior(ReconBehavior):
             self.track_complete = True
             self.target_sample['status'] = 'completed'
             self.emit('recon_track_completed', target_id=target_id, pid=pid,
-                      pos=[round(v, 3) for v in pos], tracked_outside_s=round(self.track_seconds, 2))
+                      pos=[round(v, 3) for v in pos],
+                      tracked_outside_s=round(self.track_seconds, 2),
+                      tracked_inside_s=(round(self.track_seconds, 2)
+                                        if inbound else None),
+                      tracking_mode='ingress' if inbound else 'egress')
             self.emit('target_localized', target_id=target_id, pid=report_pid,
                       pos=[round(v, 3) for v in pos], source='simulation',
                       coordinate_frame='scenario_xy_m')
@@ -5550,17 +5979,29 @@ class AreaReconBehavior(ReconBehavior):
         task_expired = t >= float(self.params.get('task_limit_s', math.inf))
         coverage_expired = (self.search_started_at is not None
                             and search_elapsed + 1e-9 >= float(self.params['search_limit_s']))
+        tracking_destroyed = bool(
+            self.tracking_target and not self.track_complete
+            and self.attack_target_destroyed(
+                self.tracking_target['target_id']))
         deadline_reached = task_expired or (
             coverage_expired if not reached else
-            bool(self.tracking_target and not self.track_complete and t >= tracking_deadline))
+            (tracking_destroyed
+             or bool(self.tracking_target and not self.track_complete
+                     and t >= tracking_deadline)))
         if complete or deadline_reached:
             if self.target_sample and not self.track_complete:
-                self.target_sample.update(status='ended', follow_point=None)
+                self.target_sample.update(
+                    status=('destroyed' if tracking_destroyed else 'ended'),
+                    follow_point=None)
             self.set_phase('回传')
             reason = (
                 'coverage_reached' if complete else
                 ('arrival_deadline' if task_expired and self.search_started_at is None
                  else 'task_deadline' if task_expired
+                 else 'tracking_target_destroyed'
+                 if (reached and self.tracking_target
+                       and self.attack_target_destroyed(
+                           self.tracking_target['target_id']))
                  else 'track_timeout' if reached and self.tracking_target
                  else 'search_deadline'))
             self.result = dict(overall='succeeded' if complete else 'failed',
@@ -5588,7 +6029,9 @@ class AreaReconBehavior(ReconBehavior):
                 self.result['tracking'] = dict(
                     target_id=self.tracking_target['target_id'], detected=self.detected_at is not None,
                     tracker=self.track_pid, completed=self.track_complete,
-                    tracked_outside_s=round(self.track_seconds, 2))
+                    tracked_outside_s=round(self.track_seconds, 2),
+                    destroyed=self.attack_target_destroyed(
+                        self.tracking_target['target_id']))
             self.emit('report_sent', **self.result)
             self._finish(reason)
             return dict(targets={}, phase=self.phase, done=True)
@@ -5681,6 +6124,43 @@ class AreaReconBehavior(ReconBehavior):
                         if pid is not None and track_point is not None),
                     air_speed_scale=air_speed_scale,
                     loiter_radius=loiter_radius)
+
+    def attack_target_states(self):
+        target = self.tracking_target
+        if not target or not target.get('target_id'):
+            return []
+        target_id = target['target_id']
+        relay = self.relay_target
+        writer = ('relay:%s' % relay.spec.get('source_job_id')
+                  if relay else 'task:%s:recon' % self.job_id)
+        if relay and relay.started_at is None and self.target_sample is None:
+            position = [0.0, 0.0, 0.0]
+            present = False
+        elif self.target_sample and self.target_sample.get('pos') is not None:
+            pos = self.target_sample['pos']
+            position = [float(pos[0]), float(pos[1]),
+                        float(self.target_sample.get('z', 0.0))]
+            present = (not self.attack_target_destroyed(target_id)
+                       and self.target_sample.get('status') != 'waiting')
+        else:
+            start = target.get('start') or [0.0, 0.0]
+            position = [float(start[0]), float(start[1]),
+                        float(target.get('z', target.get('altitude_m', 0.0)))]
+            present = (not self.attack_target_destroyed(target_id)
+                       and self.search_started_at is not None)
+        return [dict(
+            id=target_id, position=position, present=present,
+            writer=writer, purpose='tracking',
+            target_type=target.get('target_type'),
+            team=target.get('team') or 'red',
+            create=True, eligible=present)]
+
+    def attack_target_eligible(self, target_id):
+        target = self.tracking_target or {}
+        if not target or target.get('target_id') != target_id:
+            return True
+        return (self.search_started_at is not None
+                and not self.attack_target_destroyed(target_id))
 
     def progress_frac(self):
         if self.done:
@@ -6433,6 +6913,8 @@ class AssaultBehavior(Behavior):
 
         演示口径（桩判定）：占位在 objective_radius 内且弹药>0 即视为命中。
         """
+        if self.params.get('external_attack'):
+            return
         p = self.params
         rounds = max(1, int(p['rounds_per_salvo']))
         fired, hits = [], 0
@@ -6495,6 +6977,13 @@ class AssaultBehavior(Behavior):
             self.coverage_intervals.append(
                 [round(self._run_start_t, 2), round(end, 2)])
             self._run_start_t = None
+
+    def note_external_suppression(self, t):
+        """外部裁决的一次真实命中形成压制覆盖脉冲，未命中不计入。"""
+        if (self.effect_kind != 'suppress' or self.done
+                or self.effect_achieved_t is not None):
+            return
+        self._step_suppress_coverage(t)
 
     def _step_seize(self, poses, t):
         """夺占：≥min_occupants 在目标环内 → 控制建立；跌破 → 控制丢失。
@@ -6684,12 +7173,18 @@ class AssaultBehavior(Behavior):
         if self.effect_kind == 'damage':
             rate = (self.shots_hit / self.shots_fired
                     if self.shots_fired else None)
+            external = bool(self.params.get('external_attack'))
+            if external:
+                fired = self.metrics.get('attack_actions_fired', 0)
+                rate = self.metrics.get('attack_actions_hit', 0) / fired if fired else None
             rows = [
                 dict(key='hit_rate', label='命中率',
                      value=(round(rate, 2) if rate is not None else None),
-                     unit='', verdict=('达标' if rate is not None and rate >= 0.8
+                     unit='', verdict=('已记录' if external and rate is not None else
+                                       '达标' if rate is not None and rate >= 0.8
                                        else '未达标' if rate is not None else '未开始'),
-                     note='命中/发射（桩判定：在目标环内且有弹即命中）'),
+                     note=('按完整动作记录概率结算结果' if external else
+                           '命中/发射（桩判定：在目标环内且有弹即命中）')),
                 dict(key='ammo_used', label='弹药消耗',
                      value=self.shots_fired, unit='发',
                      verdict='已记录', note='逐发记录，含各平台余弹'),
@@ -6805,6 +7300,8 @@ class AssaultBehavior(Behavior):
         已损失成员不再计入：都打光了还留着它的弹药份额，会让作业一直
         拖到执行截止，而不是按"弹药耗尽"如实终止。
         """
+        if self.params.get('external_attack'):
+            return False  # 外部动作在到期结算后统一处理终止，保留已发射效果。
         if self.effect_kind == 'seize':
             return False
         alive = [pid for pid in self.assault_pids if self._alive(pid)]
@@ -8132,6 +8629,8 @@ class AssaultBehavior(Behavior):
             pid: tuple(pose[:2]) for pid, pose in poses.items()
         }
         p = self.params
+        self._step_external_contacts(poses, t, getattr(
+            self, 'operational_start_t', None))
         # 第二道角色闸门：突击组载荷不达标时，不接受"让无人机扛弹"的编成。
         if self.role_blocked and not self.done:
             self._terminate(t, 'role_infeasible', status='失败')
@@ -8339,11 +8838,12 @@ class AssaultBehavior(Behavior):
                           spread_s=round(spread, 2),
                           simultaneous=bool(spread <= p['sync_tol']))
             if self.position_reported and self.effect_t is None:
-                if self.window and t < self.window[0]:
+                window_t = t - (self.operational_start_t or 0.0)
+                if self.window and window_t < self.window[0]:
                     pass                      # 已到位，等攻击窗口开启
                 elif not self._window_ok(t):
                     self.metrics['attack_window_ok'] = False
-                    self.emit('attack_window_missed', window=self.window, t=round(t, 2))
+                    self.emit('attack_window_missed', window=self.window, at=round(t, 2))
                     self._terminate(t, 'attack_window_missed')
                 else:
                     self.effect_t = t
@@ -8471,6 +8971,45 @@ class AssaultBehavior(Behavior):
         return dict(targets=targets, phase=self.phase, done=self.done,
                     air_speed_scale=self._air_speed_scale_now(),
                     planned_routes=routes, loiter_radius=loiter_radius)
+
+    def attack_allowed_members(self):
+        return [pid for pid in self.assault_pids
+                if pid not in self.lost_pids]
+
+    def attack_target_states(self):
+        target_id = self.target_id
+        position = [
+            float(self.site[0]), float(self.site[1]),
+            float(self.params.get('target_altitude_m', 0.0) or 0.0)]
+        present = bool(
+            self.phase in ('执行', '坚守', '结果确认')
+            and not self.done
+            and not self.attack_target_destroyed(target_id))
+        rows = [dict(
+            id=target_id, position=position, present=present,
+            writer='task:%s:assault' % self.job_id, purpose='assault',
+            target_type=self.params.get('target_type'),
+            team=self.params.get('target_team') or 'red',
+            eligible=present)]
+        rows.extend(self.external_contact_attack_states())
+        return rows
+
+    def attack_target_eligible(self, target_id):
+        external = next((
+            item for item in self._external_contacts
+            if item['target_id'] == target_id), None)
+        if external is not None:
+            return bool(
+                external.get('detected')
+                and not self.attack_target_destroyed(target_id)
+                and not self.done)
+        if target_id != self.target_id:
+            return True
+        return (self.phase == '执行'
+                and self.effect_t is not None
+                and self.effect_achieved_t is None
+                and not self.done
+                and not self.attack_target_destroyed(target_id))
 
     def progress_frac(self):
         if self.done:
@@ -8739,6 +9278,9 @@ class KeepBehavior(Behavior):
         self.reinforce_list = []
         self.enemy_index = 0
         self.enemy_events = [dict(item) for item in (p.get('enemy_events') or [])]
+        self._enemy_incoming = {}
+        self.attack_enemy_targets = []
+        self._attack_enemy_seq = 0
         self.effects = []
         self.suppressed = set()
         # A counter-attack is adjudicated after the required suppression
@@ -9668,9 +10210,85 @@ class KeepBehavior(Behavior):
             if phase_t < float(event.get('t_s', 0) or 0):
                 break
             self.enemy_index += 1
+            if event.get('ingress'):
+                target_id = str(event.get('target_id') or (
+                    '%s/ENEMY/%d' % (self.job_id, self.enemy_index)))
+                self._enemy_incoming[target_id] = dict(
+                    event=dict(event), pos=list(event['start']),
+                    created_phase_s=phase_t, detected=False)
+                self.emit(
+                    'external_event_entered_scene', target_id=target_id,
+                    pos=list(event['start']), goal=list(event['goal']),
+                    speed_mps=float(event.get('speed_mps') or 0.0),
+                    source='任务区外随机进入')
+                continue
             self._handle_enemy(event, poses, t)
+        self._step_enemy_incoming(poses, phase_t, t)
 
-    def _handle_enemy(self, event, poses, t):
+    def _step_enemy_incoming(self, poses, phase_t, t):
+        for target_id, row in self._enemy_incoming.items():
+            event = row['event']
+            if (row.get('detected') and self.attack_target_destroyed(target_id)):
+                row['stopped'] = True
+                continue
+            if row.get('stopped'):
+                continue
+            elapsed = phase_t - float(row['created_phase_s'])
+            start, goal = event['start'], event['goal']
+            length = distance(start, goal)
+            fraction = (min(1.0, max(0.0, elapsed * float(event['speed_mps'])
+                                 / max(length, 1e-9))))
+            row['pos'] = [
+                start[0] + (goal[0] - start[0]) * fraction,
+                start[1] + (goal[1] - start[1]) * fraction,
+            ]
+            if row.get('detected'):
+                target = next((
+                    item for item in self.attack_enemy_targets
+                    if item['id'] == target_id), None)
+                if target is not None and not target.get('resolved'):
+                    target['position'] = [*row['pos'], 0.0]
+                continue
+            observer = self._nearest_external_observer(poses, row['pos'])
+            if observer is None:
+                continue
+            row['detected'] = True
+            row['detected_at'] = round(t, 2)
+            row['detected_by'] = observer
+            self.emit(
+                'external_event_detected', target_id=target_id,
+                pid=observer, pos=[round(value, 2) for value in row['pos']],
+                range=round(distance(poses[observer], row['pos']), 2),
+                sensor_radius_m=round(
+                    self.sensor_radius_for(observer) or self.sensor_radius, 2))
+            self.emit(
+                'target_detected', target_id=target_id, pid=observer,
+                pos=[round(value, 2) for value in row['pos']],
+                source='radar')
+            self._handle_enemy(
+                event, poses, t, target_id=target_id, position=row['pos'])
+
+    def _nearest_external_observer(self, poses, point):
+        candidates = []
+        for pid in self.pids:
+            if not self._alive(pid):
+                continue
+            pose = poses.get(pid)
+            if pose is None:
+                continue
+            reach = self.sensor_radius_for(pid) or self.sensor_radius
+            range_m = distance(pose, point)
+            if range_m > reach:
+                continue
+            try:
+                visible = self.sensor_line_visible(pid, pose, point)
+            except Exception:
+                visible = True
+            if visible:
+                candidates.append((range_m, pid))
+        return min(candidates)[1] if candidates else None
+
+    def _handle_enemy(self, event, poses, t, target_id=None, position=None):
         kind = str(event.get('kind') or 'probe')
         try:
             ratio = float(event.get('ratio') or 0.0)
@@ -9687,6 +10305,36 @@ class KeepBehavior(Behavior):
                   direction=str(event.get('direction') or ''))
         self._log(t, 'enemy_attack', attack_kind=kind, post_id=post_id,
                   ratio=ratio, manned=manned)
+        if position is None:
+            approach = geom.approach_points(
+                self.key_point, [dict(bearing_deg=bearing)],
+                self.observation_ring_m, 1)
+            approach_point = (list(approach[0]['point']) if approach
+                              else list(self.key_point))
+        else:
+            approach_point = [float(position[0]), float(position[1])]
+        target_id = target_id or ('%s/ENEMY/%d' % (
+            self.job_id, self._attack_enemy_seq + 1))
+        if self._attack_external_policy and self._enemy_policy_authorized(event):
+            self._attack_enemy_seq += 1
+            target = dict(
+                id=target_id,
+                position=[approach_point[0], approach_point[1], 0.0],
+                post_id=post_id, bearing_deg=bearing, kind=kind,
+                ratio=ratio, created_t=round(t, 2), resolved=False,
+                destroyed_t=None,
+                target_type=event.get('target_type'),
+                team=event.get('team') or 'red',
+                external_ingress=bool(event.get('ingress')))
+            self.attack_enemy_targets.append(target)
+            self.emit(
+                'enemy_target_designated', target_id=target_id,
+                post_id=post_id, pos=list(approach_point),
+                target_type=target.get('target_type'),
+                source='原坚守任务的敌方进攻事件')
+            self._log(t, 'enemy_target_designated', target=target_id,
+                      post_id=post_id,
+                      target_type=target.get('target_type'))
         if not manned:
             self.counts['post_lost'] += 1
             self.counts['breaches'] += 1
@@ -9695,7 +10343,9 @@ class KeepBehavior(Behavior):
             self._log(t, 'post_lost', post_id=post_id)
         else:
             self.counts['defended'] += 1
-            self._counter_attack(post_id, pid, bearing, t)
+            if not (self._attack_external_policy
+                    and self._enemy_policy_authorized(event)):
+                self._counter_attack(post_id, pid, bearing, t)
         if kind == 'assault' and ratio >= float(self.params['reinforce_ratio']):
             self._trigger_reinforce(post_id, poses, t, 'enemy_ratio')
         elif self.params.get('reinforce_trigger') == 'position_lost' and not manned:
@@ -9710,6 +10360,56 @@ class KeepBehavior(Behavior):
                 and self.handover is None
                 and self.withdraw_started_at is None):
             self._trigger_reinforce(post_id, poses, t, 'post_suppressed')
+
+    def _enemy_policy_authorized(self, event):
+        if not event.get('external_generated') and event.get('authorized') is False:
+            return False
+        policy = dict(self.params.get('counter_attack') or {})
+        return policy.get('authorized') is not False
+
+    def attack_allowed_members(self):
+        return [pid for pid in self.pids if self._alive(pid)]
+
+    def attack_target_states(self):
+        rows = []
+        for target in self.attack_enemy_targets:
+            rows.append(dict(
+                id=target['id'], position=list(target['position']),
+                present=not target.get('resolved', False),
+                writer='task:%s:hold-enemy:%s' % (self.job_id, target['id']),
+                purpose='enemy_event', target_type=target.get('target_type'),
+                team=target.get('team') or 'red', create=True,
+                eligible=not target.get('resolved', False)))
+        return rows
+
+    def attack_target_ids(self):
+        return [target['id'] for target in self.attack_enemy_targets
+                if not target.get('resolved', False)]
+
+    def attack_target_eligible(self, target_id):
+        target = next((item for item in self.attack_enemy_targets
+                       if item['id'] == target_id), None)
+        if target is None:
+            return True
+        return bool(not target.get('resolved', False)
+                    and target.get('target_type'))
+
+    def mark_attack_target_destroyed(self, target_id):
+        changed = super().mark_attack_target_destroyed(target_id)
+        target = next((item for item in self.attack_enemy_targets
+                       if item['id'] == target_id), None)
+        if target is not None and not target.get('resolved', False):
+            target['resolved'] = True
+            target['destroyed_t'] = round(self.t, 2)
+            self.counts['repelled'] += 1
+            self.emit(
+                'enemy_target_destroyed', target_id=target_id,
+                post_id=target['post_id'],
+                pos=[round(v, 2) for v in target['position']],
+                reason='真实攻击裁决使原敌方目标损毁并停止活动')
+            self._log(self.t, 'enemy_target_destroyed', target=target_id,
+                      post_id=target['post_id'])
+        return changed
 
     def _counter_attack(self, post_id, pid, bearing, t):
         """阵内反击/火力控制可用性：只出抽象效果，判定走桩，写 verified=false。"""

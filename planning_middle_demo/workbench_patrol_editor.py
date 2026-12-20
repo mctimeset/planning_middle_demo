@@ -23,9 +23,16 @@ POINT_PARAMS = ('assembly_point', 'intercept_post', 'reserve_post', 'reserve_poi
 
 def _check_settings(task):
     from behaviors import CN_AUTHORITY, CN_LEVELS, CN_OBJECTIVES, HL_CRITERIA
+    from task_attack_policy import (
+        normalize_attack_policy, validate_policy_actions)
 
     params = task.params
     task_type = task.task_type
+    if 'attack_policy' in params:
+        policy = normalize_attack_policy(params.get('attack_policy'),
+                                         task.task_id)
+        validate_policy_actions(
+            policy, params.get('attack_actions') or [], task.task_id)
 
     def number(key, label, minimum, maximum=float('inf'), *, strict=False):
         if key not in params:

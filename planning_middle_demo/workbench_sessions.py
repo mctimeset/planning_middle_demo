@@ -215,7 +215,7 @@ class SessionWorkbench:
 
     def _live_command(self, run_id, payload):
         from workbench_live import read_json as read_live_json, write_json
-        if not isinstance(payload, dict) or payload.get('action') not in ('pause', 'resume', 'apply', 'stop'):
+        if not isinstance(payload, dict) or payload.get('action') not in ('pause', 'resume', 'apply', 'stop', 'attack'):
             raise ValueError('无效的实时操作')
         with self.lock:
             if (self.current != run_id or not self.live or self.process is None

@@ -243,7 +243,7 @@ class BehaviorRunner:
         if agent.kind == 'PLANE' and agent.altitude > 0:
             peer_orbits = []
             for other in self.agents.values():
-                if (other.pid == agent.pid or other.kind != 'PLANE'
+                if (getattr(other, 'disabled', False) or other.pid == agent.pid or other.kind != 'PLANE'
                         or other.altitude <= 0
                         or getattr(other, 'loiter', None) is None):
                     continue
@@ -784,6 +784,7 @@ class BehaviorRunner:
         ground = [
             other for other in self.agents.values()
             if other.pid != agent.pid
+            and not getattr(other, 'disabled', False)
             and not (other.can_climb and other.altitude > 0)
         ]
         if not ground and not self.peer_ground_positions:
@@ -1855,6 +1856,8 @@ class BehaviorRunner:
         pursuit_pids = set(out.get('pursuit_pids') or ())
         managed=self.task_motion.update(targets,out,transport,t)
         for pid, agent in self.agents.items():
+            if getattr(agent, 'disabled', False):
+                continue
             if pid in managed:continue
             if pid in transport:
                 from task_station_motion import finish_station
@@ -2051,6 +2054,8 @@ class BehaviorRunner:
                 }
             self._control_offset=k*self.dt
             for agent in self.agents.values():
+                if getattr(agent, 'disabled', False):
+                    continue
                 if getattr(agent,'_waiting_loop',None):
                     from waiting_motion import update_wait_motion
                     update_wait_motion(agent)
@@ -2191,6 +2196,8 @@ class BehaviorRunner:
                 accepted = {}
                 for pid in sorted(self.agents):
                     agent = self.agents[pid]
+                    if getattr(agent, 'disabled', False):
+                        continue
                     before = before_poses[pid]
                     after = (agent.x, agent.y, agent.z, agent.yaw)
                     conflict = None
@@ -2378,6 +2385,8 @@ class BehaviorRunner:
                             before, after, commit=True)
             if record_motion:
                 for pid,a in self.agents.items():
+                    if getattr(a, 'disabled', False):
+                        continue
                     action = "loiter" if a.loiter and a.z>0 else phase
                     record_motion(pid,k*self.dt,self.dt,action,before_poses[pid],(a.x,a.y,a.z,a.yaw))
             self.samples.append(dict(

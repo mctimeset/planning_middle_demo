@@ -393,6 +393,8 @@ class Router(object):
     # ------------------------------------------------------------------
     def route(self, start_m: Point, goal_m: Point, is_air: bool = False,
               altitude_m: Optional[float] = None, platform=None) -> Route:
+        if platform is not None:
+            platform = self._subject(platform)
         if self.enforce_profiles and platform is not None and not self._profile_bound:
             from motion_contract import altitude_clearance
             kind = getattr(platform,'platform_class',None) or getattr(platform,'kind',None)
@@ -400,7 +402,8 @@ class Router(object):
             if not self.profile_segment_free(start_m,start_m,platform,z,z) or not self.profile_segment_free(goal_m,goal_m,platform,z,z):
                 raise NoRouteError('ground_road_only: 道路或障碍净空不可达' if not is_air and self.road_surface is not None else 'platform_envelope_blocked: endpoint clearance')
             altitude = altitude_clearance(self._subject(platform),altitude_m) if is_air and altitude_m is not None else altitude_m
-            route=self.profile_router(platform).route(start_m,goal_m,is_air,altitude,platform)
+            child = self.profile_router(platform)
+            route=child.route(start_m,goal_m,is_air,altitude,platform)
             if not all(self.profile_segment_free(a,b,platform,z,z) for a,b in zip(route.path,route.path[1:])):
                 raise NoRouteError('platform_envelope_blocked: route segment clearance')
             return route

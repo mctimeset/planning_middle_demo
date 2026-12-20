@@ -35,6 +35,14 @@ def editor_rows(kind,profile):
                 if kind not in ('QUAV','PLANE'):continue
             value=profile[section][field]
             rows.append(dict(key=key,edit_key=key,name=name,unit=unit,value=value,status='available',value_type='number' if isinstance(value,(int,float)) else 'text',group=group))
+    if kind == 'PLANE':
+        for field, label in (('max_roll_rate_rad_s', '滚动速率上限'),
+                             ('instantaneous_turn_rate_rad_s', '瞬时盘旋角速度上限')):
+            if field in profile.get('flight', {}):
+                key = 'flight.' + field
+                rows.append(dict(key=key, edit_key=key, name=label, unit='rad/s',
+                                 value=profile['flight'][field], status='available', value_type='number',
+                                 group='运动与任务规划参数'))
     return rows
 
 def configure(profile):

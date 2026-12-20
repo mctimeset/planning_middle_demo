@@ -1,0 +1,521 @@
+{
+  "schema_version": "0.3",
+  "message_id": "MSG-BUILDING-BASELINE-001",
+  "issued_at": "2026-12-16T08:00:00Z",
+  "source": "UPPER",
+  "tasks": [
+    {
+      "task_id": "T-RCN-01",
+      "task_type": "T-RCN",
+      "priority": 1,
+      "target": {
+        "area": [
+          [
+            -1533.2,
+            -1757.7
+          ],
+          [
+            -533.2,
+            -1757.7
+          ],
+          [
+            -533.2,
+            -757.7
+          ],
+          [
+            -1533.2,
+            -757.7
+          ]
+        ]
+      },
+      "window": {
+        "start_s": 0,
+        "end_s": 1500
+      },
+      "required_capabilities": {
+        "RCN": 2
+      },
+      "min_units": 4,
+      "max_units": 4,
+      "allow_split": true,
+      "depends_on": [],
+      "params": {
+        "search_starts": {
+          "QUAV-41": [
+            -1233.2,
+            -1457.7
+          ],
+          "QUAV-43": [
+            -833.2,
+            -1457.7
+          ],
+          "QUAV-44": [
+            -1078.2,
+            -1140.7
+          ],
+          "QUAV-48": [
+            -833.2,
+            -1057.7
+          ]
+        },
+        "platform_mix": {
+          "mode": "quota",
+          "classes": [
+            "QUAV"
+          ],
+          "counts": {
+            "QUAV": 4
+          }
+        },
+        "sensor_required": {
+          "type": "any",
+          "min_range_m": 800
+        },
+        "air_altitude_m": 60,
+        "air_orbit_radius_m": 45,
+        "air_max_yaw_rate": 1.0,
+        "takeoff_before_translation": false,
+        "cell": 50,
+        "coverage_target": 0.8,
+        "sensor_radius_m": {
+          "air": 300,
+          "ground": 7
+        },
+        "search_deadline_s": 600,
+        "duration_s": 600,
+        "search_strategy": "parallel_sweep",
+        "wait_for_all_arrivals": true,
+        "air_search_speed_mps": 20
+      },
+      "description": "综合楼及周边1000×1000米区域先导侦察。"
+    },
+    {
+      "task_id": "T-SEC-01",
+      "task_type": "T-SEC",
+      "priority": 1,
+      "target": {
+        "area": [
+          [
+            -1213.2,
+            -1507.7
+          ],
+          [
+            -853.2,
+            -1507.7
+          ],
+          [
+            -853.2,
+            -1007.7
+          ],
+          [
+            -1213.2,
+            -1007.7
+          ]
+        ]
+      },
+      "window": {
+        "start_s": 720,
+        "end_s": 2400
+      },
+      "required_capabilities": {},
+      "min_units": 6,
+      "max_units": 6,
+      "allow_split": false,
+      "depends_on": [
+        "T-RCN-01"
+      ],
+      "params": {
+        "hold_duration_s": 900,
+        "duration_s": 720,
+        "control_objective": "deny_entry",
+        "control_level": "block",
+        "engagement_authority": "on_order",
+        "roles": {
+          "boundary": 2,
+          "gate": 2,
+          "intercept": 1,
+          "reserve": 0,
+          "air": 1
+        },
+        "gates": [
+          {
+            "gate_id": "N-GATE",
+            "point": [
+              -1033.2,
+              -1007.7
+            ],
+            "width": 18,
+            "direction": [
+              0,
+              1
+            ]
+          },
+          {
+            "gate_id": "S-GATE",
+            "point": [
+              -1033.2,
+              -1507.7
+            ],
+            "width": 18,
+            "direction": [
+              0,
+              -1
+            ]
+          }
+        ],
+        "standoff_m": 12,
+        "gate_standoff_m": 8,
+        "intercept_post": [
+          -1035.0,
+          -1185.0
+        ],
+        "intruders": [
+          {
+            "target_id": "N-PROBE-1",
+            "start": [
+              -1033.2,
+              -952.0
+            ],
+            "goal": [
+              -1033.2,
+              -1045.0
+            ],
+            "speed_mps": 2.5,
+            "t_start_s": 240,
+            "authorized": false,
+            "compliance": false
+          }
+        ],
+        "sensor_radius_m": 80,
+        "air_altitude_m": 60,
+        "air_orbit_radius_m": 55,
+        "air_orbit_period_s": 90,
+        "air_speed_mps": 14,
+        "air_capabilities": {
+          "RCN": 2
+        },
+        "air_unit": "QUAV-50",
+        "platform_mix": {
+          "mode": "quota",
+          "classes": [
+            "UGV",
+            "TANK",
+            "QUAV"
+          ],
+          "counts": {
+            "UGV": 3,
+            "TANK": 2,
+            "QUAV": 1
+          }
+        },
+        "_slot_units": {
+          "boundary:1/2/1": "UGV-18",
+          "boundary:2/2/1": "UGV-19",
+          "gate:N-GATE/1": "UGV-16",
+          "gate:S-GATE/1": "TANK-26",
+          "intercept:standby/1": "TANK-27",
+          "air:watch/1": "QUAV-50"
+        },
+        "min_coverage": 0.4,
+        "max_leak_rate": 0.0
+      },
+      "description": "围绕综合楼建立360×500米封控区并保持南北管制与边界岗位。"
+    },
+    {
+      "task_id": "T-PTL-01",
+      "task_type": "T-PTL",
+      "priority": 1,
+      "target": {
+        "patrol_area": [
+          [
+            -1293.2,
+            -1687.7
+          ],
+          [
+            -773.2,
+            -1687.7
+          ],
+          [
+            -773.2,
+            -907.7
+          ],
+          [
+            -1293.2,
+            -907.7
+          ]
+        ]
+      },
+      "window": {
+        "start_s": 720,
+        "end_s": 2800
+      },
+      "required_capabilities": {},
+      "min_units": 3,
+      "max_units": 3,
+      "allow_split": true,
+      "depends_on": [
+        "T-RCN-01"
+      ],
+      "params": {
+        "duration_s": 600,
+        "follow_boundary": true,
+        "cycles": 1,
+        "start_units": [
+          "UGV-15",
+          "UGV-20",
+          "QUAV-48"
+        ],
+        "platform_mix": {
+          "mode": "quota",
+          "classes": [
+            "UGV",
+            "QUAV"
+          ],
+          "counts": {
+            "UGV": 2,
+            "QUAV": 1
+          }
+        },
+        "_slot_units": {
+          "patrol:1/1": "UGV-15",
+          "patrol:2/1": "UGV-20",
+          "patrol:3/1": "QUAV-48"
+        },
+        "sensor_required": {
+          "type": "any",
+          "min_range_m": 800
+        },
+        "sensor_radius_m": {
+          "ground": 75,
+          "air": 120
+        },
+        "patrol_lane_inset_m": 15.0
+      },
+      "description": "沿封控区外闭环巡逻，南段外移。"
+    },
+    {
+      "task_id": "T-ASL-01",
+      "task_type": "T-ASL",
+      "priority": 1,
+      "target": {
+        "point": [
+          -1035.0,
+          -1218.0
+        ]
+      },
+      "window": {
+        "start_s": 720,
+        "end_s": 2600
+      },
+      "required_capabilities": {},
+      "min_units": 4,
+      "max_units": 4,
+      "allow_split": false,
+      "depends_on": [
+        "T-RCN-01"
+      ],
+      "params": {
+        "effect": "seize",
+        "required_level": 1.0,
+        "required_duration": 10.0,
+        "required_control_s": 30.0,
+        "payload_required": 4.0,
+        "scout": {
+          "count": 1,
+          "unit": "QUAV-44",
+          "capabilities": {
+            "RCN": 3
+          }
+        },
+        "assessor": {
+          "count": 1,
+          "unit": "QUAV-43",
+          "capabilities": {
+            "RCN": 2
+          }
+        },
+        "assault_units": 2,
+        "staging_center": [
+          -1035.0,
+          -1185.0
+        ],
+        "staging_radius": 8.0,
+        "assessment_post": [
+          -1000.0,
+          -1180.0
+        ],
+        "observe_radius": 15.0,
+        "observe_angle": 0.0,
+        "objective_radius": 8.0,
+        "assessment_delay": 10.0,
+        "confirmation_deadline": 240.0,
+        "execute_deadline": 480.0,
+        "withdraw": false,
+        "target_id": "building_01231-front",
+        "object_label": "综合楼北侧楼前节点",
+        "positive_id_required": true,
+        "after_event": {
+          "task_id": "T-SEC-01",
+          "kind": "control_established"
+        },
+        "platform_mix": {
+          "mode": "quota",
+          "classes": [
+            "UGV",
+            "TANK",
+            "QUAV"
+          ],
+          "counts": {
+            "UGV": 1,
+            "TANK": 1,
+            "QUAV": 2
+          }
+        },
+        "_slot_units": {
+          "assault/1": "UGV-17",
+          "assault/2": "TANK-25"
+        },
+        "duration_s": 120.0,
+        "attack_window": [
+          0,
+          2600
+        ],
+        "scout_duration_s": 20.0,
+        "assess_duration_s": 20.0
+      },
+      "description": "QUAV-44目标指示，UGV-17与TANK-25夺占楼前节点，QUAV-43确认结果。"
+    },
+    {
+      "task_id": "T-HLD-01",
+      "task_type": "T-HLD",
+      "priority": 1,
+      "target": {
+        "key_point": [
+          -1035.0,
+          -1218.0
+        ]
+      },
+      "window": {
+        "start_s": 0,
+        "end_s": 3200
+      },
+      "required_capabilities": {},
+      "min_units": 3,
+      "max_units": 3,
+      "allow_split": false,
+      "depends_on": [
+        "T-ASL-01"
+      ],
+      "params": {
+        "hold_duration_s": 180.0,
+        "positions": [
+          {
+            "id": "P1",
+            "point": [
+              -990.0,
+              -1252.0
+            ],
+            "facing_deg": 90.0,
+            "min_units": 1
+          },
+          {
+            "id": "P2",
+            "point": [
+              -1118.0,
+              -1260.0
+            ],
+            "facing_deg": 270.0,
+            "min_units": 1
+          }
+        ],
+        "roles": {
+          "post": 2,
+          "reserve": 0,
+          "support": 0,
+          "relay": 0,
+          "air": 1
+        },
+        "min_on_post": 2,
+        "require_all_posts": true,
+        "hold_criteria": "quantity",
+        "post_tolerance_m": 6.0,
+        "arrive_tol": 4.0,
+        "sensor_radius_m": 75.0,
+        "observation_ring_m": 24.0,
+        "observation_samples": 8,
+        "observation_gap_max_s": 30.0,
+        "min_key_point_coverage": 0.8,
+        "air_capabilities": {
+          "RCN": 2
+        },
+        "air_altitude_m": 60.0,
+        "air_orbit_radius_m": 55.0,
+        "air_orbit_period_s": 90.0,
+        "air_speed_mps": 14.0,
+        "air_unit": "QUAV-49",
+        "patrol_enabled": false,
+        "withdraw_allowed": false,
+        "counter_attack": {
+          "authorized": true,
+          "max_range_m": 70,
+          "allowed_in_position": true
+        },
+        "effect": {
+          "kinds": [
+            "suppress"
+          ],
+          "adjudicator": "stub",
+          "required_duration": 8
+        },
+        "threat_directions": [
+          {
+            "id": "E",
+            "bearing_deg": 90,
+            "width_deg": 60
+          },
+          {
+            "id": "W",
+            "bearing_deg": 270,
+            "width_deg": 60
+          }
+        ],
+        "enemy_events": [
+          {
+            "t_s": 60,
+            "kind": "probe",
+            "direction": "E"
+          },
+          {
+            "t_s": 120,
+            "kind": "probe",
+            "direction": "W"
+          }
+        ],
+        "platform_mix": {
+          "mode": "quota",
+          "classes": [
+            "UGV",
+            "TANK",
+            "QUAV"
+          ],
+          "counts": {
+            "UGV": 1,
+            "TANK": 1,
+            "QUAV": 1
+          }
+        },
+        "_slot_units": {
+          "post:P1/1": "UGV-17",
+          "post:P2/1": "TANK-24",
+          "air:watch/1": "QUAV-49"
+        },
+        "duration_s": 180.0,
+        "max_steps": 2200,
+        "control_lost_after_s": 30.0,
+        "min_hold_ratio": 0.85,
+        "max_control_interruption_s": 30.0
+      },
+      "description": "UGV-17与TANK-24坚守楼外两侧，QUAV-49实施空中观察。"
+    }
+  ]
+}

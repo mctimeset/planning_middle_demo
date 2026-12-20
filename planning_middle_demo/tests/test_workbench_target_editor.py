@@ -103,11 +103,12 @@ class TargetEditorTests(unittest.TestCase):
         asl, formation = read_pair('interop_asl')
         targets = editor_targets(asl)
         targets[0].update(point=[10, -20], target_id='RED-9',
-                          object_label='新目标')
+                          object_label='新目标', target_type='building')
         tasks = apply_targets(asl['tasks'], targets)
         self.assertEqual(tasks[0]['target'], {'point': [10.0, -20.0]})
         self.assertEqual(tasks[0]['params']['target_id'], 'RED-9')
         self.assertEqual(tasks[0]['params']['object_label'], '新目标')
+        self.assertEqual(tasks[0]['params']['target_type'], 'building')
         parse_message(dict(asl, tasks=tasks), formation)
 
     def test_remove_non_mandatory_targets_and_keep_assault(self):

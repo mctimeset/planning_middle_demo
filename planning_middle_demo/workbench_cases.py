@@ -6,6 +6,7 @@ not replace the project's capability gates with a different matching policy.
 from copy import deepcopy
 
 CASES = {
+    'interop_platform_attack': ('平台攻击与成员改派验证', 400, False),
     'interop_integrated': ('五类任务综合案例（六栋楼 · 20台）', 700, False),
     'interop_campus_motion20': ('六栋楼综合运动案例（9任务 · 20台）', 1100, True),
 }

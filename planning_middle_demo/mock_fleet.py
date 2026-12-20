@@ -132,9 +132,16 @@ class RelayTarget:
         self.spec = spec
         self.started_at = None
         self.containment = None
+        self.frozen_position = None
         self.travel_s = math.dist(spec["start"], spec["goal"]) / spec["speed_mps"]
 
+    def freeze(self, position=None):
+        self.frozen_position = (list(position) if position is not None
+                                else list(self.position(0.0)))
+
     def position(self, now):
+        if self.frozen_position is not None:
+            return list(self.frozen_position)
         if self.containment is not None:
             return list(self.containment.pos)
         fraction = min(1.0, max(0.0, now - self.started_at) / self.travel_s)
@@ -237,7 +244,7 @@ class MockFleet:
                       ammo=int(delivery.get("ammo", 0) or 0),
                       active=False, dead=False))
 
-    def deactivate(self, pid):
+    def deactivate(self, pid, reason='member_lost'):
         """模拟平台失联（成员损失）：不再贡献进度、不再回任何反馈。
 
         若该平台正在执行带行为状态机的作业，同时通知行为层记"我方损失"，
@@ -247,15 +254,26 @@ class MockFleet:
         if st is not None:
             st["dead"] = True
             st["active"] = False
+            st['loss_reason'] = reason
+            if reason == 'destroyed':
+                st['destroyed'] = True
+                st['_motion_v'] = 0.0
+                st['withdrawing'] = False
+                st.pop('_motion_target', None)
         if (st and st.get("return_profile") and pid in self.home
                 and self.return_state.get(pid, {}).get("status") != "returned"):
-            self.return_state.setdefault(pid, dict(home=list(self.home[pid])))["status"] = "lost"
+            self.return_state.setdefault(pid, dict(home=list(self.home[pid])))["status"] = (
+                'destroyed' if reason == 'destroyed' else 'lost')
         for job in self.jobs.values():
             runner = job.get("bh_runner")
             if runner is None:
                 continue
             if pid in runner.agents:
                 runner.behavior.report_loss(pid, runner.time)
+                if reason == 'destroyed':
+                    agent = runner.agents[pid]
+                    agent.disabled = True
+                    agent.ground_v = agent.air_v = 0.0
 
     # ---------------- 绝对步时间线事件 ----------------
     def _apply_timed_events(self, now, events):
@@ -1162,7 +1180,7 @@ class MockFleet:
         # 位姿写回（行为层在场景坐标推进；空中平台 z 为当前高度）
         for pid, agent in runner.agents.items():
             st = self.platforms.get(pid)
-            if st is not None:
+            if st is not None and not st.get('dead'):
                 st["pos"] = (agent.x, agent.y)
                 st["z"] = float(agent.z)
                 st["yaw"] = agent.yaw

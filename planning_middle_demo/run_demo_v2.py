@@ -218,6 +218,13 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
                 fleet.platforms[pid].pop('return_profile',None)
     observe_event = getattr(planner, "observe_behavior_event", None)
     reserve_unplanned = getattr(planner, "reserve_unplanned", None)
+    attack_runtime = None
+    if ((scenario.get('_meta') or {}).get('attack_simulation') is not None
+            or any(j.get('_attack_actions') for j in scenario['jobs'])
+            or any((j.get('_attack_policy') or {}).get('enabled')
+                   for j in scenario['jobs'])):
+        from attack_runtime import RuntimeAttacks
+        attack_runtime = fleet.attack_runtime = RuntimeAttacks(scenario, core, fleet)
 
     kill_at = None
     kill_pid = None
@@ -256,6 +263,8 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
             core.notify_member_lost(kill_pid, now)
             kill_pid = None          # 只注入一次
 
+        if attack_runtime:
+            attack_runtime.begin_tick(core, fleet, now)
         for event in fleet.poll(now):
             core.receive(event, now)
         # 到位后行为事件：行为层的 checkpoint_visited/cycle_completed/phase 等
@@ -266,6 +275,8 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
             core.audit.append(row)
             if observe_event:
                 observe_event(core, row)
+        if attack_runtime:
+            attack_runtime.after_poll(core, fleet, now)
         relay_sample = fleet.relay_sample(now)
         if relay_sample:
             core.audit.append(dict(kind="behavior_event", sim_s=now, event=relay_sample))
@@ -314,9 +325,12 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
                 termination_override = 'user_stopped'
                 core.record('run_stopped', reason='user_requested', partial=True)
                 break
-        if core.settled() and not fleet.returns_pending():
+        if (core.settled() and not fleet.returns_pending()
+                and not (attack_runtime and attack_runtime.pending())):
             break
     report = core.report()
+    if attack_runtime:
+        report['attacks'] = attack_runtime.report()
     report['formation'] = fleet.formation_returns.summary()
     report['mission_budgets']={pid:st['_mission_budget'].snapshot()
         for pid,st in fleet.platforms.items() if st.get('_mission_budget') is not None}
@@ -346,6 +360,10 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
                          for pid, state in fleet.return_state.items()}
     participants = {pid for pid,st in fleet.platforms.items()
                     if st.get('_mission_budget') is not None} | set(fleet.return_state)
+    destroyed = {pid for pid, st in fleet.platforms.items() if st.get('destroyed')}
+    participants -= destroyed
+    report['destroyed_platform_count'] = len(destroyed)
+    pending_attacks = bool(attack_runtime and attack_runtime.pending())
     terminal_return_statuses = {'returned', 'recovered'}
     report["return_complete"] = report["settled"] and all(
         fleet.return_state.get(pid,{}).get('status') in terminal_return_statuses
@@ -359,7 +377,7 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
                   termination_reason=(termination_override
                       if termination_override else
                       'user_stopped' if manual_stopped
-                      else 'tick_limit' if not report['settled'] or fleet.returns_pending()
+                      else 'tick_limit' if not report['settled'] or fleet.returns_pending() or pending_attacks
                       else 'return_failed' if report['all_succeeded'] and not report['return_complete']
                       else 'tasks_succeeded' if report['all_succeeded']
                       else 'tasks_failed'),
@@ -371,7 +389,7 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
                                        for e in core.audit),
                   timeline=[dict(e) for e in timeline],
                   rules=dict(rules),
-                  limit_reached=not manual_stopped and (not report["settled"] or fleet.returns_pending()),
+                  limit_reached=not manual_stopped and (not report["settled"] or fleet.returns_pending() or pending_attacks),
                   scope="规则规划 × 消息闭环演示（含成员损失/失败/超时/偏差）")
     return report, core.audit
 

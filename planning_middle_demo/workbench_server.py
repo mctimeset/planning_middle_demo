@@ -34,7 +34,8 @@ SCENARIOS = {'interop_containment': '区域封控（T-SEC）',
              'interop_asl': '机动突击（T-ASL）'}
 MAP_SCENARIOS = {'interop_overture_navigation': '实景地图 · 到点与绕障'}
 WORKBENCH_SCENARIOS = dict(SCENARIOS, **MAP_SCENARIOS,
-    interop_bench_multitask='全景地图 · 多任务测试（五类任务）')
+    interop_bench_multitask='全景地图 · 多任务测试（五类任务）',
+    interop_platform_attack='平台攻击与成员改派验证')
 
 from interop.benchmark_scenarios import build_suite
 
@@ -67,6 +68,7 @@ INTEROP_PAIRS = {'interop_containment': ('area_containment.message.json',
                  'interop_asl': ('asl_junction.message.json',
                                  'asl_junction.formation.json')}
 INTEROP_PAIRS.update({
+    'interop_platform_attack': ('platform_attack.message.json', 'platform_attack.formation.json'),
     'interop_overture_navigation': ('overture_navigation.message.json', 'overture_navigation.formation.json'),
     'interop_integrated': ('integrated_case.message.json', 'integrated_case.formation.json'),
     'interop_campus_motion20': ('campus_motion20.message.json', 'campus_motion20.formation.json')})
@@ -202,7 +204,9 @@ def interop_inputs_for(scenario_key):
             message, formation = recon_completion_inputs(message, formation)
         if scenario_key in ('interop_recon','interop_patrol','interop_containment','interop_hold','interop_asl'):
             from interop.demo_defaults import platform_contract_inputs
-            return platform_contract_inputs(message, formation)
+            message, formation = platform_contract_inputs(message, formation)
+            from workbench_attack_defaults import apply_workbench_attack_defaults
+            return apply_workbench_attack_defaults(message), formation
         return message, formation
     bundle = _BENCHMARK_SUITE.get(scenario_key)
     if bundle is None:
@@ -1479,6 +1483,9 @@ def make_handler(app):
 
         def do_GET(self):
             path = unquote(urlparse(self.path).path)
+            if path == '/api/attack-demo':
+                from workbench_attack import initial_scene
+                return self.send(initial_scene())
             try:
                 if interface_get(app,path,self.send):return
                 if path in ('/map3d','/map3d/'):
@@ -1513,6 +1520,26 @@ def make_handler(app):
                 if path.startswith('/api/live/'):
                     parts = path.split('/')
                     query = parse_qs(urlparse(self.path).query)
+                    if len(parts) == 5 and parts[4] == 'attack':
+                        from attack_runtime import recorded_view
+                        snapshot = app.live_state(parts[3])['state']
+                        attacks = (snapshot or {}).get('report', {}).get('attacks')
+                        if attacks is None:
+                            raise ValueError('本轮未启用攻击场景')
+                        if query.get('inspect', ['0'])[0] == '1':
+                            from workbench_attack_geometry import inspection
+                            return self.send(inspection(run_path(parts[3]), attacks,
+                                query.get('observer', [None])[0], query.get('target', [None])[0],
+                                query.get('weapon', [None])[0], query.get('mode', ['global'])[0],
+                                query.get('team', ['blue'])[0]))
+                        return self.send(dict(time=attacks['time'], entities=recorded_view(
+                            attacks, query.get('mode', ['global'])[0],
+                            query.get('team', ['blue'])[0], query.get('observer', [None])[0])))
+                    if len(parts) == 5 and parts[4] == 'attack-map':
+                        app.live_state(parts[3])
+                        from workbench_attack_geometry import viewport
+                        bounds = [float(v) for v in query.get('bounds', ['-200,-200,200,200'])[0].split(',')]
+                        return self.send(viewport(run_path(parts[3]), bounds))
                     if len(parts) == 5 and parts[4] == 'view':
                         return self.send(app.live_view(parts[3], query.get('cursor',[None])[0]))
                     if len(parts) == 4:
@@ -1594,7 +1621,7 @@ def make_handler(app):
                         if data is None:
                             raise FileNotFoundError()
                         return self.send(agent_artifact(data, parts[3]), content_type='text/plain; charset=utf-8')
-                elif path in ('/', '/index.html', '/app.js', '/containment.js',
+                elif path in ('/', '/index.html', '/attack_demo.html', '/attack_live.html', '/attack_live.js', '/attack_live.css', '/attack_controls.js', '/attack_controls.css', '/app.js', '/containment.js',
                               '/hold.js', '/task_details.js', '/styles.css', '/display_format.js',
                               '/workbench_ui.js', '/workbench_ui.css', '/map_import.js',
                               '/desktop_bridge.js', '/scene_navigation.js', '/replay_pose.js', '/config_editor.js', '/live_map_adapter.js', '/browser_integration.js', '/platform_identity.js', '/platform_execution.js', '/gazebo_publish.js', '/ue5_publish.js', '/favicon.svg'):
@@ -1626,7 +1653,9 @@ def make_handler(app):
             # by the route below; larger bodies are rejected without parsing.
             read_limit = (256 << 20) if self.path.startswith(
                 ('/api/desktop/', '/api/editor/', '/api/live/', '/api/zkk/', '/api/platform/')
-            ) or self.path == '/api/runs' else 4096
+            ) or self.path in ('/api/runs', '/api/attack-demo') else 4096
+            if self.path == '/api/attack-demo':
+                read_limit = 1 << 20
             if 0 < length <= read_limit:
                 body = self.rfile.read(length)
             elif length > read_limit:
@@ -1640,7 +1669,7 @@ def make_handler(app):
                 self.path.startswith('/api/runs/')
                 and self.path.endswith('/stop')
             )
-            if self.path not in INTERFACE_POSTS and not self.path.startswith('/api/live/') and not stopping_run and self.path not in ('/api/editor/task-preview', '/api/runs', '/api/compare', '/api/desktop/validate',
+            if self.path not in INTERFACE_POSTS and not self.path.startswith('/api/live/') and not stopping_run and self.path not in ('/api/attack-demo', '/api/editor/task-preview', '/api/runs', '/api/compare', '/api/desktop/validate',
                                  '/api/desktop/editor-metadata',
                                  '/api/desktop/editor-targets',
                                  '/api/desktop/editor-preview',
@@ -1648,10 +1677,18 @@ def make_handler(app):
                                  '/api/desktop/delete', '/api/desktop/restore', '/api/gazebo', '/api/ue5'):
                 return self.send({'error': '接口不存在'}, code=404)
             try:
-                limit = (256 << 20) if self.path.startswith(('/api/desktop/', '/api/editor/', '/api/live/', '/api/zkk/', '/api/platform/')) or self.path in ('/api/runs','/api/compare') else 4096
+                limit = (256 << 20) if self.path.startswith(('/api/desktop/', '/api/editor/', '/api/live/', '/api/zkk/', '/api/platform/')) or self.path in ('/api/runs','/api/compare', '/api/attack-demo') else 4096
+                if self.path == '/api/attack-demo':
+                    limit = 1 << 20
                 if length < 1 or length > limit:
                     raise ValueError('请求大小无效')
                 data = json.loads(body)
+                if self.path == '/api/attack-demo':
+                    from workbench_attack import evaluate
+                    try:
+                        return self.send(evaluate(data))
+                    except (KeyError, TypeError, AttributeError) as exc:
+                        raise ValueError('动作场景字段无效') from exc
                 if self.path == '/api/ue5':
                     if self.client_address[0] not in ('127.0.0.1', '::1'):
                         return self.send({'error':'请在本机操作 UE5 发布'}, code=403)

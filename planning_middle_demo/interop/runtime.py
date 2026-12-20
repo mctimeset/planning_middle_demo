@@ -235,7 +235,7 @@ def _sec_behavior_params(task: Task) -> Optional[Dict[str, Any]]:
                 "warn_range_m", "warning_response_s", "retreat_clearance_m",
                 "intercept_standoff_m", "intercept_post",
                 "reserve_post", "intruders", "target_start_mode", "max_leak_rate", "rotation_s",
-                "occupancy_tolerance_s", "boundary_sample_m",
+                "occupancy_tolerance_s", "boundary_sample_m", "identification_wait_s",
                 "air_altitude_m", "air_orbit_radius_m", "air_orbit_period_s",
                 "air_speed_mps", "air_capabilities", "air_unit", "max_steps",
                 "patrol_enabled", "patrol_speed_mps", "patrol_period_s",
@@ -259,6 +259,157 @@ def _sec_behavior_params(task: Task) -> Optional[Dict[str, Any]]:
         "hold_duration_s", params.get("duration_s", 600.0)))
     out["site"] = list(target_point(task.target))
     return out
+
+
+def _random_event_geometry(task, scenario, task_type):
+    from .message import target_point
+    from .templates import (hld_key_point, patrol_has_loop, patrol_loop,
+                            task_polygon)
+    polygon = None
+    radius = 0.0
+    center = None
+    if task_type == 'T-RCN':
+        polygon = task_polygon(task, ('area',))
+        center = target_point(task.target)
+    elif task_type == 'T-PTL':
+        polygon = task_polygon(task, ('patrol_area', 'area'))
+        center = target_point(task.target)
+        if polygon is None and patrol_has_loop(task):
+            _area, checkpoints, _cycles = patrol_loop(task)
+            center = [sum(point[0] for point in checkpoints) / len(checkpoints),
+                      sum(point[1] for point in checkpoints) / len(checkpoints)]
+            radius = max(math.hypot(point[0] - center[0],
+                                    point[1] - center[1])
+                         for point in checkpoints)
+    elif task_type == 'T-SEC':
+        polygon = task_polygon(task, ('defense_area', 'area', 'sector'))
+        center = target_point(task.target)
+    elif task_type == 'T-HLD':
+        center = hld_key_point(task) or target_point(task.target)
+        ring = task.params.get('observation_ring_m')
+        radius = float(ring or 24.0)
+    elif task_type == 'T-ASL':
+        center = target_point(task.target)
+        radius = float(task.params.get('objective_radius') or 14.0)
+    if center is None:
+        raise ValueError('%s 缺少随机外部事件所需的任务区中心' % task.task_id)
+    points = []
+    if polygon:
+        points.extend(polygon)
+    else:
+        points.extend([[center[0] - radius, center[1] - radius],
+                       [center[0] + radius, center[1] + radius]])
+    points.extend([list(platform.position) for platform in scenario.platforms])
+    map_bounds = (scenario.meta or {}).get('map_scene_bounds')
+    if isinstance(map_bounds, (list, tuple)) and len(map_bounds) == 4:
+        bounds = [float(value) for value in map_bounds]
+    else:
+        standoff = float((task.params.get('random_external_events') or {})
+                         .get('standoff_m', 45.0))
+        margin = max(10.0, standoff * 2.0)
+        bounds = [
+            min(point[0] for point in points) - margin,
+            min(point[1] for point in points) - margin,
+            max(point[0] for point in points) + margin,
+            max(point[1] for point in points) + margin,
+        ]
+    return ([float(center[0]), float(center[1])], polygon, radius, bounds)
+
+
+def _edge_midpoints(polygon):
+    if not polygon or len(polygon) < 2:
+        return []
+    result = []
+    for index, point in enumerate(polygon):
+        nxt = polygon[(index + 1) % len(polygon)]
+        result.append([(float(point[0]) + float(nxt[0])) / 2.0,
+                       (float(point[1]) + float(nxt[1])) / 2.0])
+    return result
+
+
+def _random_event_focus_points(task, task_type):
+    """Task places where platforms stand; seeded ingress prefers these edges."""
+    from .message import target_point
+    from .templates import (hld_key_point, hld_positions, patrol_has_loop,
+                            patrol_loop, task_polygon)
+    params = task.params or {}
+    points = []
+
+    def add(point):
+        if (isinstance(point, (list, tuple)) and len(point) >= 2
+                and all(isinstance(value, (int, float))
+                        for value in point[:2])):
+            item = [float(point[0]), float(point[1])]
+            if item not in points:
+                points.append(item)
+
+    if task_type == 'T-SEC':
+        for gate in params.get('gates') or []:
+            if isinstance(gate, dict):
+                add(gate.get('point'))
+        add(params.get('intercept_post'))
+        if not points:
+            for point in _edge_midpoints(
+                    task_polygon(task, ('defense_area', 'area', 'sector'))):
+                add(point)
+    elif task_type == 'T-PTL':
+        if patrol_has_loop(task):
+            _area, checkpoints, _cycles = patrol_loop(task)
+            for point in checkpoints:
+                add(point)
+        else:
+            for point in _edge_midpoints(
+                    task_polygon(task, ('patrol_area', 'area'))):
+                add(point)
+    elif task_type == 'T-HLD':
+        add(hld_key_point(task))
+        for item in hld_positions(task):
+            add(item.get('point') if isinstance(item, dict) else item)
+    elif task_type == 'T-RCN':
+        for point in _edge_midpoints(task_polygon(task, ('area',))):
+            add(point)
+    return points
+
+
+def _attach_random_external_events(task, behavior, scenario):
+    from external_events import (asl_external_target, containment_target,
+                                 generate_external_specs, hold_event,
+                                 normalize_random_external_events,
+                                 patrol_target, rcn_target)
+    from interop.demo_defaults import TASK_SENSOR_RADII_M
+    config = normalize_random_external_events(
+        task.params.get('random_external_events'), task.task_id)
+    if not config['enabled']:
+        return []
+    task_type = task.task_type
+    if task_type in ('T-RCN', 'T-PTL') and config['count'] != 1:
+        raise ValueError('%s 的随机外来事件一次仅支持一个目标'
+                         % task.task_id)
+    center, polygon, radius, bounds = _random_event_geometry(
+        task, scenario, task_type)
+    focus_points = _random_event_focus_points(task, task_type)
+    focus_radius = {'T-SEC': 6.0, 'T-PTL': 10.0,
+                    'T-HLD': 12.0, 'T-RCN': 10.0}.get(task_type, 10.0)
+    specs = generate_external_specs(
+        config, job_id=task.task_id, task_type=task_type, center=center,
+        polygon=polygon, region_radius_m=radius, bounds=bounds,
+        focus_points=focus_points, focus_radius_m=focus_radius)
+    if not behavior.get('sensor_radius_mode') and not behavior.get(
+            'sensor_radius_by_class_m'):
+        behavior['sensor_radius_by_class_m'] = dict(TASK_SENSOR_RADII_M)
+    if task_type == 'T-RCN':
+        behavior['tracking_target'] = rcn_target(specs[0])
+    elif task_type == 'T-PTL':
+        behavior['observation_target'] = patrol_target(specs[0])
+    elif task_type == 'T-SEC':
+        behavior['intruders'] = [
+            containment_target(spec) for spec in specs]
+    elif task_type == 'T-HLD':
+        behavior['enemy_events'] = [hold_event(spec) for spec in specs]
+    elif task_type == 'T-ASL':
+        behavior['external_targets'] = [
+            asl_external_target(spec) for spec in specs]
+    return specs
 
 
 def _hld_behavior_params(
@@ -443,6 +594,8 @@ def _asl_job(task: Task, scenario: Scenario) -> Dict[str, Any]:
         counterattack_interval=float(params.get("counterattack_interval", 0.0)),
         target_id=params.get("target_id") or task.task_id,
         object_label=params.get("object_label"),
+        target_type=params.get("target_type"),
+        target_team=params.get("target_team"),
         roe=params.get("roe"),
         collateral_limit=params.get("collateral_limit"),
         positive_id_required=bool(params.get("positive_id_required", False)),
@@ -460,6 +613,7 @@ def _asl_job(task: Task, scenario: Scenario) -> Dict[str, Any]:
                 "target_keepout_polygon", "target_keepout_margin_m"):
         if key in params:
             behavior[key] = params[key]
+    _attach_random_external_events(task, behavior, scenario)
     if (scenario.meta or {}).get("ground_road_mode", "free") == "strict":
         # Ground assault seats are road-projected.  The default station shuffle
         # would immediately push them outside the road and invalidate that
@@ -611,7 +765,12 @@ def to_v2_dict(scenario: Scenario, raw_message: Optional[Dict[str, Any]] = None,
                 for key in patrol_runtime_keys:
                     if key in task.params:
                         behavior[key] = task.params[key]
+        if (behavior is None
+                and (task.params.get('random_external_events') or {})
+                .get('enabled')):
+            behavior = {}
         if behavior is not None:
+            _attach_random_external_events(task, behavior, scenario)
             if task.params.get('_workbench_task'):
                 behavior['_workbench_task'] = True
             # 运行视图的作业参数（非 4.1 契约字段，只给基座行为层读）。
@@ -622,6 +781,26 @@ def to_v2_dict(scenario: Scenario, raw_message: Optional[Dict[str, Any]] = None,
     for task, job in zip(scenario.tasks, jobs):
         if 'sensor_radius_mode' in task.params:
             job.setdefault('_behavior', {})['sensor_radius_mode'] = task.params['sensor_radius_mode']
+        if 'attack_actions' in task.params:
+            if not isinstance(task.params['attack_actions'], list) or not all(
+                    isinstance(a, dict) for a in task.params['attack_actions']):
+                raise ValueError('attack_actions 须为动作对象列表')
+            job['_attack_actions'] = __import__('copy').deepcopy(task.params['attack_actions'])
+            if task.task_type == 'T-ASL' and task.params['attack_actions']:
+                if task.params.get('effect', 'damage') != 'damage':
+                    raise ValueError('attack_actions 当前仅接入突击毁伤效果')
+                job.setdefault('_behavior', {})['external_attack'] = True
+        if 'attack_policy' in task.params:
+            from task_attack_policy import (
+                normalize_attack_policy, validate_policy_actions)
+            policy = normalize_attack_policy(
+                task.params.get('attack_policy'), task.task_id)
+            validate_policy_actions(
+                policy, task.params.get('attack_actions') or [], task.task_id)
+            job['_attack_policy'] = policy
+            if policy.get('enabled'):
+                job.setdefault('_behavior', {})['attack_policy'] = True
+                job.setdefault('_behavior', {})['external_attack'] = True
         if 'sensor_radius_by_class_m' in task.params:
             job.setdefault('_behavior', {})['sensor_radius_by_class_m'] = dict(
                 task.params['sensor_radius_by_class_m'])
@@ -648,6 +827,8 @@ def to_v2_dict(scenario: Scenario, raw_message: Optional[Dict[str, Any]] = None,
             'air_recovery_mode', 'air_hold'
         ),
     }
+    if 'attack_simulation' in (scenario.meta or {}):
+        meta['attack_simulation'] = __import__('copy').deepcopy(scenario.meta['attack_simulation'])
     for task in scenario.tasks:
         relay = task.params.get("relay_target")
         if relay:

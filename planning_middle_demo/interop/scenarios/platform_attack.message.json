@@ -1,0 +1,46 @@
+{
+  "schema_version": "0.3",
+  "message_id": "MSG-PLATFORM-ATTACK-20261218",
+  "issued_at": "2026-11-09T08:00:00Z",
+  "source": "UPPER",
+  "tasks": [
+    {
+      "task_id": "T1",
+      "task_type": "T-RCN",
+      "priority": 1,
+      "target": {
+        "target_list": [
+          [
+            10,
+            0
+          ],
+          [
+            20,
+            0
+          ]
+        ]
+      },
+      "window": {
+        "start_s": 0,
+        "end_s": 500
+      },
+      "required_capabilities": {
+        "RCN": 1
+      },
+      "min_units": 1,
+      "max_units": 2,
+      "params": {
+        "duration_s": 40,
+        "attack_actions": [
+          {
+            "id": "TASK-A1",
+            "attacker": "assigned",
+            "target": "RED-02",
+            "weapon": "upper_missile",
+            "earliest_s": 9
+          }
+        ]
+      }
+    }
+  ]
+}

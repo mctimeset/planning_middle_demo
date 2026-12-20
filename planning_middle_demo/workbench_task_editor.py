@@ -68,6 +68,8 @@ TASK_PARAM_CATALOG = {
     ],
     'T-SEC': [
         dict(key='hold_duration_s', kind='number'),
+        dict(key='identification_wait_s', kind='number',
+             label='封控期满后等待已出场目标识别（秒，0 为按时结束）'),
         dict(key='target_start_mode', kind='text', template='after_control',
              options={'after_control': '封控建立后出场', 'task_clock': '从任务启动计时'},
              hint='红方目标的出场延时从所选事件开始计时。'),
@@ -270,6 +272,17 @@ for _kind,_defaults in TASK_DEFAULTS.items():
             for i,point in enumerate(([0,30],[30,0],[0,-30],[-30,0]))]
     if _kind=='T-ASL':
         for _role in ('scout','assessor'):_defaults['params'][_role]['count']=1
+    _defaults['params']['random_external_events'] = {
+        'enabled': True, 'seed': 0, 'count': 1,
+        'start_delay_s': 20.0, 'interval_s': 30.0,
+        'speed_mps': 4.0, 'standoff_m': 45.0,
+        'penetration_m': 20.0, 'track_duration_s': 15.0,
+        'target_type': 'UGV', 'authorized': False,
+        'compliance': False, 'kind': 'probe',
+    }
+    if _kind in ('T-RCN', 'T-SEC', 'T-PTL', 'T-HLD'):
+        from workbench_attack_defaults import default_attack_policy
+        _defaults['params']['attack_policy'] = default_attack_policy(_defaults)
 for _kind,_entries in TASK_PARAM_CATALOG.items():
     if not any(entry['key'] == 'platform_mix' for entry in _entries):
         _entries.append(dict(key='platform_mix', kind='object',
@@ -280,9 +293,36 @@ for _kind,_entries in TASK_PARAM_CATALOG.items():
 
 # 载荷/传感器/续航/运动性能四类任务约束；所有任务类型共用。
 _COMMON_REQUIREMENTS = [
+    dict(key='attack_actions', kind='object_list', template=[],
+         item=dict(id='', attacker='assigned', target='', weapon='upper_missile', earliest_s=0)),
+    dict(
+        key='attack_policy', kind='object',
+        template={
+            'enabled': False, 'auto': True, 'manual': False,
+            'target_ids': ['@task'], 'weapons': [], 'members': [],
+            'max_actions': 0, 'ammo_budget': 0,
+            'delay_s': 0, 'deadline_s': 0,
+            'damage_per_hit': 0, 'damage_threshold': 0,
+            'target_priority': 'listed',
+            'weapon_selection': 'efficient',
+            'engagement_order': 'target_first',
+            'stop_on_target_destroyed': False,
+            'stop_on_ammo_exhausted': True,
+            'stop_when_task_effect_achieved': True,
+        }),
     dict(key='sensor_radius_by_class_m', kind='object',
          template={'UGV': 35, 'TANK': 35, 'PLANE': 35, 'QUAV': 35},
          label='本任务有效感知半径覆盖值（米）'),
+    dict(key='random_external_events', kind='object',
+         template={
+             'enabled': False, 'seed': 0, 'count': 1,
+             'start_delay_s': 20.0, 'interval_s': 30.0,
+             'speed_mps': 4.0, 'standoff_m': 45.0,
+             'penetration_m': 80.0, 'track_duration_s': 15.0,
+             'target_type': 'UGV', 'authorized': False,
+             'compliance': False, 'kind': 'probe',
+         },
+         label='随机外来事件'),
     dict(key='payload_required_kg', kind='number'),
     dict(key='sensor_required', kind='object',
          template={'type': 'eo', 'min_range_m': 1000.0,
@@ -306,6 +346,27 @@ TASK_PARAM_CATALOG['T-HLD'].append(dict(
 # Labels for every parameter key the editor can render, including nested item
 # keys. Unknown keys fall back to the raw key name in the front-end.
 PARAM_LABELS = {
+    'attack_actions': '任务攻击动作', 'attacker': '发起平台（assigned 为在任务成员中选择）',
+    'weapon': '装备键', 'earliest_s': '最早执行时间（仿真秒）',
+    'attack_policy': '任务攻击策略',
+    'auto': '允许自动调度',
+    'manual': '允许手动攻击本任务原目标',
+    'target_ids': '候选目标（@task 表示本任务原目标）',
+    'weapons': '允许装备键',
+    'members': '限定执行成员（空为全部实际成员）',
+    'max_actions': '最多攻击动作数（0 为不另限）',
+    'ammo_budget': '弹药配额（0 为按实际库存）',
+    'delay_s': '任务运行后延迟（秒）',
+    'deadline_s': '策略截止（秒，0 为无截止）',
+    'damage_per_hit': '单次命中伤害（0 为按目标默认）',
+    'damage_threshold': '完成阈值：剩余耐久不高于（0 为必须损毁）',
+    'target_priority': '目标优先级（listed/closest/weakest）',
+    'weapon_selection': '自动选武器策略（efficient/reliable/economical）',
+    'engagement_order': '目标/武器/平台组合顺序',
+    'stop_on_target_destroyed': '目标损毁后停止',
+    'stop_on_ammo_exhausted': '无可用弹药后停止',
+    'stop_when_task_effect_achieved': '任务效果达成后停止',
+    'target_type': '目标类型（UGV/TANK/PLANE/QUAV/building/point）',
     # 通用 / 侦察
     'duration_s': '作业时长（秒）',
     'hold_duration_s': '坚守时长（秒）',
@@ -525,6 +586,9 @@ def _catalog_entry(spec):
 
 
 def editor_task_types():
+    from attack_simulation import defaults
+    equipment = {kind: list(profile['weapons'])
+                 for kind, profile in defaults()['platforms'].items()}
     from workbench_target_editor import editor_targets
     from interop.cost import preset_for,TASK_WEIGHT_KEYS,TASK_WEIGHT_PRESETS
 
@@ -537,6 +601,8 @@ def editor_task_types():
             demo = recon_completion_task(demo)
         demo = fleet_task_defaults(demo)
         demo = fit_new_task_area_defaults(demo)
+        from workbench_attack_defaults import apply_workbench_attack_defaults
+        demo = apply_workbench_attack_defaults({'tasks': [demo]})['tasks'][0]
         demo.pop('description', None)
         params = demo['params']
         for pin in ('start_units', 'air_unit', 'scout_unit', 'assessor_unit'):
@@ -553,6 +619,7 @@ def editor_task_types():
         elif key == 'T-SEC':
             params['target_start_mode'] = 'after_control'
         types[key] = {
+            'attack_equipment': equipment,
             'label': TASK_TYPE_LABELS[key],
             'target': deepcopy(EDITOR_TASK_GEOMETRY[key]),
             'params': [_catalog_entry(spec) for spec in TASK_PARAM_CATALOG[key]],

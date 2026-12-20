@@ -150,6 +150,13 @@ class LiveRun:
                       behavior=fleet._behavior_on(),
                       **{key: self.config[key] for key in ('mode', 'motion')
                          if key in self.config})
+        attack_runtime = getattr(fleet, 'attack_runtime', None)
+        if attack_runtime:
+            report['attacks'] = attack_runtime.report(include_geometry=False)
+            geometry_file = self.directory / '.live_attack_geometry.json'
+            if not geometry_file.exists():
+                write_json(geometry_file, dict(obstacles=attack_runtime.sim.obstacles,
+                                              info=attack_runtime.geometry_info), compact=True)
         return dict(config=config, paused=self.paused, stopping=self.stop_requested, revision=self.revision,
                     report=report, scene_jobs=self.scenario['jobs'],
                     audit_count=self.audit_count,
@@ -174,6 +181,14 @@ class LiveRun:
             raise ValueError('本轮最多可包含 50 项任务')
         if not isinstance(units, list) or not all(isinstance(u, dict) for u in units):
             raise ValueError('平台配置格式无效')
+        runtime = getattr(fleet, 'attack_runtime', None)
+        if runtime:
+            for unit in units:
+                entity = runtime.sim.entities.get(runtime.resolve_id(unit.get('unit_id')))
+                if entity and entity['id'] not in runtime.managed:
+                    raise ValueError('受控平台编号不能与脚本实体重复')
+                if entity and entity['state'] == 'destroyed' and unit.get('status') == 'READY':
+                    raise ValueError('已损毁平台在本轮不能恢复待命')
         if not all(is_editable_task(t) for t in tasks):
             raise ValueError('实时编辑支持五类演示任务')
         if 'targets' in payload:
@@ -476,6 +491,11 @@ class LiveRun:
                         self.stop_requested = True
                         self.paused = False
                         self.paused_sim_s = None
+                    elif request['action'] == 'attack':
+                        runtime = getattr(fleet, 'attack_runtime', None)
+                        if runtime is None:
+                            raise ValueError('本轮未配置平台攻击场景')
+                        runtime.enqueue(dict(request['request'], source='manual'))
                     else:
                         self._apply(request, core, fleet, now)
                 except (ValueError, TypeError, KeyError, OverflowError) as exc:

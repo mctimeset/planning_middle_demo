@@ -1,0 +1,45 @@
+{
+  "url": "http://127.0.0.1:8906/",
+  "defaults": {
+    "summary": "自动攻击 · 本任务合规目标/列表顺序 · 自动高效选弹/实际任务成员/目标优先 · 动作不限 · 按实际库存 · 默认伤害/损毁完成 · 立即启动，不设截止",
+    "status": "只处置符合封控规则的未授权目标。警告后撤离与命中分开记录。",
+    "detailsOpen": true,
+    "max_actions": "0",
+    "ammo_budget": "0",
+    "damage_per_hit": "0",
+    "damage_threshold": "0",
+    "delay_s": "0",
+    "deadline_s": "0",
+    "target_priority": "listed",
+    "weapon_selection": "efficient",
+    "engagement_order": "target_first"
+  },
+  "custom": {
+    "summary": "自动攻击 · 本任务合规目标/最近优先 · 自动可靠选弹/实际任务成员/平台优先 · 动作不限 · 弹药配额 20 · 单次伤害 60/剩余耐久 ≤ 100 · 5 秒后启动，总截止 60 秒",
+    "status": "只处置符合封控规则的未授权目标。警告后撤离与命中分开记录。",
+    "detailsOpen": true,
+    "max_actions": "0",
+    "ammo_budget": "20",
+    "damage_per_hit": "60",
+    "damage_threshold": "100",
+    "delay_s": "5",
+    "deadline_s": "60",
+    "target_priority": "closest",
+    "weapon_selection": "reliable",
+    "engagement_order": "member_first"
+  },
+  "restored": {
+    "summary": "自动攻击 · 本任务合规目标/列表顺序 · 自动高效选弹/实际任务成员/目标优先 · 动作不限 · 按实际库存 · 默认伤害/损毁完成 · 立即启动，不设截止",
+    "status": "只处置符合封控规则的未授权目标。警告后撤离与命中分开记录。",
+    "detailsOpen": true,
+    "max_actions": "0",
+    "ammo_budget": "0",
+    "damage_per_hit": "0",
+    "damage_threshold": "0",
+    "delay_s": "0",
+    "deadline_s": "0",
+    "target_priority": "listed",
+    "weapon_selection": "efficient",
+    "engagement_order": "target_first"
+  }
+}

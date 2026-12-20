@@ -46,6 +46,19 @@ def inputs(kind='QUAV', remaining=None):
 
 
 class ProfileContractTests(unittest.TestCase):
+    def test_class_name_and_platform_object_use_same_certified_route(self):
+        message, formation = inputs('UGV')
+        formation['meta']['ground_turn_clearance'] = True
+        formation['constraints'] = [dict(type='no_go', applies_to='ground',
+            area={'polygon': [[0, 0], [10, 0], [10, 10], [0, 10]]})]
+        scene = parse_message(message, formation)
+        router = Router(scene, [])
+        expected = router.route((-20, 5), (30, 5), platform=scene.platforms[0])
+        actual = router.route((-20, 5), (30, 5), platform='UGV')
+        self.assertEqual([tuple(p) for p in actual.path], [tuple(p) for p in expected.path])
+        self.assertTrue(all(router.profile_segment_free(a, b, 'UGV')
+                            for a, b in zip(actual.path, actual.path[1:])))
+
     def test_quad_range_contract(self):
         from interop.platform_profiles import motion_spec_for
         spec=motion_spec_for('QUAV')

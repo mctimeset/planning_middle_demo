@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "friendly_fire": false,
+  "history_s": 10,
+  "cooldown_s": 1,
+  "effect_delay_s": 1,
+  "building_damage": 25,
+  "platforms": {
+    "TANK": {
+      "range_m": 60,
+      "sensor_range_m": 180,
+      "weapons": {
+        "missile": {
+          "cost": 1,
+          "initial_count": 10,
+          "probability": 0.6
+        },
+        "assault_shell": {
+          "cost": 1,
+          "initial_count": 10,
+          "probability": 0.6
+        },
+        "machine_gun": {
+          "cost": 10,
+          "initial_count": 300,
+          "probability": 0.4
+        },
+        "grenade": {
+          "cost": 1,
+          "initial_count": 10,
+          "probability": 0.6
+        },
+        "heat_shell": {
+          "cost": 1,
+          "initial_count": 10,
+          "probability": 0.6
+        },
+        "ap_shell": {
+          "cost": 1,
+          "initial_count": 10,
+          "probability": 0.6
+        },
+        "smoke_left": {
+          "cost": 1,
+          "initial_count": 4,
+          "effect": "smoke"
+        },
+        "smoke_right": {
+          "cost": 1,
+          "initial_count": 4,
+          "effect": "smoke"
+        }
+      }
+    },
+    "UGV": {
+      "range_m": 40,
+      "sensor_range_m": 120,
+      "weapons": {
+        "upper_missile": {
+          "cost": 1,
+          "initial_count": 5,
+          "probability": 0.6
+        },
+        "lower_missile": {
+          "cost": 1,
+          "initial_count": 5,
+          "probability": 0.6
+        },
+        "right_rocket": {
+          "cost": 1,
+          "initial_count": 5,
+          "probability": 0.6
+        },
+        "left_rocket": {
+          "cost": 1,
+          "initial_count": 5,
+          "probability": 0.6
+        },
+        "machine_gun": {
+          "cost": 10,
+          "initial_count": 250,
+          "probability": 0.4
+        }
+      }
+    },
+    "PLANE": {
+      "range_m": 150,
+      "sensor_range_m": 400,
+      "weapons": {
+        "tracking_left": {
+          "cost": 1,
+          "initial_count": 2,
+          "probability": 0.7
+        },
+        "tracking_right": {
+          "cost": 1,
+          "initial_count": 2,
+          "probability": 0.7
+        }
+      }
+    },
+    "QUAV": {
+      "range_m": 0,
+      "sensor_range_m": 260,
+      "weapons": {}
+    }
+  },
+  "permissions": {
+    "TANK": [
+      "TANK",
+      "UGV",
+      "PLANE",
+      "QUAV",
+      "building",
+      "point"
+    ],
+    "UGV": [
+      "TANK",
+      "UGV",
+      "PLANE",
+      "QUAV",
+      "building",
+      "point"
+    ],
+    "PLANE": [
+      "TANK",
+      "UGV",
+      "PLANE",
+      "QUAV",
+      "building",
+      "point"
+    ],
+    "QUAV": []
+  }
+}

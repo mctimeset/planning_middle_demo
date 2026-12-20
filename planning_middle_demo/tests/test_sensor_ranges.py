@@ -309,8 +309,9 @@ class SensorInheritanceTests(unittest.TestCase):
         first = fleet_task_defaults(point_task())
         second = fleet_task_defaults(point_task())
         first['params']['sensor_radius_by_class_m']['UGV'] = 1
-        self.assertEqual(second['params']['sensor_radius_by_class_m']['UGV'], 50)
-        self.assertEqual(TASK_SENSOR_RADII_M['UGV'], 50)
+        self.assertEqual(
+            second['params']['sensor_radius_by_class_m']['UGV'],
+            TASK_SENSOR_RADII_M['UGV'])
 
 
     def test_real_dispatch_delivers_sensor_limit_into_runtime_and_replay(self):

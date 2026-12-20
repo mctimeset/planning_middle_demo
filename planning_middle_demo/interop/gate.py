@@ -249,7 +249,21 @@ def gate_platform(platform: Platform, subtask: Subtask,
     # or assessment post); the objective point itself remains subject to the
     # parent-task NO_GO check in Planner.invalid_tasks.
     derived_asl_post = subtask.task_type == "T-ASL"
-    if (target_inside_no_go(subtask.target, scenario.constraints, obstacle_index)
+    # Apply the same domain/height rules as the router to concrete stations.
+    key = (id(scenario.constraints), platform.is_air, float(platform.altitude_m))
+    scoped = getattr(scenario, '_gate_scoped_obstacles', None)
+    if scoped is None:
+        scoped = scenario._gate_scoped_obstacles = {}
+    if key not in scoped:
+        constraints = [z for z in scenario.constraints if not (
+            z.get('type') == 'no_go' and (
+                (platform.is_air and z.get('applies_to', 'ground') == 'ground')
+                or (not platform.is_air and z.get('applies_to', 'ground') == 'air')
+                or (platform.is_air and z.get('applies_to', 'ground') == 'all'
+                    and z.get('height_m') is not None and platform.altitude_m > z['height_m'])))]
+        scoped[key] = (constraints, prepare_no_go(constraints))
+    constraints, scoped_index = scoped[key]
+    if (target_inside_no_go(subtask.target, constraints, scoped_index)
             and not derived_asl_post):
         return False, "NO_GO", "任务目标位于禁入区"
     return True, "OK", ""
