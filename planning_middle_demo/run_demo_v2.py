@@ -220,7 +220,9 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
     reserve_unplanned = getattr(planner, "reserve_unplanned", None)
     attack_runtime = None
     if ((scenario.get('_meta') or {}).get('attack_simulation') is not None
-            or any(j.get('_attack_actions') for j in scenario['jobs'])):
+            or any(j.get('_attack_actions') for j in scenario['jobs'])
+            or any((j.get('_attack_policy') or {}).get('enabled')
+                   for j in scenario['jobs'])):
         from attack_runtime import RuntimeAttacks
         attack_runtime = fleet.attack_runtime = RuntimeAttacks(scenario, core, fleet)
 
@@ -265,8 +267,6 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
             attack_runtime.begin_tick(core, fleet, now)
         for event in fleet.poll(now):
             core.receive(event, now)
-        if attack_runtime:
-            attack_runtime.after_poll(core, fleet, now)
         # 到位后行为事件：行为层的 checkpoint_visited/cycle_completed/phase 等
         # 不经过 coordinator 的反馈校验通道，直接作为审计事件追加，
         # 供工作台回放展示"到位后按任务类型行动"的细分阶段。
@@ -275,6 +275,8 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
             core.audit.append(row)
             if observe_event:
                 observe_event(core, row)
+        if attack_runtime:
+            attack_runtime.after_poll(core, fleet, now)
         relay_sample = fleet.relay_sample(now)
         if relay_sample:
             core.audit.append(dict(kind="behavior_event", sim_s=now, event=relay_sample))

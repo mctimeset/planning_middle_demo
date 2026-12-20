@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const names={missile:'导弹',assault_shell:'攻坚弹',machine_gun:'机枪',grenade:'榴弹',heat_shell:'破甲弹',ap_shell:'穿甲弹',smoke_left:'左烟雾弹',smoke_right:'右烟雾弹',upper_missile:'上导弹',lower_missile:'下导弹',left_rocket:'左火箭弹',right_rocket:'右火箭弹',tracking_left:'左跟踪导弹',tracking_right:'右跟踪导弹'};
 const kinds={TANK:'坦克',UGV:'无人车',PLANE:'固定翼',QUAV:'多旋翼',building:'建筑',point:'固定点'};
-const reasons={attacker_unavailable:'平台已停用或不可用',weapon_unavailable:'平台未配置此装备',flight_phase:'当前飞行阶段不允许动作',cooldown:'动作尚未恢复',no_ammo:'弹药已耗尽',target_unavailable:'目标已停用或不存在',self_target:'不能选择自身',same_team:'本场景禁止同阵营攻击',permission_denied:'场景未允许此类对象',not_visible:'目标当前不可见',out_of_range:'目标超出攻击范围',not_task_member:'发起方不是当前任务成员',task_terminal:'任务已结束',target_destroyed:'目标已损毁'};
+const reasons={attacker_unavailable:'平台已停用或不可用',weapon_unavailable:'平台未配置此装备',flight_phase:'当前飞行阶段不允许动作',cooldown:'动作尚未恢复',no_ammo:'弹药已耗尽',target_unavailable:'目标已停用或不存在',self_target:'不能选择自身',same_team:'本场景禁止同阵营攻击',permission_denied:'场景未允许此类对象',not_visible:'目标当前不可见',out_of_range:'目标超出攻击范围',not_task_member:'发起方不是当前任务成员',task_terminal:'任务已结束',target_destroyed:'目标已损毁',ammo_budget_exceeded:'超过弹药配额',ammo_budget_reached:'达到弹药配额'};
 const state={attacks:null,view:[],snapshot:null,process:null,loading:false,posting:false,preview:null,previewId:0,localRequest:null,retry:null,geometry:[],geometryKey:'',geometrySerial:0,camera:{x:0,y:0,span:240},mapHits:[]};
 const fmt=(v,n=1)=>Number.isFinite(v)?Number(v).toFixed(n):'—';
 const reason=v=>reasons[v]||v||'';
@@ -32,11 +32,11 @@ async function preview(){
 function renderObjects(){
   $('platforms').replaceChildren(...[actor(),target()].filter(Boolean).map(e=>{const row=node('div',null,'object-row');row.append(node('b',e.id),node('small',`${e.state==='destroyed'?'损毁停用':e.visibility==='lost'?'观测已丢失':'正常'} · ${kinds[e.kind||e.category]||'对象'}`),node('small',`位置 ${fmt(e.position[0])}, ${fmt(e.position[1])}, ${fmt(e.position[2])} m`));if(e.last_seen!=null)row.append(node('small','最后观测 '+fmt(e.last_seen)+' s'));return row}));
 }
-function eventText(e){return ({attack_fired:'攻击动作已执行',attack_resolved:e.hit?'命中':'未命中',entity_destroyed:'目标损毁停用',attack_rejected:'请求未执行',attack_cancelled:'动作已取消',attack_waiting:'等待执行条件',smoke_deployed:'烟雾动作已执行',building_damaged:'建筑耐久变化'})[e.kind]||e.kind;}
+function eventText(e){return ({attack_fired:'攻击动作已执行',attack_resolved:e.hit?'命中':'未命中',entity_damaged:'目标耐久变化',entity_destroyed:'目标损毁停用',attack_rejected:'请求未执行',attack_cancelled:'动作已取消',attack_waiting:'等待执行条件',smoke_deployed:'烟雾动作已执行',building_damaged:'建筑耐久变化'})[e.kind]||e.kind;}
 function renderEvents(){
   const all=state.attacks?.events||[],show=$('view').value==='global'?all:all.filter(e=>e.attacker===$('attacker').value);
   $('events-note').textContent=$('view').value==='global'?'全局诊断事件，按仿真时间记录。':'只显示选中平台自身的动作记录。';
-  $('events').replaceChildren(...show.slice(-12).reverse().map(e=>{const li=node('li'),text=node('div');text.append(node('span',eventText(e)),node('small',`${e.attacker||''}${e.target?' → '+e.target:''} ${e.weapon?'· '+(names[e.weapon]||e.weapon):''}${e.reason?' · '+reason(e.reason):''}`));li.append(node('time',fmt(e.time)+' s'),text);return li}));
+  $('events').replaceChildren(...show.slice(-12).reverse().map(e=>{const li=node('li'),text=node('div');text.append(node('span',eventText(e)),node('small',`${e.attacker||''}${e.target?' → '+e.target:''} ${e.weapon?'· '+(names[e.weapon]||e.weapon):''}${e.damage!=null?' · 伤害 '+fmt(e.damage,0):''}${e.durability!=null?' · 剩余耐久 '+fmt(e.durability,0):''}${e.reason?' · '+reason(e.reason):''}`));li.append(node('time',fmt(e.time)+' s'),text);return li}));
   if(!state.localRequest)return;
   const last=all.filter(e=>e.action_id===state.localRequest.id).at(-1);let text='动作已排队，等待下一仿真步';
   if(last?.kind==='attack_rejected')text='未执行，不消耗弹药 · '+reason(last.reason);

@@ -431,6 +431,69 @@ def _normalize_task_requirements(task: Dict[str, Any], task_id: str) -> None:
         params["motion_required"] = normalized
 
 
+def _validate_task_attack_contract(task: Dict[str, Any]) -> None:
+    task_id = task["task_id"]
+    params = task["params"]
+    if task.get("task_type") == "T-SEC" and "identification_wait_s" in params:
+        field = "%s.params.identification_wait_s" % task_id
+        if _number(params["identification_wait_s"], field) < 0:
+            raise WireError(field + " 不能为负")
+    actions = params.get("attack_actions")
+    if actions is not None:
+        if not isinstance(actions, list) or any(
+                not isinstance(item, dict) for item in actions):
+            raise WireError("%s.params.attack_actions 须为动作对象列表" % task_id)
+    if "attack_policy" in params:
+        from task_attack_policy import (
+            normalize_attack_policy, validate_policy_actions)
+        try:
+            policy = normalize_attack_policy(
+                params.get("attack_policy"), task_id)
+            validate_policy_actions(policy, actions or [], task_id)
+        except ValueError as exc:
+            raise WireError(str(exc)) from None
+        params["attack_policy"] = policy
+    if "random_external_events" in params:
+        from external_events import normalize_random_external_events
+        try:
+            external = normalize_random_external_events(
+                params.get("random_external_events"), task_id)
+        except ValueError as exc:
+            raise WireError(str(exc)) from None
+        if (external['enabled']
+                and task.get("task_type") in ("T-RCN", "T-PTL")
+                and external['count'] != 1):
+            raise WireError(
+                "%s 的随机外来事件一次仅支持一个目标" % task_id)
+        params["random_external_events"] = external
+        if (external['enabled']
+                and "sensor_radius_mode" not in params
+                and "sensor_radius_by_class_m" not in params):
+            from .demo_defaults import TASK_SENSOR_RADII_M
+            params["sensor_radius_by_class_m"] = dict(TASK_SENSOR_RADII_M)
+    from target_registry import normalize_target_type
+    target_specs = [
+        params.get("tracking_target"), params.get("relay_target"),
+        params.get("observation_target"),
+    ]
+    target_specs.extend(params.get("intruders") or [])
+    target_specs.extend(params.get("enemy_events") or [])
+    for spec in target_specs:
+        if isinstance(spec, dict) and spec.get("target_type") not in (None, ""):
+            try:
+                spec["target_type"] = normalize_target_type(spec["target_type"])
+            except ValueError as exc:
+                raise WireError("%s.params 目标类型无效: %s"
+                                % (task_id, exc)) from None
+    if params.get("target_type") not in (None, ""):
+        try:
+            params["target_type"] = normalize_target_type(
+                params["target_type"])
+        except ValueError as exc:
+            raise WireError("%s.params.target_type 无效: %s"
+                            % (task_id, exc)) from None
+
+
 def _normalize_task(raw: Any, index: int) -> Dict[str, Any]:
     if not isinstance(raw, dict):
         raise WireError("tasks[%d] 必须是对象" % index)
@@ -499,6 +562,7 @@ def _normalize_task(raw: Any, index: int) -> Dict[str, Any]:
         })
     if task["task_type"] == "T-ASL":
         _validate_asl(task)
+    _validate_task_attack_contract(task)
     depends = task.get("depends_on", [])
     if not isinstance(depends, list) or any(not isinstance(d, str) for d in depends):
         raise WireError("%s.depends_on/prerequisites 必须是字符串数组" % task_id)

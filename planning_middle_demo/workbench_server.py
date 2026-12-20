@@ -204,7 +204,9 @@ def interop_inputs_for(scenario_key):
             message, formation = recon_completion_inputs(message, formation)
         if scenario_key in ('interop_recon','interop_patrol','interop_containment','interop_hold','interop_asl'):
             from interop.demo_defaults import platform_contract_inputs
-            return platform_contract_inputs(message, formation)
+            message, formation = platform_contract_inputs(message, formation)
+            from workbench_attack_defaults import apply_workbench_attack_defaults
+            return apply_workbench_attack_defaults(message), formation
         return message, formation
     bundle = _BENCHMARK_SUITE.get(scenario_key)
     if bundle is None:

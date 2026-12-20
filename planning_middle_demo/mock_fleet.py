@@ -132,9 +132,16 @@ class RelayTarget:
         self.spec = spec
         self.started_at = None
         self.containment = None
+        self.frozen_position = None
         self.travel_s = math.dist(spec["start"], spec["goal"]) / spec["speed_mps"]
 
+    def freeze(self, position=None):
+        self.frozen_position = (list(position) if position is not None
+                                else list(self.position(0.0)))
+
     def position(self, now):
+        if self.frozen_position is not None:
+            return list(self.frozen_position)
         if self.containment is not None:
             return list(self.containment.pos)
         fraction = min(1.0, max(0.0, now - self.started_at) / self.travel_s)

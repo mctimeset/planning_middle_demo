@@ -8,7 +8,7 @@
   "platforms": {
     "TANK": {
       "range_m": 60,
-      "sensor_range_m": 80,
+      "sensor_range_m": 180,
       "weapons": {
         "missile": {
           "cost": 1,
@@ -54,7 +54,7 @@
     },
     "UGV": {
       "range_m": 40,
-      "sensor_range_m": 50,
+      "sensor_range_m": 120,
       "weapons": {
         "upper_missile": {
           "cost": 1,
@@ -85,7 +85,7 @@
     },
     "PLANE": {
       "range_m": 150,
-      "sensor_range_m": 200,
+      "sensor_range_m": 400,
       "weapons": {
         "tracking_left": {
           "cost": 1,
@@ -101,7 +101,7 @@
     },
     "QUAV": {
       "range_m": 0,
-      "sensor_range_m": 100,
+      "sensor_range_m": 260,
       "weapons": {}
     }
   },

@@ -29,25 +29,9 @@ class AttackSimulation:
         self.config = deepcopy(config if config is not None else defaults())
         self.entities = {}
         for raw in entities:
-            e = deepcopy(raw)
-            if not isinstance(e.get('id'), str) or not e['id'] or e['id'] in self.entities:
+            e = self._normalize_entity(raw)
+            if e['id'] in self.entities:
                 raise ValueError('实体编号为空或重复')
-            e.setdefault('category', 'platform')
-            e.setdefault('state', 'normal')
-            e.setdefault('phase', 'mission')
-            e.setdefault('inventory', {})
-            if e['category'] not in ('platform', 'building', 'point') or e['state'] not in ('normal', 'destroyed', 'unavailable'):
-                raise ValueError('实体类别或状态无效')
-            if e['category'] == 'platform' and e.get('kind') not in self.config['platforms']:
-                raise ValueError('平台类别无效')
-            for count in e['inventory'].values():
-                if type(count) is not int or count < 0:
-                    raise ValueError('库存须为非负整数')
-            self.position(e['position'])
-            if not isinstance(e.get('team'), str) or not e['team']:
-                raise ValueError('实体阵营必填')
-            if e['category'] == 'building':
-                e['durability'] = finite(e.get('durability', 100), '耐久度')
             self.entities[e['id']] = e
         self.obstacles = deepcopy(list(obstacles))
         self.seed = str(seed)
@@ -59,6 +43,45 @@ class AttackSimulation:
         self.observations = {}
         self._validate_config()
         self.observe()
+
+    def _normalize_entity(self, raw):
+        e = deepcopy(raw)
+        if not isinstance(e.get('id'), str) or not e['id']:
+            raise ValueError('实体编号为空或重复')
+        e.setdefault('category', 'platform')
+        e.setdefault('state', 'normal')
+        e.setdefault('phase', 'mission')
+        e.setdefault('inventory', {})
+        e.setdefault('present', True)
+        if (e['category'] not in ('platform', 'building', 'point')
+                or e['state'] not in ('normal', 'destroyed', 'unavailable')
+                or not isinstance(e['present'], bool)):
+            raise ValueError('实体类别、状态或在场标记无效')
+        if e['category'] == 'platform' and e.get('kind') not in self.config['platforms']:
+            raise ValueError('平台类别无效')
+        for count in e['inventory'].values():
+            if type(count) is not int or count < 0:
+                raise ValueError('库存须为非负整数')
+        self.position(e['position'])
+        if not isinstance(e.get('team'), str) or not e['team']:
+            raise ValueError('实体阵营必填')
+        if e['category'] in ('platform', 'building'):
+            e['durability'] = finite(e.get('durability', 100), '耐久度')
+            e['damage_per_hit'] = finite(
+                e.get('damage_per_hit',
+                      self.config['building_damage']
+                      if e['category'] == 'building' else 100),
+                '单次命中损耗')
+        return e
+
+    def add_entity(self, raw):
+        """Register a scene target while preserving one identity per run."""
+        e = self._normalize_entity(raw)
+        if e['id'] in self.entities:
+            raise ValueError('实体编号重复: %s' % e['id'])
+        self.entities[e['id']] = e
+        self.observe()
+        return deepcopy(e)
 
     @staticmethod
     def position(value):
@@ -118,7 +141,9 @@ class AttackSimulation:
 
     def visible(self, observer, target):
         return (observer['state'] == 'normal'
+                and observer.get('present', True)
                 and observer.get('category') == 'platform'
+                and target.get('present', True)
                 and math.dist(observer['position'], target['position']) <= self.profile(observer).get('sensor_range_m', 0)
                 and self.line_visible(observer, target))
 
@@ -171,6 +196,11 @@ class AttackSimulation:
         e['position'] = list(self.position(position))
         self.observe()
 
+    def set_present(self, entity_id, present):
+        e = self.entities[entity_id]
+        e['present'] = bool(present)
+        self.observe()
+
     def check(self, attacker_id, target_id, weapon_key):
         a, b = self.entities.get(attacker_id), self.entities.get(target_id)
         if not a or a['state'] != 'normal':
@@ -186,7 +216,7 @@ class AttackSimulation:
             return 'no_ammo'
         if w.get('effect') == 'smoke':
             return None
-        if not b or b['state'] != 'normal':
+        if not b or b['state'] != 'normal' or not b.get('present', True):
             return 'target_unavailable'
         if a['id'] == b['id']:
             return 'self_target'
@@ -241,6 +271,11 @@ class AttackSimulation:
             raise ValueError('指令编号必填')
         if req.get('source') not in ('manual', 'task'):
             raise ValueError('动作来源无效')
+        damage = req.get('damage')
+        if damage is not None:
+            damage = finite(damage, '本次命中伤害')
+            if damage <= 0:
+                raise ValueError('本次命中伤害须大于0')
         if rid in self.requests:
             saved = self.requests[rid]
             if saved['request'] != req:
@@ -253,6 +288,7 @@ class AttackSimulation:
                                weapon=req.get('weapon'), source=req['source'])
         else:
             a = self.entities[req['attacker']]
+            target = self.entities.get(req['target'])
             key = req['weapon']
             w = self.profile(a)['weapons'][key]
             cost = min(a['inventory'][key], w['cost'])
@@ -268,7 +304,13 @@ class AttackSimulation:
                 draw = (int.from_bytes(hashlib.sha256(token).digest()[:8], 'big') >> 11) / 2**53
                 self.pending.append(dict(action_id=rid, attacker=a['id'], target=req['target'],
                                          weapon=key, due=self.time + self.config['effect_delay_s'],
-                                         probability=w['probability'], draw=draw))
+                                         probability=w['probability'], draw=draw,
+                                         damage=(damage if damage is not None else
+                                                 target.get(
+                                                     'damage_per_hit',
+                                                     self.config['building_damage']
+                                                     if target['category'] == 'building'
+                                                     else 100))))
         self.requests[rid] = dict(request=req, result=deepcopy(result))
         return deepcopy(result)
 
@@ -287,12 +329,20 @@ class AttackSimulation:
             self.emit('attack_resolved', **p, hit=hit, target_already_destroyed=already,
                       target_unavailable=unavailable)
             if hit and not already and not unavailable:
-                if target['category'] == 'building':
-                    target['durability'] = max(0, target['durability'] - self.config['building_damage'])
-                    self.emit('building_damaged', target=target['id'], durability=target['durability'], action_id=p['action_id'])
+                if target['category'] in ('platform', 'building'):
+                    target['durability'] = max(
+                        0, target['durability'] - float(p['damage']))
+                    self.emit(
+                        'building_damaged'
+                        if target['category'] == 'building' else 'entity_damaged',
+                        target=target['id'], durability=target['durability'],
+                        damage=float(p['damage']), action_id=p['action_id'],
+                        attacker=p['attacker'])
                     if target['durability'] > 0:
                         continue
                 if target['category'] == 'point':
+                    self.emit('point_effect', target=target['id'],
+                              action_id=p['action_id'], attacker=p['attacker'])
                     continue
                 target['state'] = 'destroyed'
                 self.emit('entity_destroyed', target=target['id'], action_id=p['action_id'],

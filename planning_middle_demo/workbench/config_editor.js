@@ -282,9 +282,14 @@
           render();
         };
         head.append(name, remove);
-        const inner = objectControl(item && typeof item === 'object' && !Array.isArray(item) ? item : {});
+        const data = item && typeof item === 'object' && !Array.isArray(item) ? item : {};
+        const inner = objectControl(spec.key === 'enemy_events' ? {target_type:'', ...data} : data);
         card.append(head, inner.el);
-        return {el: card, get: inner.get};
+        return {el: card, get: () => {
+          const result = inner.get();
+          if (spec.key === 'enemy_events' && !result.target_type && !('target_type' in data)) delete result.target_type;
+          return result;
+        }};
       });
       list.append(...nodes.map(node => node.el));
     }
@@ -374,7 +379,626 @@
     };
   }
 
+  const attackTypes = {'': '未指定', UGV: '无人车 · UGV', TANK: '坦克 · TANK',
+    PLANE: '固定翼 · PLANE', QUAV: '四旋翼 · QUAV', building: '建筑', point: '固定点'};
+
+  function policySection(title, description) {
+    const el = document.createElement('section');
+    el.className = 'policy-section';
+    const head = document.createElement('div');
+    head.className = 'policy-section-head';
+    const heading = document.createElement('strong');
+    heading.textContent = title;
+    const help = document.createElement('span');
+    help.textContent = description;
+    head.append(heading, help);
+    const body = document.createElement('div');
+    body.className = 'policy-section-body';
+    el.append(head, body);
+    return {el, body};
+  }
+
+  function policyToggle(label, description, checked) {
+    const el = document.createElement('label');
+    el.className = 'policy-toggle';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = Boolean(checked);
+    const copy = document.createElement('span');
+    const title = document.createElement('strong');
+    title.textContent = label;
+    const help = document.createElement('small');
+    help.textContent = description;
+    copy.append(title, help);
+    el.append(input, copy);
+    return {
+      el, input,
+      get: () => input.checked,
+      set: value => { input.checked = Boolean(value); }
+    };
+  }
+
+  // Ordered selections retain runtime priority, including after reopening a draft.
+  function attackChoices(key, label, initial, choices, emptyText) {
+    const values = [...(Array.isArray(initial) ? initial : [])];
+    const el = document.createElement('div');
+    el.className = 'policy-choices';
+    const add = selectRow(label, '', {});
+    add.input.dataset.policy = key;
+    add.input.setAttribute('aria-label', '添加' + label);
+    const list = document.createElement('div');
+    list.className = 'policy-order-list';
+    list.setAttribute('role', 'list');
+    el.append(add.el, list);
+    const changed = () => {
+      refresh();
+      el.dispatchEvent(new Event('change', {bubbles:true}));
+    };
+    function refresh() {
+      const options = choices();
+      add.input.replaceChildren(new Option('＋ 添加' + label + '（追加到末尾）', ''),
+        ...Object.entries(options).filter(([id]) => !values.includes(id))
+          .map(([id, text]) => new Option(text, id)));
+      if (!values.length) {
+        const empty = document.createElement('div');
+        empty.className = 'policy-empty';
+        empty.textContent = emptyText;
+        list.replaceChildren(empty);
+        return;
+      }
+      list.replaceChildren(...values.map((id, index) => {
+        const item = document.createElement('div');
+        item.className = 'policy-order-item';
+        item.setAttribute('role', 'listitem');
+        item.dataset.policyValue = id;
+        const rank = document.createElement('span');
+        rank.className = 'policy-rank';
+        rank.textContent = String(index + 1);
+        const copy = document.createElement('span');
+        copy.className = 'policy-order-copy';
+        const name = document.createElement('strong');
+        const available = Object.prototype.hasOwnProperty.call(options, id);
+        let text = options[id] || id;
+        if (!available) text += ' · 当前不可用';
+        name.textContent = text;
+        copy.append(name);
+        if (id === '@task') {
+          const hint = document.createElement('small');
+          hint.textContent = '展开后的目标顺序沿用原任务定义';
+          copy.append(hint);
+        }
+        const actions = document.createElement('span');
+        actions.className = 'policy-order-actions';
+        const up = button('↑', 'policy-order-button');
+        up.disabled = index === 0;
+        up.title = '上移 ' + text;
+        up.setAttribute('aria-label', '上移 ' + text);
+        up.onclick = () => {
+          if (index === 0) return;
+          [values[index - 1], values[index]] = [values[index], values[index - 1]];
+          changed();
+        };
+        const down = button('↓', 'policy-order-button');
+        down.disabled = index === values.length - 1;
+        down.title = '下移 ' + text;
+        down.setAttribute('aria-label', '下移 ' + text);
+        down.onclick = () => {
+          if (index === values.length - 1) return;
+          [values[index], values[index + 1]] = [values[index + 1], values[index]];
+          changed();
+        };
+        const remove = button('移除', 'policy-order-remove');
+        remove.title = '移除 ' + text;
+        remove.setAttribute('aria-label', '移除 ' + text);
+        remove.onclick = () => {
+          values.splice(index, 1);
+          changed();
+        };
+        actions.append(up, down, remove);
+        item.append(rank, copy, actions);
+        return item;
+      }));
+    }
+    add.input.onchange = () => {
+      if (!add.input.value) return;
+      if (key === 'target_ids' && (add.input.value === '@task' || values.includes('@task'))) values.length = 0;
+      values.push(add.input.value);
+      changed();
+    };
+    refresh();
+    return {
+      el, refresh,
+      get: () => [...values],
+      set: next => {
+        values.splice(0, values.length, ...(Array.isArray(next) ? next : []));
+        refresh();
+      }
+    };
+  }
+
+  function taskAttackEditor(row, task, template, mixControls, fields) {
+    const spec = template.params.find(p => p.key === 'attack_policy');
+    const previous = task.params.attack_policy;
+    const policy = {...spec.template, ...previous};
+    const recommended = {
+      enabled:true, auto:true, manual:false, target_ids:['@task'],
+      weapons:[], members:[], max_actions:0, ammo_budget:0,
+      delay_s:0, deadline_s:0, damage_per_hit:0, damage_threshold:0,
+      target_priority:'listed', weapon_selection:'efficient',
+      engagement_order:'target_first', stop_on_target_destroyed:false,
+      stop_on_ammo_exhausted:true, stop_when_task_effect_achieved:true
+    };
+    const el = document.createElement('section');
+    el.className = 'task-attack-editor wide';
+    const mode = selectRow('任务攻击模式', !policy.enabled ? 'off' : policy.auto ?
+      (policy.manual ? 'both' : 'auto') : 'manual',
+      {off:'关闭',auto:'自动攻击（推荐默认）',manual:'仅手动（实时运行）',both:'自动 + 手动'});
+    mode.input.dataset.policy = 'mode';
+    const body = document.createElement('div');
+    body.className = 'policy-body';
+    const details = document.createElement('details');
+    details.className = 'policy-details';
+    details.open = true;
+    const summary = document.createElement('summary');
+    details.append(summary, body);
+    const intro = document.createElement('div');
+    intro.className = 'policy-intro';
+    const introCopy = document.createElement('div');
+    const introTitle = document.createElement('strong');
+    introTitle.textContent = '默认自动攻击：不另限次数，按真实弹药库存持续补射';
+    const introText = document.createElement('span');
+    introText.textContent = '未命中会消耗本次动作和弹药，但仍会按武器冷却继续尝试，直到命中、达到完成条件、弹药耗尽或任务结束。下面只用于细调；不会绕过任务规则、射界、射程和库存。';
+    introCopy.append(introTitle, introText);
+    const reset = button('恢复推荐默认', 'button small policy-reset');
+    reset.title = '恢复不限动作次数、按实际库存、自动选武器、立即启动且无固定截止';
+    reset.setAttribute('aria-label', '恢复推荐默认攻击策略');
+    intro.append(introCopy, reset);
+    body.append(intro);
+    const equipment = template.attack_equipment || {};
+    const linked = () => [...targets.children].filter(item => !item.pendingDelete &&
+      item.targetRef === row.ref && item.targetId?.value.trim());
+    const types = () => task.task_type === 'T-HLD'
+      ? [...fields.querySelectorAll('.policy-enemies select[data-target-type]')]
+      : linked().map(item => item.targetType).filter(Boolean);
+    const classes = () => Object.keys(equipment).filter(kind => !mixControls.size ||
+      Number(mixControls.get(kind)?.input.value) > 0);
+    const members = () => unitRows.filter(unit => unit.included.checked && !unit.pendingDelete && unit.statusNode.value === 'READY' &&
+      classes().includes(unit.platformClass.value) && equipment[unit.platformClass.value]?.length);
+    const weapons = () => {
+      const options = {};
+      for (const kind of classes()) for (const key of equipment[kind]) {
+        if (key.startsWith('smoke_')) continue;
+        const label = window.WorkbenchAttack?.weapons[key] || key;
+        options[key] = (options[key] || label + ' · ') + (options[key] ? ' / ' : '') + kind;
+      }
+      return options;
+    };
+    const ids = attackChoices('target_ids', '目标', policy.target_ids, () => ({
+      '@task':'本任务全部合规目标', ...Object.fromEntries(linked().filter(item => !item.authorized?.checked).map(item => {
+        const id = item.targetId.value.trim();
+        return [id, id];
+      }))
+    }), '尚未指定目标；请添加“本任务全部合规目标”或具体目标。');
+    const targetPriority = selectRow('目标优先级', policy.target_priority || 'listed', {
+      listed:'按目标列表顺序',
+      closest:'当前执行平台最近的目标优先',
+      weakest:'剩余耐久最低的目标优先'
+    });
+    targetPriority.input.dataset.policy = 'target_priority';
+    const targetHelp = document.createElement('p');
+    targetHelp.className = 'policy-hint';
+    targetHelp.textContent = '“最近”会随平台位置变化；“最低耐久”会随命中实时变化。“本任务全部合规目标”展开后的组内顺序仍沿用原任务定义。';
+    const orderSection = policySection(
+      '1 · 目标与优先级',
+      '先排除不符合原任务规则、不可见、未入场或已经处理完成的目标，再按这里决定先打谁。');
+    orderSection.el.classList.add('policy-section-wide');
+    const fill = selectRow('批量补齐缺少类型的原目标', '', attackTypes);
+    fill.input.dataset.policy = 'type';
+    orderSection.body.append(targetPriority.el, ids.el, fill.el, targetHelp);
+
+    const weaponMode = selectRow('自动选武器策略', policy.weapon_selection || 'efficient', {
+      efficient:'自动高效（命中率 / 弹药消耗）',
+      reliable:'自动可靠（命中率优先）',
+      economical:'自动节省（单次消耗优先）'
+    });
+    weaponMode.input.dataset.policy = 'weapon_selection';
+    const arms = attackChoices('weapons', '装备', policy.weapons, weapons,
+      '留空使用上面的自动策略；添加后改为严格按此先后顺序尝试。');
+    const crew = attackChoices('members', '执行平台', policy.members,
+      () => Object.fromEntries(members().map(unit => [unit.unitId.value, unit.displayId.value])),
+      '留空使用当前任务中已分配且可用的实际成员；添加后用 ↑ / ↓ 决定平台优先级。');
+    const engagement = selectRow('目标、武器与平台的组合顺序', policy.engagement_order || 'target_first', {
+      target_first:'目标优先 → 武器 → 平台',
+      weapon_first:'武器优先 → 目标 → 平台',
+      member_first:'平台优先 → 目标 → 武器'
+    });
+    engagement.input.dataset.policy = 'engagement_order';
+    const sequenceHelp = document.createElement('p');
+    sequenceHelp.className = 'policy-hint';
+    sequenceHelp.textContent = '每次按所选顺序找到第一个真正合法的组合；冷却、射程、视线或弹药不足时自动跳过该组合，再尝试后面的组合。';
+    const weaponSection = policySection(
+      '2 · 武器、平台与尝试顺序',
+      '显式武器或平台列表决定优先级；留空时自动从实际已分配成员和已携带的非烟雾装备中选择。');
+    weaponSection.el.classList.add('policy-section-wide');
+    weaponSection.body.append(weaponMode.el, arms.el, crew.el, engagement.el, sequenceHelp);
+
+    const limit = numberRow('最多攻击动作数（0 = 不另限）', policy.max_actions ?? 0);
+    limit.input.dataset.policy = 'max_actions';
+    limit.input.setAttribute('list','policy-counts');
+    limit.input.min = 0;
+    limit.input.max = 10000;
+    limit.input.step = 1;
+    const limitQuick = document.createElement('div');
+    limitQuick.className = 'policy-quick-actions';
+    const limitHelp = document.createElement('p');
+    limitHelp.className = 'policy-hint';
+    limitHelp.textContent = '0 为推荐默认：不按动作次数截停，未命中后仍可继续补射。若填写正整数，未命中也计 1 次；这是全策略合计，不是每个目标各一次。真正硬边界始终包括平台实际弹药库存。';
+    const limitButtons = [[0, '不限（推荐）'], [1, '1 次'], [2, '2 次'], [4, '4 次'], [8, '8 次']].map(([value, text]) => {
+      const presetButton = button(text, 'policy-quick-button');
+      presetButton.onclick = () => {
+        limit.input.value = String(value);
+        el.dispatchEvent(new Event('change', {bubbles:true}));
+      };
+      limitQuick.append(presetButton);
+      return {value, node: presetButton};
+    });
+    const ammoBudget = numberRow('弹药配额（0 = 按实际库存）', policy.ammo_budget ?? 0);
+    ammoBudget.input.dataset.policy = 'ammo_budget';
+    ammoBudget.input.min = 0;
+    ammoBudget.input.max = 1000000;
+    ammoBudget.input.step = 1;
+    const ammoHelp = document.createElement('p');
+    ammoHelp.className = 'policy-hint';
+    ammoHelp.textContent = '按裁决后的实际 consumed 计数，不按按钮次数：若一次武器动作消耗 2 发，则计 2 发。0 表示只受各平台真实库存限制；有限配额用完后会明确停止。';
+    const limitSection = policySection(
+      '3 · 动作次数与弹药预算', '默认不限制补射次数，但不会凭空补弹。只有有合法武器、库存、冷却和发射条件时才动作。');
+    limitSection.body.append(limit.el, limitQuick, limitHelp, ammoBudget.el, ammoHelp);
+
+    const damagePerHit = numberRow('单次命中伤害（0 = 按目标默认）', policy.damage_per_hit ?? 0);
+    damagePerHit.input.dataset.policy = 'damage_per_hit';
+    damagePerHit.input.min = 0;
+    damagePerHit.input.step = 1;
+    const damageThreshold = numberRow('完成阈值：剩余耐久不高于（0 = 必须损毁）', policy.damage_threshold ?? 0);
+    damageThreshold.input.dataset.policy = 'damage_threshold';
+    damageThreshold.input.min = 0;
+    damageThreshold.input.step = 1;
+    const damageHelp = document.createElement('p');
+    damageHelp.className = 'policy-hint';
+    damageHelp.textContent = '只按命中的动作扣耐久，未命中不扣。平台与建筑都适用；普通平台默认耐久 100，建筑默认读取场景配置。阈值是绝对剩余耐久，不是百分比；0 表示降为 0 才完成，若目标初始耐久已不高于阈值则不会重复攻击。';
+    const damageSection = policySection(
+      '4 · 命中伤害与完成条件',
+      '把“命中一次”与“任务完成”分开：武器先受原概率裁决，只有真实命中才结算伤害。');
+    damageSection.body.append(damagePerHit.el, damageThreshold.el, damageHelp);
+
+    const delay = numberRow('启动延迟（秒）', policy.delay_s ?? 0);
+    delay.input.dataset.policy = 'delay_s';
+    delay.input.min = 0;
+    delay.input.step = 0.1;
+    const deadline = numberRow('总截止时间（秒，0 = 无截止）', policy.deadline_s ?? 0);
+    deadline.input.dataset.policy = 'deadline_s';
+    deadline.input.min = 0;
+    deadline.input.step = 0.1;
+    const timeHelp = document.createElement('p');
+    timeHelp.className = 'policy-hint';
+    timeHelp.textContent = '两项都从策略开始运行时计时：先等待“启动延迟”，超过“总截止”后停止。总截止填 0 表示不增加固定截止时间，但仍会在弹药耗尽、目标处理完成或原任务结束时停止；填写正数时必须大于启动延迟。';
+    const timeSection = policySection(
+      '5 · 时间窗口', '控制何时开始攻击，以及最晚允许继续到什么时候。');
+    timeSection.body.append(delay.el, deadline.el, timeHelp);
+
+    const stopDestroyed = policyToggle(
+      '任一目标损毁后停止整个策略',
+      '推荐关闭：继续处理其余目标，并等待后续新入场的随机目标；已经损毁的目标不会重复攻击。',
+      policy.stop_on_target_destroyed ?? false);
+    const stopAmmo = policyToggle(
+      '弹药用尽后停止策略',
+      '关闭后保持等待，便于后续补给或状态变化后继续。',
+      policy.stop_on_ammo_exhausted ?? true);
+    const stopEffect = policyToggle(
+      '原任务效果完成后停止继续攻击',
+      '避免任务已经完成时继续消耗弹药。',
+      policy.stop_when_task_effect_achieved ?? true);
+    const stopSection = policySection(
+      '6 · 自动停止条件', '命中、损毁、任务窗口和原任务规则仍由运行引擎判定；这里只设置策略是否继续。');
+    stopSection.body.append(stopDestroyed.el, stopAmmo.el, stopEffect.el);
+    const note = document.createElement('p');
+    note.className = 'policy-status';
+    body.append(orderSection.el, weaponSection.el, limitSection.el,
+      damageSection.el, timeSection.el, stopSection.el, note);
+    el.append(mode.el, details);
+    const currentNumber = control => {
+      const raw = control.input.value.trim();
+      const value = Number(raw);
+      return raw !== '' && Number.isFinite(value) ? value : null;
+    };
+    const timingSummary = (delayValue, deadlineValue) => {
+      const start = delayValue > 0 ? delayValue + ' 秒后启动' : '立即启动';
+      return deadlineValue > 0
+        ? start + '，总截止 ' + deadlineValue + ' 秒'
+        : start + '，不设截止';
+    };
+    function refresh() {
+      const enabled = mode.get() !== 'off';
+      details.hidden = !enabled;
+      body.hidden = !enabled;
+      if (!enabled) return;
+      for (const control of [ids, arms, crew]) control.refresh();
+      const missing = types().filter(input => !input.value);
+      fill.el.hidden = !missing.length;
+      const messages = [];
+      const noArmedMessage = '当前编成没有携带可用攻击装备；自动攻击保留，目标仍会先被感知和跟踪';
+      if (missing.length) messages.push(missing.length + ' 个目标未指定类型，可在上方补齐或到红方目标逐项选择');
+      if (!members().length) messages.push(noArmedMessage);
+      else if (arms.get().some(key => !weapons()[key])) messages.push('存在当前编成未配备的装备');
+      if (!ids.get().length) messages.push('请选择目标');
+      if (linked().some(item=>item.authorized?.checked && ids.get().includes(item.targetId.value.trim())))
+        messages.push('所选目标中有已授权目标，封控不会攻击该目标');
+      const configuredActions = currentNumber(limit);
+      const actionCount = configuredActions ?? 0;
+      if (configuredActions === null || !Number.isInteger(actionCount) ||
+          actionCount < 0 || actionCount > 10000)
+        messages.push('最多攻击动作数须为 0–10000 的整数');
+      const configuredAmmo = currentNumber(ammoBudget);
+      const ammoLimit = configuredAmmo ?? 0;
+      if (configuredAmmo === null || !Number.isInteger(ammoLimit) ||
+          ammoLimit < 0 || ammoLimit > 1000000)
+        messages.push('弹药配额须为 0–1000000 的整数');
+      const configuredDelay = currentNumber(delay);
+      const configuredDeadline = currentNumber(deadline);
+      const delayValue = configuredDelay ?? 0;
+      const deadlineValue = configuredDeadline ?? 0;
+      if (configuredDelay === null) messages.push('启动延迟须填写有限数字');
+      else if (delayValue < 0) messages.push('启动延迟不能小于 0');
+      if (configuredDeadline === null) messages.push('总截止时间须填写有限数字');
+      else if (deadlineValue < 0) messages.push('总截止时间不能小于 0');
+      if (deadlineValue > 0 && deadlineValue <= delayValue)
+        messages.push('总截止时间必须大于启动延迟');
+      const configuredDamage = currentNumber(damagePerHit);
+      if (configuredDamage === null) messages.push('单次命中伤害须填写有限数字');
+      else if (configuredDamage < 0) messages.push('单次命中伤害不能小于 0');
+      const configuredThreshold = currentNumber(damageThreshold);
+      if (configuredThreshold === null) messages.push('完成阈值须填写有限数字');
+      else if (configuredThreshold < 0) messages.push('完成阈值不能小于 0');
+      for (const item of limitButtons) item.node.setAttribute(
+        'aria-pressed', configuredActions === item.value ? 'true' : 'false');
+      const blocking = messages.some(message => message !== noArmedMessage);
+      note.className = blocking ? 'policy-status attack-error' : 'policy-status';
+      note.textContent = messages.join('。') || (task.task_type === 'T-SEC' ?
+        '只处置符合封控规则的未授权目标。警告后撤离与命中分开记录。' :
+        '策略受任务规则、实际分配、库存、射程和可见性限制；默认配置不会绕过这些限制。');
+      const targetSummary = ids.get().includes('@task')
+        ? '本任务合规目标'
+        : (ids.get().length ? ids.get().length + ' 个指定目标' : '未指定目标');
+      const targetPriorityName = {
+        listed:'列表顺序', closest:'最近优先', weakest:'低耐久优先'
+      }[targetPriority.get()] || '列表顺序';
+      const armSummary = arms.get().length
+        ? arms.get().length + ' 项指定装备'
+        : '自动' + ({
+          efficient:'高效', reliable:'可靠', economical:'节省'
+        }[weaponMode.get()] || '高效') + '选弹';
+      const crewSummary = crew.get().length
+        ? crew.get().length + ' 台指定平台'
+        : '实际任务成员';
+      const sequenceName = {
+        target_first:'目标优先', weapon_first:'武器优先', member_first:'平台优先'
+      }[engagement.get()] || '目标优先';
+      const modeName = mode.get() === 'auto' ? '自动攻击' :
+        mode.get() === 'both' ? '自动 + 手动' : '仅手动';
+      const actionSummary = actionCount > 0 ? '最多 ' + actionCount + ' 次' : '动作不限';
+      const ammoSummary = ammoLimit > 0 ? '弹药配额 ' + ammoLimit : '按实际库存';
+      const damageSummary = configuredDamage > 0
+        ? '单次伤害 ' + configuredDamage : '默认伤害';
+      const thresholdSummary = configuredThreshold > 0
+        ? '剩余耐久 ≤ ' + configuredThreshold : '损毁完成';
+      const base = modeName + ' · ' + targetSummary + '/' + targetPriorityName +
+        ' · ' + armSummary + '/' + crewSummary + '/' + sequenceName +
+        ' · ' + actionSummary + ' · ' + ammoSummary +
+        ' · ' + damageSummary + '/' + thresholdSummary +
+        ' · ' + timingSummary(delayValue, deadlineValue);
+      summary.textContent = blocking
+        ? '攻击细节 · 需处理：' + messages[0]
+        : base + (messages.length ? ' · ' + messages[0] : '');
+    }
+    fill.input.onchange = () => {
+      const value = fill.get();
+      if (!value) return;
+      for (const input of types()) if (!input.value && !input.disabled) {
+        input.value = value;
+        input.dispatchEvent(new Event('change', {bubbles:true}));
+      }
+      fill.input.value = '';
+    };
+    reset.onclick = () => {
+      mode.input.value = 'auto';
+      ids.set(recommended.target_ids);
+      arms.set([]);
+      crew.set([]);
+      limit.input.value = String(recommended.max_actions);
+      ammoBudget.input.value = String(recommended.ammo_budget);
+      delay.input.value = '0';
+      deadline.input.value = '0';
+      damagePerHit.input.value = '0';
+      damageThreshold.input.value = '0';
+      targetPriority.input.value = recommended.target_priority;
+      weaponMode.input.value = recommended.weapon_selection;
+      engagement.input.value = recommended.engagement_order;
+      stopDestroyed.set(recommended.stop_on_target_destroyed);
+      stopAmmo.set(true);
+      stopEffect.set(true);
+      details.open = true;
+      el.dispatchEvent(new Event('change', {bubbles:true}));
+    };
+    el.addEventListener('change', refresh);
+    el.addEventListener('input', refresh);
+    row.refreshPolicy = refresh;
+    refresh();
+    return {el, get() {
+      const enabled = mode.get() !== 'off';
+      if (!enabled && !previous) return undefined;
+      if (enabled && !ids.get().length) throw Error('请在任务攻击中选择目标');
+      if (enabled && ids.get().includes('@task') && types().some(input=>!input.value))
+        throw Error('请先补齐攻击目标类型');
+      const delayValue = delay.get();
+      const deadlineValue = deadline.get();
+      if (delayValue < 0) throw Error('启动延迟不能小于 0');
+      if (deadlineValue < 0) throw Error('总截止时间不能小于 0');
+      if (deadlineValue > 0 && deadlineValue <= delayValue)
+        throw Error('总截止时间必须大于启动延迟');
+      const actionCount = limit.get();
+      if (!Number.isInteger(actionCount) || actionCount < 0 || actionCount > 10000)
+        throw Error('最多攻击动作数须为 0–10000 的整数');
+      const ammoLimit = ammoBudget.get();
+      if (!Number.isInteger(ammoLimit) || ammoLimit < 0 || ammoLimit > 1000000)
+        throw Error('弹药配额须为 0–1000000 的整数');
+      const damageValue = damagePerHit.get();
+      if (damageValue < 0) throw Error('单次命中伤害不能小于 0');
+      const thresholdValue = damageThreshold.get();
+      if (thresholdValue < 0) throw Error('完成阈值不能小于 0');
+      return {...policy, enabled, auto:enabled ? mode.get() !== 'manual' : policy.auto,
+        manual:enabled ? mode.get() !== 'auto' : policy.manual, target_ids:ids.get(),
+        weapons:arms.get(), members:crew.get(), max_actions:actionCount,
+        ammo_budget:ammoLimit,
+        delay_s:delayValue, deadline_s:deadlineValue,
+        damage_per_hit:damageValue, damage_threshold:thresholdValue,
+        target_priority:targetPriority.get(),
+        weapon_selection:weaponMode.get(),
+        engagement_order:engagement.get(),
+        stop_on_target_destroyed:stopDestroyed.get(),
+        stop_on_ammo_exhausted:stopAmmo.get(),
+        stop_when_task_effect_achieved:stopEffect.get()};
+    }};
+  }
+
+  function taskExternalEventsEditor(row, task, template) {
+    const spec = template.params.find(p => p.key === 'random_external_events');
+    if (!spec) return;
+    const previous = task.params.random_external_events;
+    const config = {...spec.template, ...previous};
+    const el = document.createElement('section');
+    el.className = 'task-attack-editor external-events-editor wide';
+    const mode = selectRow('随机外来事件', config.enabled ? 'on' : 'off',
+      {off:'关闭（沿用任务内固定目标）',on:'启用：任务区外随机进入'});
+    mode.input.dataset.externalEvents = 'mode';
+    const body = document.createElement('div');
+    body.className = 'policy-body';
+    const details = document.createElement('details');
+    details.className = 'policy-details';
+    const summary = document.createElement('summary');
+    details.append(summary, body);
+    const seed = numberRow('随机种子（相同种子回放一致）', config.seed);
+    seed.input.min = 0;
+    seed.input.step = 1;
+    const randomSeed = () => {
+      const values = new Uint32Array(1);
+      crypto.getRandomValues(values);
+      return String((values[0] % 2147483647) + 1);
+    };
+    const reroll = button('换一批随机路径', 'button small');
+    reroll.type = 'button';
+    reroll.onclick = () => {
+      seed.input.value = randomSeed();
+      el.dispatchEvent(new Event('change', {bubbles:true}));
+    };
+    seed.el.append(reroll);
+    const count = numberRow(task.task_type === 'T-RCN' || task.task_type === 'T-PTL'
+      ? '每次目标数（侦察/巡逻为 1）' : '外来目标数', config.count);
+    count.input.min = 1;
+    count.input.max = task.task_type === 'T-RCN' || task.task_type === 'T-PTL' ? 1 : 12;
+    count.input.step = 1;
+    const delay = numberRow('任务开始后延迟（秒）', config.start_delay_s);
+    const interval = numberRow('多个目标的间隔（秒）', config.interval_s);
+    const speed = numberRow('进入速度（米/秒）', config.speed_mps);
+    const standoff = numberRow('任务区外起点距离（米）', config.standoff_m);
+    const penetration = numberRow('进入任务区深度（米）', config.penetration_m);
+    const duration = numberRow('进入后跟踪/观测时长（秒）', config.track_duration_s);
+    const targetType = selectRow('外来目标类型', config.target_type, {
+      UGV:'履带无人车 · UGV',TANK:'主战坦克 · TANK',
+      PLANE:'固定翼 · PLANE',QUAV:'四旋翼 · QUAV'});
+    const kind = selectRow('事件性质', config.kind, {
+      probe:'试探/侦察',assault:'成规模进攻',intruder:'闯入目标'});
+    const authorized = selectRow('是否授权进入', config.authorized ? 'yes' : 'no',
+      {no:'否 · 未授权',yes:'是 · 授权目标'});
+    const compliance = selectRow('警告后的行为', config.compliance ? 'yes' : 'no',
+      {no:'不服从警告',yes:'警告后撤离'});
+    for (const control of [delay,interval,speed,penetration,duration]) {
+      control.input.min = control === delay || control === interval ? 0 : 0.01;
+      control.input.step = 'any';
+    }
+    for (const control of [count,speed,standoff,penetration,duration]) {
+      control.input.min = control === count ? 1 : 0.01;
+      control.input.step = control === count ? 1 : 'any';
+    }
+    standoff.input.min = 0.01;
+    standoff.input.step = 'any';
+    const note = document.createElement('p');
+    note.className = 'muted';
+    const advanced = document.createElement('details');
+    advanced.append(Object.assign(document.createElement('summary'), {
+      textContent:'进入路径与处置规则'}));
+    advanced.append(standoff.el, penetration.el, duration.el, targetType.el,
+      kind.el, authorized.el, compliance.el);
+    body.append(seed.el, reroll, count.el, delay.el, interval.el, speed.el,
+      advanced, note);
+    el.append(mode.el, details);
+    function refresh() {
+      const enabled = mode.get() === 'on';
+      details.hidden = !enabled;
+      body.hidden = !enabled;
+      summary.textContent = '来袭细节 · 按种子从任务区外随机选方向与进入路线';
+      count.input.disabled = task.task_type === 'T-RCN' || task.task_type === 'T-PTL';
+      if (count.input.disabled) count.input.value = '1';
+      note.textContent = task.task_type === 'T-SEC'
+        ? '目标只在平台有效感知范围内被发现，之后沿用未授权进入、警告、授权和拦阻规则。'
+        : task.task_type === 'T-HLD'
+          ? '目标从任务区外进入；平台先感知，再触发防守、反制或任务攻击策略。'
+          : task.task_type === 'T-ASL'
+            ? '外部目标被发现后可供任务攻击策略处置；原建筑突击与效果成功判据不变。'
+            : '目标从任务区外随机进入，平台按实际感知范围发现后执行原任务反应。';
+    }
+    let randomizeOnEnable = !config.enabled;
+    mode.input.onchange = () => {
+      if (mode.get() === 'on' && randomizeOnEnable &&
+          Number(seed.input.value) === 0) {
+        seed.input.value = randomSeed();
+      }
+      randomizeOnEnable = false;
+      refresh();
+    };
+    row.refreshPolicy = row.refreshPolicy || refresh;
+    const previousRefresh = row.refreshPolicy;
+    row.refreshPolicy = () => { previousRefresh(); refresh(); };
+    refresh();
+    return {el, get() {
+      const enabled = mode.get() === 'on';
+      if (!enabled && !previous) return undefined;
+      return {
+        enabled,
+        seed:seed.get(),
+        count:count.get(),
+        start_delay_s:delay.get(),
+        interval_s:interval.get(),
+        speed_mps:speed.get(),
+        standoff_m:standoff.get(),
+        penetration_m:penetration.get(),
+        track_duration_s:duration.get(),
+        target_type:targetType.get(),
+        authorized:authorized.get() === 'yes',
+        compliance:compliance.get() === 'yes',
+        kind:kind.get()
+      };
+    }};
+  }
+
+  function refreshPolicies() {
+    for (const row of tasks.children) row.refreshPolicy?.();
+  }
+  dialog.addEventListener('change', refreshPolicies);
+  dialog.addEventListener('click', event => {
+    if (event.target.closest('button')) queueMicrotask(refreshPolicies);
+  });
+
   function paramRow(key, value, spec = {}, onRemove) {
+    if (key === 'target_type') spec = {...spec, options:attackTypes, label:'攻击目标类型'};
     const kind = spec.kind || inferKind(value);
     const label = spec.label || labelOf(key);
     const wide = ['object', 'object_list', 'point_list', 'json', 'empty_list', 'number_list']
@@ -402,6 +1026,7 @@
       const options = {...spec.options};
       if (value && !(value in options)) options[value] = String(value);
       const control = selectRow(label, value ?? Object.keys(options)[0], options);
+      if (key === 'target_type') control.input.dataset.targetType = '1';
       control.input.setAttribute('aria-label', label);
       body.append(control.input);
       get = control.get;
@@ -460,7 +1085,8 @@
       body.append(control.el);
       get = control.get;
     } else if (kind === 'object_list') {
-      const control = objectListControl(value, spec);
+      const control = objectListControl(value, {...spec, key});
+      if (key === 'enemy_events') frame.classList.add('policy-enemies');
       body.append(control.el);
       get = control.get;
     } else if (kind === 'object') {
@@ -864,6 +1490,8 @@
     }
     const inputOf = node => node?.el.querySelector('input, textarea');
     row.targetId = inputOf(nodes.get('target_id'));
+    row.targetType = nodes.get('target_type')?.el.querySelector('select');
+    row.authorized = inputOf(nodes.get('authorized'));
     const kind = entry.kind;
     const summary = details.querySelector('summary');
     const updateTitle = () => {
@@ -996,7 +1624,7 @@
     });
     group.append(head, fields);
     group.append(Object.assign(document.createElement('p'), {className: 'editor-hint',
-      textContent: '新任务默认半径：UGV 50、TANK 80、固定翼 200、四旋翼 100 米，可按类别调整，不能超过该类别任一纳入设备的上限。选择继承时各设备使用自身上限；编辑图仅示意同类最小值，运行按每台设备实际值画圈。未覆盖类别继续继承。突击任务仅用于显示。'}));
+      textContent: '新任务默认半径：UGV 120、TANK 180、固定翼 400、四旋翼 260 米，可按类别调整，不能超过该类别任一纳入设备的上限。选择继承时各设备使用自身上限；编辑图仅示意同类最小值，运行按每台设备实际值画圈。未覆盖类别继续继承。突击任务仅用于显示。'}));
     const ceilings = () => {
       const result = {};
       for (const row of unitRows) {
@@ -1521,7 +2149,8 @@
     fields.append(advanced);
 
     const excluded = new Set(['sensor_radius_m', 'tracking_target', 'observation_target', 'observation_target_ids', 'target_library_ids', 'relay_target',
-      'intruders', 'duration_s', 'hold_duration_s','objective_weights','objective']);
+      'intruders', 'duration_s', 'hold_duration_s','objective_weights','objective','attack_policy',
+      'random_external_events']);
     const inheritedPins = ['start_units', 'air_unit', 'scout_unit', 'assessor_unit'];
     const isExcluded = key => excluded.has(key) || key.startsWith('_') || inheritedPins.includes(key) ||
       (patrol && geometryType.get() === 'route' && ['follow_boundary', 'checkpoints'].includes(key)) ||
@@ -1563,10 +2192,15 @@
         tools?.invalidate();
       };
       const isRadius = key === 'sensor_radius_by_class_m';
-      const primary = isRadius || ['coverage_target', 'hold_criteria', 'control_level', 'target_start_mode'].includes(key) ||
+      const primary = isRadius || ['coverage_target', 'hold_criteria', 'control_level', 'target_start_mode', 'identification_wait_s'].includes(key) ||
         (key === 'effect' && isAssault());
       const node = isRadius ? sensorRadius(value, task.params.sensor_radius_mode || 'override')
         : paramRow(key, value, spec || {}, remove);
+      if (key === 'identification_wait_s') {
+        const input = node.el.querySelector('input');
+        input.min = 0;
+        input.setAttribute('list','identification-waits');
+      }
       node.spec = spec;
       rendered.set(key, node);
       if (primary) fields.insertBefore(node.el, advanced);
@@ -1581,6 +2215,14 @@
     const classRadii = Object.fromEntries(Object.keys(classNames).map(kind => [kind,
       task.params.sensor_radius_by_class_m?.[kind] ?? (task.params.sensor_radius_mode === 'override' ? '' : typeof legacyRadius === 'number'
         ? legacyRadius : legacyRadius[['PLANE', 'QUAV'].includes(kind) ? 'air' : 'ground'] ?? 35)]));
+    const attackEditor = catalogByKey.has('attack_policy')
+      ? taskAttackEditor(row, task, template, mixControls, fields) : null;
+    if (attackEditor) fields.insertBefore(attackEditor.el, advanced);
+    const externalEditor = catalogByKey.has('random_external_events')
+      ? taskExternalEventsEditor(row, task, template) : undefined;
+    if (externalEditor) fields.insertBefore(externalEditor.el, advanced);
+    if (task.task_type === 'T-SEC') addParam('identification_wait_s',
+      task.params.identification_wait_s ?? 0, catalogByKey.get('identification_wait_s'));
     addParam('sensor_radius_by_class_m', classRadii, catalogByKey.get('sensor_radius_by_class_m'));
     for (const [key, value] of Object.entries(task.params || {})) {
       if (isExcluded(key) || key === 'sensor_radius_mode') continue;
@@ -1656,9 +2298,12 @@
     };
 
     function updateTitle() {
+      const mode = attackEditor?.el?.querySelector('[data-policy="mode"]');
       details.querySelector('summary').textContent = id.get().trim() + ' · ' +
-        (types[type.get()] || type.get()) + (completed ? ' · 已完成' : '');
+        (types[type.get()] || type.get()) + (completed ? ' · 已完成' : '') +
+        (mode ? ' · ' + (mode.value==='off' ? '任务攻击关闭' : mode.selectedOptions[0].text) : '');
     }
+    attackEditor?.el?.querySelector('[data-policy="mode"]').addEventListener('change',updateTitle);
     id.input.addEventListener('input', () => {
       updateTitle();
       refreshObservationLinks();
@@ -1772,6 +2417,11 @@
             ['sensor_radius_m', 'enforce_platform_profiles', 'enforce_flight_envelope','wait_for_all_arrivals','air_search_orbit_radius_m','air_search_speed_mps'].includes(key) ||
             (key.startsWith('_') && key !== '_slot_units')));
         for (const [key, node] of rendered) params[key] = node.get();
+        const policy = attackEditor && attackEditor.get();
+        if (policy) params.attack_policy = policy;
+        const external = externalEditor?.get();
+        if (external) params.random_external_events = external;
+        if (!params.identification_wait_s && !('identification_wait_s' in task.params)) delete params.identification_wait_s;
         params.sensor_radius_mode = rendered.get('sensor_radius_by_class_m').mode();
         if (params.sensor_radius_mode === 'inherit') {
           delete params.sensor_radius_by_class_m;
@@ -2034,6 +2684,8 @@
     fields.append(Object.assign(document.createElement('p'), {className: 'editor-hint wide',
       textContent: '平台感知能力上限同时用于能力筛选及任务默认感知范围；任务可设置不超过此上限的有效半径。'}));
     row.unitId = id.input;
+    row.displayId = displayId.input;
+    row.platformClass = platform.input;
     row.robotNode = robot.input;
     row.statusNode = status.input;
     row.included = enabled;
@@ -2256,6 +2908,7 @@
         : '已读取所选模板的任务、平台和红方目标。展开条目即可修改。';
       loadTaskTargets(data);
       loadPlatformGroups(data.formation.formation.units);
+      refreshPolicies();
       refreshTargetTools();
       submit.disabled = addTask.disabled = addUnit.disabled = newUnitClass.disabled = !data.editable;
       const defaultTicks = {interop_asl: 900, interop_containment: 1200, interop_hold: 900};
@@ -2313,6 +2966,7 @@
         targets.replaceChildren();
         loadTaskTargets(config);
         loadPlatformGroups(config.formation.formation.units);
+        refreshPolicies();
         refreshTargetTools();
         submit.disabled = false;
         addTask.disabled = addUnit.disabled = newUnitClass.disabled = !config.editable;
@@ -2331,6 +2985,20 @@
     loadConfig();
   }
   open.onclick = () => openEditor();
+  window.addEventListener('workbench-edit-attacks', async () => {
+    if (state.run?.live || state.busy) return openEditor();
+    setPlaying(false);
+    source.disabled = false;
+    source.value = 'initial';
+    $('#editor-ticks').closest('label').hidden = false;
+    submit.textContent = '保存并生成回放';
+    dialog.showModal();
+    await loadConfig();
+    const task = findTaskRow(state.taskWindow?.jobId || state.selectedTaskId) || tasks.firstElementChild;
+    if (!task) return;
+    task.querySelector('details').open = true;
+    task.querySelector('[data-policy="mode"]')?.focus();
+  });
   source.onchange = loadConfig;
   preset.onchange = loadConfig;
   const editPreset = document.createElement('button');
