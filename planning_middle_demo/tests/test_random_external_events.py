@@ -128,6 +128,7 @@ class RuntimeContractTests(unittest.TestCase):
             'interop_patrol': 'T-PTL',
             'interop_containment': 'T-SEC',
             'interop_hold': 'T-HLD',
+            'interop_asl': 'T-ASL',
         }
         for preset, task_type in cases.items():
             with self.subTest(preset=preset):
@@ -137,12 +138,17 @@ class RuntimeContractTests(unittest.TestCase):
                 policy = task['params']['attack_policy']
                 self.assertTrue(policy['enabled'])
                 self.assertTrue(policy['auto'])
-                self.assertEqual(policy['target_ids'], ['@task'])
+                self.assertEqual(
+                    policy['target_ids'],
+                    ['@external'] if task_type == 'T-ASL' else ['@task'])
                 self.assertEqual(policy['weapons'], [])
                 external = task['params']['random_external_events']
                 self.assertTrue(external['enabled'])
+                self.assertGreaterEqual(external['seed'], 1)
                 self.assertEqual(external['target_type'], 'UGV')
                 self.assertEqual(external['penetration_m'], 20.0)
+                if task_type == 'T-ASL':
+                    self.assertEqual(task['params']['target_type'], 'building')
                 mobile_targets = [
                     task['params'].get('tracking_target'),
                     task['params'].get('observation_target'),
@@ -169,6 +175,7 @@ class RuntimeContractTests(unittest.TestCase):
         message, formation = interop_inputs_for('interop_patrol')
         self.assertEqual(
             message['tasks'][0]['params']['attack_policy']['weapons'], [])
+        message['tasks'][0]['params']['random_external_events']['seed'] = 17
         report, audit = real_run(
             deepcopy(message), deepcopy(formation), max_ticks=1000)
         self.assertTrue(report['all_succeeded'])
@@ -184,6 +191,48 @@ class RuntimeContractTests(unittest.TestCase):
         self.assertIn(fired[0]['weapon'], ('upper_missile', 'lower_missile',
                                            'right_rocket', 'left_rocket',
                                            'machine_gun'))
+
+    def test_default_recon_configuration_fires_without_manual_attack_details(self):
+        message, formation = interop_inputs_for('interop_recon')
+        task = message['tasks'][0]
+        self.assertEqual(
+            task['params']['platform_mix']['counts'],
+            {'TANK': 2})
+        self.assertEqual(task['params']['attack_policy']['weapons'], [])
+        task['params']['random_external_events']['seed'] = 17
+        report, audit = real_run(
+            deepcopy(message), deepcopy(formation), max_ticks=600)
+        entered = kinds(audit, 'external_event_entered_scene')
+        detected = kinds(audit, 'external_event_detected')
+        policy = kinds(audit, 'attack_policy_action')
+        fired = kinds(audit, 'attack_fired')
+        resolved = kinds(audit, 'attack_resolved')
+        self.assertTrue(entered and detected and policy and fired and resolved)
+        self.assertLessEqual(entered[0]['t'], detected[0]['t'])
+        self.assertEqual(policy[0]['target'], entered[0]['target_id'])
+        self.assertEqual(fired[0]['target'], entered[0]['target_id'])
+        self.assertTrue(any(item['hit'] for item in resolved))
+
+    def test_default_assault_policy_attacks_only_the_external_contact(self):
+        message, formation = interop_inputs_for('interop_asl')
+        task = message['tasks'][0]
+        self.assertEqual(task['params']['attack_policy']['target_ids'],
+                         ['@external'])
+        task['params']['random_external_events']['seed'] = 17
+        report, audit = real_run(
+            deepcopy(message), deepcopy(formation), max_ticks=1000)
+        self.assertTrue(report['all_succeeded'])
+        entered = kinds(audit, 'external_event_entered_scene')
+        detected = kinds(audit, 'external_event_detected')
+        policy = kinds(audit, 'attack_policy_action')
+        fired = kinds(audit, 'attack_fired')
+        resolved = kinds(audit, 'attack_resolved')
+        self.assertTrue(entered and detected and policy and fired and resolved)
+        target_id = entered[0]['target_id']
+        self.assertEqual(policy[0]['target'], target_id)
+        self.assertEqual(fired[0]['target'], target_id)
+        self.assertTrue(resolved[0]['hit'])
+        self.assertNotEqual(fired[0]['target'], task['params']['target_id'])
 
     def test_expanded_containment_ingress_prefers_a_real_gate(self):
         from interop.demo_defaults import fit_demo_area_defaults

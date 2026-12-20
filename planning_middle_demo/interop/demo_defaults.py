@@ -53,7 +53,10 @@ FLEET_QUOTA = {
 
 # Seats preserve the preset's real execution roles, without four-of-each fill.
 TASK_FLEETS = {
-    'T-RCN': {'QUAV': 4},
+    # Armed ground sensors keep the default recon replay executable and let
+    # the workbench's default automatic policy engage a detected contact.
+    # Target-type triage still accepts edited QUAV/PLANE recon crews.
+    'T-RCN': {'TANK': 2},
     'T-SEC': {'UGV': 3, 'TANK': 2, 'QUAV': 1},
     'T-PTL': {'UGV': 2, 'QUAV': 1},
     'T-ASL': {'UGV': 1, 'TANK': 1, 'QUAV': 2},

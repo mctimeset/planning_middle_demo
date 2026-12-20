@@ -166,7 +166,11 @@
       '<button class="button primary" id="ck-start">运行一次区域封控演示 →</button></div>';
     const btn = el('#ck-start');
     if (btn) btn.addEventListener('click', () => {
-      window.openInitialEditor('new', 'T-SEC');
+      const dialog = el('#config-dialog');
+      const select = el('#config-scenario');
+      if (select) { select.value = 'interop_containment'; }
+      if (dialog && dialog.showModal) dialog.showModal();
+      if (select) select.dispatchEvent(new Event('change'));
     });
   }
 

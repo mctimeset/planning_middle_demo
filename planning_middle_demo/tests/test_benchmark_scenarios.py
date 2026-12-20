@@ -38,7 +38,8 @@ class BenchmarkScenarioTests(unittest.TestCase):
             self.assertEqual(polygon_centroid(polygon),
                              polygon_centroid(source['target'][field]))
         recon = next(t for t in message['tasks'] if t['task_type'] == 'T-RCN')
-        self.assertEqual(recon['params']['platform_mix']['counts'], {'QUAV': 4})
+        self.assertEqual(recon['params']['platform_mix']['counts'],
+                         {'TANK': 2})
         self.assertEqual(recon['params']['search_strategy'], 'parallel_sweep')
         self.assertEqual(len(recon['params']['search_points']), 4)
         self.assertTrue(recon['params']['enforce_flight_envelope'])

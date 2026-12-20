@@ -6,17 +6,20 @@ does not have to assemble a policy before seeing the task react.  Explicit
 editor values always win: this module only fills parameters that are absent.
 """
 from copy import deepcopy
+import secrets
 
-DEFAULT_ATTACK_TASK_TYPES = frozenset(('T-RCN', 'T-SEC', 'T-PTL', 'T-HLD'))
+DEFAULT_ATTACK_TASK_TYPES = frozenset(('T-RCN', 'T-SEC', 'T-PTL', 'T-HLD', 'T-ASL'))
 
 
 def default_attack_policy(task):
     """Build the default workbench policy without choosing firing parameters."""
+    target_ids = (['@external']
+                  if task.get('task_type') == 'T-ASL' else ['@task'])
     return dict(
         enabled=True,
         auto=True,
         manual=False,
-        target_ids=['@task'],
+        target_ids=target_ids,
         weapons=[],
         members=[],
         max_actions=0,
@@ -37,7 +40,7 @@ def default_attack_policy(task):
 def default_random_external_events():
     return dict(
         enabled=True,
-        seed=0,
+        seed=secrets.randbelow(2147483646) + 1,
         count=1,
         start_delay_s=20.0,
         interval_s=30.0,
@@ -78,6 +81,8 @@ def apply_workbench_attack_defaults(message):
         if task_type not in DEFAULT_ATTACK_TASK_TYPES:
             continue
         params = task.setdefault('params', {})
+        if task_type == 'T-ASL' and not params.get('target_type'):
+            params['target_type'] = 'building'
         _default_mobile_target_types(params)
         if 'random_external_events' not in params:
             params['random_external_events'] = default_random_external_events()

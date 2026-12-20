@@ -1323,6 +1323,57 @@ class TaskAttackEditorTests(unittest.TestCase):
                  if item.task_id == 'T1').params[
                      'tracking_target']['target_type'], 'UGV')
 
+    def test_assault_workbench_save_and_reload_keep_external_policy(self):
+        import workbench_server as backend
+        from workbench_browser import configuration, edited_draft
+
+        config = configuration(
+            backend, 'interop_asl', map_id='residential')
+        tasks = deepcopy(config['message']['tasks'])
+        task = tasks[0]
+        task_id = task['task_id']
+        task['params']['attack_policy'] = dict(
+            task['params']['attack_policy'],
+            enabled=True, auto=True,
+            target_ids=['@external'], weapons=['missile'],
+            max_actions=6, ammo_budget=4, delay_s=5, deadline_s=90,
+            damage_per_hit=40, damage_threshold=60,
+            target_priority='closest', weapon_selection='reliable',
+            engagement_order='target_first',
+            stop_on_target_destroyed=True,
+            stop_on_ammo_exhausted=False,
+            stop_when_task_effect_achieved=False)
+        edit = dict(
+            source_run=None, tasks=tasks,
+            units=deepcopy(config['formation']['formation']['units']),
+            targets=deepcopy(config['targets']))
+        saved = edited_draft(backend, edit, config['request'])
+        saved_task = next(
+            item for item in saved['message']['tasks']
+            if item['task_id'] == task_id)
+        self.assertEqual(
+            saved_task['params']['attack_policy']['target_ids'],
+            ['@external'])
+        self.assertEqual(
+            saved_task['params']['attack_policy']['max_actions'], 6)
+        self.assertEqual(
+            saved_task['params']['attack_policy']['ammo_budget'], 4)
+        self.assertEqual(
+            saved_task['params']['attack_policy']['deadline_s'], 90.0)
+        self.assertEqual(saved_task['params']['target_type'], 'building')
+
+        message, formation = backend.edited_inputs(
+            edit, preset='interop_asl')
+        scenario = parse_message(message, formation)
+        data = to_v2_dict(scenario, message, formation)
+        job = next(item for item in data['jobs']
+                   if item['job_id'] == task_id)
+        self.assertEqual(
+            job['_attack_policy']['target_ids'], ['@external'])
+        self.assertEqual(job['_attack_policy']['max_actions'], 6)
+        self.assertEqual(
+            job['_behavior']['external_targets'][0]['target_type'], 'UGV')
+
 
 if __name__ == '__main__':
     unittest.main()

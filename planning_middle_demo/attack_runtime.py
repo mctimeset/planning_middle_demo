@@ -222,6 +222,8 @@ class RuntimeAttacks:
                     for task_target in self._startup_task_targets(job_id):
                         self._require_attackable_type(task_target, job_id)
                     continue
+                if target_id == '@external':
+                    continue
                 resolved = self.resolve_id(target_id)
                 if resolved not in self.sim.entities:
                     raise ValueError('%s.attack_policy 目标实体不存在: %s'
@@ -452,6 +454,9 @@ class RuntimeAttacks:
             if value == '@task':
                 hook = getattr(behavior, 'attack_target_ids', None)
                 values = hook() if callable(hook) else []
+            elif value == '@external':
+                hook = getattr(behavior, 'external_attack_target_ids', None)
+                values = hook() if callable(hook) else []
             else:
                 values = [self.resolve_id(value)]
             for target_id in values:
@@ -631,7 +636,8 @@ class RuntimeAttacks:
                 continue
             if not unfinished:
                 can_grow = getattr(behavior, 'attack_targets_can_grow', None)
-                if ('@task' in (policy.get('target_ids') or ())
+                if ({'@task', '@external'}
+                        & set(policy.get('target_ids') or ())
                         and callable(can_grow) and can_grow()):
                     self._policy_wait(job_id, 'awaiting_target', now)
                     continue

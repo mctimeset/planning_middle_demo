@@ -185,4 +185,15 @@ assert(editor.includes('policy-order-button')&&editor.includes('上移 ')&&edito
 assert(editor.includes('原任务效果完成后停止继续攻击')&&
   editor.includes('弹药用尽后停止策略'),
   'automatic stop conditions need plain-language labels');
+assert(editor.includes("'@external':'仅外部随机来袭目标'"),
+  'assault defaults must expose external-contact-only targeting');
+assert(!/id="open-attack-controls"/.test(fs.readFileSync(
+  require('path').join(__dirname,'../workbench/index.html'),'utf8')),
+  'the unused platform-attack navigation button must stay removed');
+assert(!controls.includes("getElementById('open-attack-controls')"),
+  'removed navigation must not leave a null DOM binding');
+assert(!app.includes("if($('#show-behaviors').checked)drawPlatformAttacks"),
+  'automatic attack replay must not disappear with the task-behavior layer');
+assert(controls.includes('drawExternalContactMarker(context,x,y,e,true)'),
+  'random contacts must keep their prominent label over task layers');
 console.log('platform action playback checks passed');

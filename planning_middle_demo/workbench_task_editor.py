@@ -251,6 +251,7 @@ TASK_DEFAULTS = {
                           'sensor_required': {'type': 'any', 'min_range_m': 1000.0}}),
     'T-ASL': dict(priority=3, min_units=4, max_units=4,
                   params={'duration_s': 140,
+                          'target_type': 'building',
                           'sensor_required': {'type': 'any', 'min_range_m': 1000.0},
                           'scout': {'count': 4,
                                     'capabilities': {'RCN': 3},
@@ -280,9 +281,10 @@ for _kind,_defaults in TASK_DEFAULTS.items():
         'target_type': 'UGV', 'authorized': False,
         'compliance': False, 'kind': 'probe',
     }
-    if _kind in ('T-RCN', 'T-SEC', 'T-PTL', 'T-HLD'):
+    if _kind in ('T-RCN', 'T-SEC', 'T-PTL', 'T-HLD', 'T-ASL'):
         from workbench_attack_defaults import default_attack_policy
-        _defaults['params']['attack_policy'] = default_attack_policy(_defaults)
+        _defaults['params']['attack_policy'] = default_attack_policy(
+            dict(_defaults, task_type=_kind))
 for _kind,_entries in TASK_PARAM_CATALOG.items():
     if not any(entry['key'] == 'platform_mix' for entry in _entries):
         _entries.append(dict(key='platform_mix', kind='object',

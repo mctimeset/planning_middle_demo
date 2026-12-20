@@ -143,6 +143,10 @@ class Behavior:
         return sorted({row['id'] for row in self.attack_target_states()
                        if row.get('id') and row.get('eligible', True)})
 
+    def external_attack_target_ids(self):
+        return sorted({row['id'] for row in self.external_contact_attack_states()
+                       if row.get('id') and row.get('present', True)})
+
     def attack_target_eligible(self, target_id):
         return True
 

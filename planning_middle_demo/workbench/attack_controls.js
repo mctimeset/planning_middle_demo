@@ -163,7 +163,11 @@
     if(!state.run){panel.hidden=!panel.dataset.requested;dom.empty.hidden=false;dom.content.hidden=true;status('尚未载入运行。');return;}
     if(ui.run!==state.run.id)reset();
     const report=state.run.report.attacks;
-    const enabled=Boolean(report||spec());
+    const tasks=state.run.scenario?._meta?.interop?.message?.tasks||[];
+    const configured=tasks.some(task=>task.params?.attack_policy?.enabled||task.params?.attack_actions?.length);
+    const attackEvents=(state.eventRows||[]).some(row=>['attack_policy_action','attack_fired',
+      'attack_resolved','external_event_entered_scene','external_event_detected'].includes(row.event?.kind));
+    const enabled=Boolean(report||spec()||configured||attackEvents);
     renderStrip(enabled);
     panel.hidden=!enabled&&!panel.dataset.requested;
     dom.newRun.hidden=enabled;
@@ -390,9 +394,8 @@
     context.save();context.globalAlpha=1;context.font='600 11px "Microsoft YaHei"';context.textAlign='left';
     for(const e of targets){
       const [x,y]=project(e.position),lost=e.visibility==='lost';
-      const onTaskLayer=drawnByTaskLayer(e.id);
       if(e.external||externalContactScheduled(e.id)){
-        drawExternalContactMarker(context,x,y,e,!onTaskLayer);
+        drawExternalContactMarker(context,x,y,e,true);
       }else{
         context.fillStyle=e.state==='destroyed'?'#697985':'#cb633d';
         context.strokeStyle=context.fillStyle;
@@ -454,7 +457,6 @@
     document.getElementById('attack-mode').onchange=e=>{ui.mode=e.target.value;render();draw();};
     dom.fire.onclick=()=>fire();dom.retry.onclick=()=>fire(true);document.getElementById('attack-fit').onclick=fit;
     dom.newRun.onclick=()=>state.run?.scenario?._meta?.interop?.message?dom.edit.click():document.getElementById('open-config').click();
-    document.getElementById('open-attack-controls').onclick=()=>{setPage('overview');panel.dataset.requested='true';panel.hidden=false;panel.open=true;render();panel.scrollIntoView({block:'nearest'});};
     const legend=document.querySelector('.map-legend');
     if(legend&&!legend.querySelector('.legend-hostile')){
       const item=document.createElement('span');

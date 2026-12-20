@@ -124,14 +124,15 @@ class FlightPathTests(unittest.TestCase):
 
     def test_recon_area_requires_movement_and_preserves_custom_geometry(self):
         import workbench_server as server
-        from interop.demo_defaults import fit_recon_area_defaults
+        from interop.demo_defaults import (
+            _configured_span, default_span_m, fit_recon_area_defaults)
         m,_=server.interop_inputs_for('interop_recon')
         original=deepcopy(m)
         expanded=fit_recon_area_defaults(m,[-2000,-2500,2000,2500])
         self.assertEqual(m,original)
         task=expanded['tasks'][0];poly=task['target']['area']
         width=max(p[0] for p in poly)-min(p[0] for p in poly)
-        self.assertAlmostEqual(width,720)
+        self.assertAlmostEqual(width, default_span_m('T-RCN'))
         self.assertGreater(width,2*task['params']['sensor_radius_m']['air'])
         self.assertGreater(task['params']['tracking_target']['goal'][0],max(p[0] for p in poly))
         self.assertEqual(expanded,fit_recon_area_defaults(expanded,[-2000,-2500,2000,2500]))
@@ -139,7 +140,9 @@ class FlightPathTests(unittest.TestCase):
         self.assertEqual(custom,fit_recon_area_defaults(custom,[-2000,-2500,2000,2500]))
         local=fit_recon_area_defaults(m,[-250,-250,250,250])
         p=local['tasks'][0]['target']['area']
-        self.assertAlmostEqual(max(q[0] for q in p)-min(q[0] for q in p),180)
+        self.assertAlmostEqual(
+            max(q[0] for q in p)-min(q[0] for q in p),
+            _configured_span(task, [-250, -250, 250, 250]))
 
     def test_area_defaults_cover_patrol_and_containment_without_rescaling_custom_edits(self):
         import workbench_server as server
