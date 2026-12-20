@@ -19,60 +19,21 @@
   const addTarget = $('#editor-add-target');
   const targetTask = $('#editor-target-task');
   const targetSlot = $('#editor-target-slot');
-  const preset = $('#editor-preset');
-  const scenarioSelect = $('#config-scenario');
   const objectiveInput=document.querySelector('[name=objective]');
-  const objectiveLabel=objectiveInput.closest('label'),objectiveHome=objectiveLabel.parentNode;
-  const objectiveCaption=objectiveLabel.firstChild.textContent;
   const taskObjectiveValue=value=>({makespan:'timeliness',task_auto:'timeliness',auto:'timeliness',
     dispersion:'exposure',risk:'exposure',balanced:'timeliness'}[value]||value||'timeliness');
   const taskObjectiveOptions=Object.fromEntries([...objectiveInput.options]
     .map(option=>[taskObjectiveValue(option.value),option.textContent])
     .filter(([value])=>['timeliness','energy','exposure'].includes(value)));
-  const objectiveAnchor=document.createComment('objective-control');objectiveHome.insertBefore(objectiveAnchor,objectiveLabel);
   objectiveInput.addEventListener('change',()=>{
     if(config)config.objective=objectiveInput.value;
   });
-  dialog.addEventListener('close',()=>{objectiveInput.disabled=false;objectiveLabel.firstChild.textContent=objectiveCaption;
-    objectiveHome.insertBefore(objectiveLabel,objectiveAnchor.nextSibling);});
-  const retiredScenes = new Set(['interop_relay','interop_neutral','interop_patrol_sdf50','asl_city','assault_city']);
-  const legacyOptions = [...scenarioSelect.options].map(option => ({value:option.value, text:option.text}));
-  const liveSetting = document.createElement('label');
-  liveSetting.className = 'checkbox-field live-setting';
-  const liveCheckbox = document.createElement('input');
-  liveCheckbox.type = 'checkbox';
-  liveCheckbox.name = 'live';
-  liveCheckbox.checked = false;
-  const liveLabel = document.createElement('span');
-  liveSetting.append(liveCheckbox, liveLabel);
-  scenarioSelect.closest('label').after(liveSetting);
-  const modeHelp=document.createElement('p');modeHelp.id='live-mode-help';modeHelp.className='form-note';liveSetting.after(modeHelp);
-  liveCheckbox.addEventListener('change',updateLiveSetting);
-  function updateLiveSetting() {
-    const template = state.templates?.[scenarioSelect.value];
-    liveSetting.hidden = false; liveCheckbox.disabled = false;
-    liveLabel.textContent = '实时运行（可暂停查看）';
-    document.getElementById('live-mode-help').textContent = liveCheckbox.checked ? '边计算边显示：地图上的“暂停实时运行”会暂停计算，可查看或编辑当前状态。' : '先完成整轮计算，再播放结果；播放时暂停只影响回放。';
-  }
-  function syncTemplates() {
-    const selected = scenarioSelect.value;
-    const editorSelected = preset.value;
-    const supported = id => !retiredScenes.has(id) && (window.BrowserIntegration?.scenarioSupported(id) ?? true);
-    const options = Object.entries(state.templates || {}).filter(([id]) => supported(id));
-    scenarioSelect.replaceChildren(...options.map(([id, t]) => new Option(t.label, id)),
-      ...legacyOptions.filter(option => supported(option.value) && !state.templates?.[option.value]).map(option => new Option(option.text,option.value)));
-    preset.replaceChildren(...options.map(([id, t]) => new Option(t.label, id)));
-    const fallback = state.catalog?.default_preset || options[0]?.[0];
-    scenarioSelect.value = [...scenarioSelect.options].some(option => option.value === selected)
-      ? selected : fallback;
-    preset.value = state.templates?.[editorSelected] ? editorSelected : scenarioSelect.value;
-    updateConfig();
-    updateLiveSetting();
-  }
-  window.addEventListener('workbench-templates', syncTemplates);
-  scenarioSelect.addEventListener('change', updateLiveSetting);
-  if (state.templates) syncTemplates();
-  else updateLiveSetting();
+  let mode='edit';
+  const liveSetting=document.createElement('label');
+  liveSetting.className='checkbox-field live-setting';
+  const liveCheckbox=Object.assign(document.createElement('input'),{type:'checkbox',name:'live'});
+  liveSetting.append(liveCheckbox,'实时运行（可暂停查看）');
+  note.before(liveSetting);
   const statuses = {READY: '可用', OFFLINE: '停用', LOST: '失联', BUSY: '占用', DAMAGED: '受损'};
   const classNames = {UGV: '无人履带战车（UGV）', TANK: '重型主战坦克（MBT / TANK）', PLANE: '固定翼无人机（FWUAV / PLANE）', QUAV: '四旋翼无人机（QUAV）'};
   const classRanges = {UGV: [1, 20], TANK: [21, 30], PLANE: [31, 40], QUAV: [41, 50]};
@@ -2506,7 +2467,7 @@
     window.WorkbenchPlatforms.register(platforms,config.formation.formation.team_id||1);
     classProfiles=config.platform_profiles || state.catalog?.platform_profiles || classProfiles;
     if (!classProfiles.UGV) throw Error('缺少统一平台参数，请重新启动工作台服务');
-    units.replaceChildren();
+    const groups = [];
     unitRows = [];
     platformGroups.clear();
     for (const [cls, name] of Object.entries(classNames)) {
@@ -2580,10 +2541,17 @@
       explanation.textContent='保存或开始运行时统一应用。碰撞使用长宽高；续航按里程累计，多旋翼悬停扣减等效里程。';
       reference.append(heading,table,explanation);body.prepend(reference);
       details.append(summary, body);
-      units.append(details);
+      groups.push(details);
       platformGroups.set(cls, {details, rows, count, empty, enable, disable});
     }
-    for (const unit of platforms) unitCard(unit);
+    // Populate detached groups, preserving the original submission order.
+    for (const unit of platforms) unitCard(unit, false, true);
+    for (const {rows} of platformGroups.values()) {
+      const sorted = [...rows.children].sort((a,b) =>
+        Number(a.robotNode.value || Infinity) - Number(b.robotNode.value || Infinity));
+      rows.replaceChildren(...sorted);
+    }
+    units.replaceChildren(...groups);
     for (const cls of platformGroups.keys()) updatePlatformGroup(cls);
   }
 
@@ -2626,7 +2594,7 @@
     return group;
   }
 
-  function unitCard(unit, fresh = false) {
+  function unitCard(unit, fresh = false, batch = false) {
     const isLive = isLiveSource();
     const cls = unit.platform_class;
     const {row, enabled, fields, details} = card(platformGroups.get(cls).rows, '', true);
@@ -2648,14 +2616,19 @@
     const robot = numberRow('机器人编号', unit.robot_id);
     const displayId = textRow('平台编号', window.WorkbenchPlatforms.label(unit));
     displayId.input.readOnly = true;
-    fields.append(displayId.el);
+    const ue5Id = numberRow('UE5 CarID', unit._ue5_car_id ?? null);
+    Object.assign(ue5Id.input, {min:'1', max:'2147483647', step:'1',
+      placeholder:'沿用 UE5 发布映射', title:'仅用于 UE5。此处填写的编号优先，清空后恢复发布映射。'});
+    fields.append(displayId.el, ue5Id.el);
     const platform = selectRow('平台类别', unit.platform_class, classNames);
     const type = textRow('平台类型字段（platform_type）', unit.platform_type ?? '');
     const status = selectRow('可用状态', unit.status || 'READY', statuses);
-    const x = numberRow('位置 X', unit.position?.x ?? unit.position?.[0] ?? 0);
-    const y = numberRow('位置 Y', unit.position?.y ?? unit.position?.[1] ?? 0);
+    const x = numberRow('位置 X（米）', unit.position?.x ?? unit.position?.[0] ?? 0);
+    const y = numberRow('位置 Y（米）', unit.position?.y ?? unit.position?.[1] ?? 0);
     const z = numberRow('高度（米）', unit.altitude_m ?? 0);
-    const yaw = numberRow('航向（弧度）', unit.heading_rad ?? 0);
+    const yaw = numberRow('朝向（度）', Number(((unit.heading_rad??0)*180/Math.PI).toFixed(6)));
+    yaw.input.title='沿 X 正向为 0°，逆时针为正';
+    const originalYaw=yaw.input.value;
     const speed = numberRow('速度（米/秒）', unit.speed_mps ?? profile.motion.max_speed_mps);
     const endurance = numberRow('续航（秒）', unit.endurance_s ?? profile.endurance_s);
     const payloadKg = numberRow('载荷（模型值）', unit.payload ?? {UGV:6,TANK:8,PLANE:2,QUAV:0}[unit.platform_class]);
@@ -2696,7 +2669,7 @@
     row.applyFeedback = feedback => {
       if(row.pendingDelete || Number(row.robotNode.value)!==Number(unit.robot_id))return;
       const set=(control,value)=>{if(value!=null&&!feedbackDirty.has(control)&&document.activeElement!==control.input)control.input.value=displayNumber(value);};
-      set(x,feedback.position?.x);set(y,feedback.position?.y);set(z,feedback.altitude_m);set(yaw,feedback.heading_rad);
+      set(x,feedback.position?.x);set(y,feedback.position?.y);set(z,feedback.altitude_m);set(yaw,feedback.heading_rad==null?null:feedback.heading_rad*180/Math.PI);
       if(feedback.status&&!feedbackDirty.has(status)&&document.activeElement!==status.input)status.input.value=feedback.status;
       updateTitle();
     };
@@ -2769,7 +2742,7 @@
       climbRate.input.value = next.motion.max_climb_rate_mps;
       ceiling.input.value = next.motion.max_altitude_m;
     });
-    placeUnitInGroup(row, groupClass);
+    if (!batch) placeUnitInGroup(row, groupClass);
     updateNumberHint();
     if (isLive) {
       enabled.parentElement.hidden = true;
@@ -2809,7 +2782,7 @@
     enabled.addEventListener('change', refreshPlatformPreviews);
     row.getConfig = (revealError = true) => {
       if (row.pendingDelete || !enabled.checked) return null;
-      if (isLive && !dirty) return unit;
+      if (!dirty && (isLive || (mode==='fleet' && !fresh))) return unit;
       try {
         const payload = payloadKg.get();
         const range = sensorRange.get();
@@ -2817,7 +2790,7 @@
         const value = {...unit, unit_id: id.get().trim(), robot_id: robot.get(),
           platform_class: platform.get(), status: status.get(),
           position: {x: x.get(), y: y.get()}, altitude_m: z.get(),
-          heading_rad: yaw.get(), speed_mps: speed.get(),
+          heading_rad: yaw.input.value===originalYaw ? unit.heading_rad??0 : yaw.get()*Math.PI/180, speed_mps: speed.get(),
           endurance_s: endurance.get(),
           payload: payload,
           sensor: {...sensorValue, type: sensorType.get(), range_m: range,
@@ -2827,6 +2800,10 @@
             max_yaw_rate_rad_s: maxYaw.get(), min_turn_radius_m: turnRadius.get(),
             max_climb_rate_mps: climbRate.get(), max_altitude_m: ceiling.get()}};
         delete value.motion; delete value.payload_kg;
+        if (ue5Id.input.validity.badInput || !ue5Id.input.validity.valid)
+          throw Error('UE5 CarID 须为 1 至 2147483647 的整数');
+        if (ue5Id.input.value === '') delete value._ue5_car_id;
+        else value._ue5_car_id = Number(ue5Id.input.value);
         if (type.input.value.trim()) value.platform_type = type.input.value.trim();
         else delete value.platform_type;
         for (const [key, node] of extras) value[key] = node.get();
@@ -2878,7 +2855,7 @@
 
   async function loadConfig() {
     const token = ++loadToken;
-    const id = ['run','initial'].includes(source.value) ? state.run?.id : null;
+    const id = mode==='edit' && ['run','initial'].includes(source.value) ? state.run?.id : null;
     config = null;
     cancelPreviewWaits();
     tasks.replaceChildren();
@@ -2891,55 +2868,103 @@
     submit.disabled = addTask.disabled = addUnit.disabled = newUnitClass.disabled =
       addTarget.disabled = addObservation.disabled = addLibraryTarget.disabled = newType.disabled = true;
     note.textContent = '正在读取配置…';
-    $('#editor-preset-field').hidden = source.value !== 'preset';
     showError('');
     try {
-      if (source.value === 'run' && !id) throw Error('请先选择一条运行记录');
-      const data = await api(id ? '/api/editor/' + encodeURIComponent(id) + (source.value === 'run' ? '?at_s=' + replayTime : '')
-        : '/api/editor?preset=' + encodeURIComponent(preset.value) + '&map_id=' + encodeURIComponent(window.BrowserIntegration.mapId()));
+      if (mode === 'edit' && !id) throw Error('请先选择一条运行记录');
+      const data = id ? await api('/api/editor/' + encodeURIComponent(id) +
+        (source.value === 'run' ? '?at_s=' + replayTime + '&compact=1' : '?compact=1'))
+        : clone(window.InitialState.current().config);
       if (token !== loadToken) return;
       config = data;
       syncObjectiveFromConfig();
-      if(source.value==='initial')window.BrowserIntegration?.groundRoadMode(config.request?.ground_road_mode||'free');
+      if(mode==='fleet'){
+        loadPlatformGroups(data.formation.formation.units);
+        submit.disabled=addUnit.disabled=newUnitClass.disabled=false;
+        note.textContent='保存修改会更新当前配置。要保留原配置，请选择“另存为”。';
+        return;
+      }
       window.ThreatEditor?.load(data,data.editable);
       setNewTaskTypes();
-      note.textContent = !data.editable ? '已显示该模板或运行保存的配置。' : id
+      note.textContent = !data.editable ? '已显示运行保存的配置。' : id
         ? (source.value === 'run' ? '已恢复暂停时刻的运行状态；完成项锁定，修改后从此处续算。' : '已读取初始配置，保存后另建完整运行。')
-        : '已读取所选模板的任务、平台和红方目标。展开条目即可修改。';
+        : '使用首页地图和平台配置。选择任务类型，点击“＋ 新增任务”设置目标与时间窗。';
       loadTaskTargets(data);
-      loadPlatformGroups(data.formation.formation.units);
+      if(mode==='new'){
+        const fleet=data.formation.formation;
+        window.WorkbenchPlatforms.register(fleet.units,fleet.team_id||1);
+        classProfiles=data.platform_profiles||state.catalog?.platform_profiles||classProfiles;
+        unitRows=fleet.units.map(unit=>({getConfig:()=>unit}));
+      }else loadPlatformGroups(data.formation.formation.units);
       refreshPolicies();
       refreshTargetTools();
       submit.disabled = addTask.disabled = addUnit.disabled = newUnitClass.disabled = !data.editable;
       const defaultTicks = {interop_asl: 900, interop_containment: 1200, interop_hold: 900};
       $('#editor-ticks').value = data.max_ticks || defaultTicks[data.preset] || 600;
-      $('#editor-ticks').closest('label').hidden = source.value === 'run';
-      submit.textContent = source.value === 'run' ? '应用修改并续算当前运行' : '保存并生成新回放';
+
+      submit.textContent = source.value === 'run' ? '应用修改并续算当前运行' : mode==='new'?'开始运行':'保存并生成新回放';
       $('#editor-timing').textContent = id
         ? (source.value === 'run' ? '沿用暂停时刻和运行编号；更新前完整版本自动备份。' : '初始配置重新计算，另建运行编号。')
-        : '时间窗以新一轮起点计时。保存会生成独立演示。';
+        : '在高级设置中调整任务时间窗，超时按任务规则判定。';
     } catch (err) {
       if (token !== loadToken) return;
+      config=null;
       note.textContent = '';
       showError(err.message);
     }
   }
 
   const open = $('#edit-config');
-  async function openEditor(fresh=false) {
-    objectiveLabel.firstChild.textContent='新增任务默认优化目标';
-    tasks.before(objectiveLabel);
-    if (state.busy && !liveId && !fresh) return toast('可通过新建运行中的编辑配置准备下一轮');
+  const saveAs=$('#profile-save-as'),profileName=$('#profile-name');
+  function setSaveAs(copy){
+    $('#profile-save-label').hidden=!copy;
+    profileName.required=copy;
+    profileName.disabled=!copy;
+    saveAs.textContent=copy?'取消另存':'另存为…';
+    submit.textContent=copy?'保存并使用':'保存修改';
+    if(copy)profileName.focus();
+  }
+  saveAs.onclick=()=>{
+    if(submitting||mode!=='fleet')return;
+    showError('');
+    setSaveAs(!profileName.required);
+  };
+  async function openEditor(action='edit',addType){
+    const fresh=action!=='edit', fleet=action==='fleet';
+    if(dialog.open || submitting)return;
+    if(state.busy&&!liveId&&!fresh)return toast('请等待当前规划完成');
+    if(fresh){
+      try{await window.InitialState.ensure();}catch(err){toast(err.message);return;}
+      if(dialog.open)return;
+    }
+    mode=action;
     setPlaying(false);
-    replayTime = Math.floor(state.t);
-    if (state.run && !state.run.live) setTime(replayTime);
-    source.disabled = false;
-    $('#editor-ticks').closest('label').hidden = false;
-    $('#editor-timing').textContent = '时间窗以新一轮起点计时。勾选本轮要规划的任务和平台。';
-    submit.textContent = '保存并生成回放';
-    preset.value = scenarioSelect.value;
-    source.value = 'preset';
-    if(fresh){dialog.showModal();await loadConfig();return;}
+    replayTime=Math.floor(state.t);
+    if(!fresh&&state.run&&!state.run.live)setTime(replayTime);
+    dialog.dataset.mode=mode;
+    $('#editor-title').textContent=fleet?'初始平台配置':fresh?'新建运行':'编辑配置';
+    $('#editor-title + p').textContent=fresh?window.InitialState.description():'选择起始状态，调整任务和平台。';
+    source.disabled=false;
+    source.value=fresh?'':'run';
+    dialog.scrollTop=0;
+    source.closest('label').hidden=fresh;
+    liveSetting.hidden=mode!=='new';
+    saveAs.hidden=!fleet;
+    profileName.value='';
+    setSaveAs(false);
+    units.closest('section').hidden=mode==='new';
+    tasks.closest('section').hidden=fleet;
+    $('.editor-targets-section').hidden=fleet;
+    $('#threat-editor').hidden=fleet;
+    if(fleet)$('#threat-editor').querySelectorAll('input,select').forEach(el=>el.disabled=true);
+    $('#editor-timing').hidden=fleet;
+    compareButton.hidden=fleet;
+    compareResult.hidden=true;
+    if(fresh){
+      dialog.showModal();
+      await loadConfig();
+      if(addType&&config){newType.value=addType;addTask.click();}
+      return;
+    }
     if (liveId && state.busy) {
       if (open.disabled) return;
       open.disabled = true;
@@ -2953,7 +2978,6 @@
         window.ThreatEditor?.load(config,config.editable);
         setNewTaskTypes();
         source.disabled = true;
-        $('#editor-preset-field').hidden = true;
         $('#editor-ticks').closest('label').hidden = true;
         $('#editor-timing').textContent = config.editable
           ? '沿用当前仿真时间。修改过的在途任务会撤销旧指令并重新执行。'
@@ -2978,9 +3002,6 @@
       }
       return;
     }
-    if (state.run?.scenario?._meta?.interop?.message && state.run.id === $('#run-select').value) {
-      source.value = 'run';
-    }
     dialog.showModal();
     loadConfig();
   }
@@ -3000,21 +3021,13 @@
     task.querySelector('[data-policy="mode"]')?.focus();
   });
   source.onchange = loadConfig;
-  preset.onchange = loadConfig;
-  const editPreset = document.createElement('button');
-  editPreset.type = 'button';
-  editPreset.className = 'button';
-  editPreset.id='edit-before-run';
-  editPreset.textContent = '编辑配置后运行';
-  editPreset.onclick = () => {
-    $('#config-dialog').close();
-    openEditor(true);
-  };
-  $('#config-dialog .dialog-footer').prepend(editPreset);
+  window.openInitialEditor=openEditor;
   $('#editor-close').onclick = () => { if (!submitting) dialog.close(); };
   dialog.addEventListener('cancel', event => { if (submitting) event.preventDefault(); });
   dialog.addEventListener('close', () => {
+    ++loadToken;
     cancelPreviewWaits();
+    if(state.run)window.WorkbenchPlatforms.registerRun(state.run);
     if (!pausedId) return;
     const id = pausedId;
     pausedId = null;
@@ -3152,17 +3165,23 @@
       .filter(target => selectedTasks.some(task => task.task_id === target.task_id))
       .map(({taskRef, ...target}) => target);
     const selectedUnits = unitRows.map(row => row.getConfig()).filter(Boolean);
+    const assignedIds = new Map();
+    for (const unit of selectedUnits) {
+      const id = unit._ue5_car_id;
+      if (id == null) continue;
+      if (assignedIds.has(id)) throw Error('UE5 CarID ' + id + ' 重复，请检查平台 ' +
+        assignedIds.get(id) + ' 和 ' + window.WorkbenchPlatforms.label(unit));
+      assignedIds.set(id, window.WorkbenchPlatforms.label(unit));
+    }
     return {rows, configs, selectedTasks, selectedTargets, selectedUnits, observationTargets, libraryTargets};
   }
   function syncObjectiveFromConfig(){
-    if(source.value!=='preset'){
-      const raw=config.request?.objective||config.objective||'makespan';
-      const value=({timeliness:'makespan',task_auto:'makespan',auto:'makespan',dispersion:'exposure'}[raw]||raw);
-      if(value==='balanced'&&!Array.from(objectiveInput.options).some(o=>o.value===value)){
-        const option=new Option('均衡（旧配置）',value);option.dataset.legacy='1';objectiveInput.add(option);
-      }
-      objectiveInput.value=value;
+    const raw=config.request?.objective||config.objective||'makespan';
+    const value=({timeliness:'makespan',task_auto:'makespan',auto:'makespan',dispersion:'exposure'}[raw]||raw);
+    if(value==='balanced'&&!Array.from(objectiveInput.options).some(o=>o.value===value)){
+      const option=new Option('均衡（旧配置）',value);option.dataset.legacy='1';objectiveInput.add(option);
     }
+    objectiveInput.value=value;
     config.objective=objectiveInput.value||'makespan';
     objectiveInput.disabled=false;
     objectiveInput.title='作为新增任务的默认选项；已有任务保留各自的优化目标';
@@ -3174,6 +3193,7 @@
     compareButton.disabled=true;showError('');compareResult.hidden=false;compareResult.textContent='正在对当前配置分别规划…';
     try{
       const draft=collectDraft();
+      if(!draft.selectedTasks.length)throw Error('请先新增并勾选任务');
       const request={...(config.request||{}),scenario:config.preset,objective:objectiveInput.value||'makespan',
         map_id:config.request?.map_id||window.BrowserIntegration.mapId(),randomize_tasks:false,reseed_on_run:false};
       const desktopInput={request,message:{...config.message,tasks:draft.selectedTasks},
@@ -3187,12 +3207,24 @@
   $('#editor-form').onsubmit = async event => {
     event.preventDefault();
     if(pausedId&&!config?.editable){dialog.close();return;}
-    if (!config?.editable || submitting || (state.busy && !pausedId)) return;
+    if (!config?.editable || submitting || submit.disabled) return;
+    if(state.busy && !pausedId)return showError('请等当前运行结束后再提交');
     submitting = submit.disabled = true;
     showError('');
     try {
       cancelPreviewWaits();
+      if(mode==='fleet'){
+        const selected=unitRows.map(row=>row.getConfig()).filter(Boolean);
+        const name=profileName.required?profileName.value.trim():null;
+        if(name==='')throw Error('请输入新配置名称');
+        await window.InitialState.save(name,selected,config.formation.meta?.platform_parameter_overrides||{});
+        dialog.close();
+        toast(name===null?'已保存当前平台配置':'已另存并使用新配置');
+        return;
+      }
       const {rows, configs, selectedTasks, selectedTargets, selectedUnits} = collectDraft();
+      if(mode==='new'&&selectedTasks.some(t=>t.window?.end_s>7200))throw Error('任务结束时间须在 7200 秒以内');
+      if(mode==='new'&&!selectedTasks.length)throw Error('请新增并勾选至少一项任务');
       if (!supportsReconPlacement() && selectedTasks.some(task => task.task_type === 'T-RCN' &&
           (task.params.search_points || task.params.search_starts))) {
         throw Error('当前服务尚未加载侦察起点避障修复，请打开更新后的工作台服务再保存运行。');
@@ -3209,9 +3241,10 @@
         payload={replay_edit:{source_run:config.run_id,sim_s:config.sim_s,snapshot_token:config.snapshot_token,...changes}};
       } else {
         const request=window.BrowserIntegration.request({scenario:config.preset,planner:'interop',mode:'normal',
-          ...(source.value==='initial'?{map_id:config.request.map_id}:{}),
+          map_id:config.request.map_id,live:mode==='new'&&liveCheckbox.checked,
           objective:$('#config-objective').value||config.objective||'makespan',
-          max_ticks:Number($('#editor-ticks').value),motion:'real',avoid:true,behavior:true});
+          max_ticks:Math.min(7200, Math.max(Number($('#editor-ticks').value),
+            ...selectedTasks.map(task=>Math.ceil(task.window?.end_s||0)))),motion:'real',avoid:true,behavior:true});
         payload={...request,randomize_tasks:false,reseed_on_run:false,
           edit:{platform_parameter_overrides:config.formation.meta?.platform_parameter_overrides||{},source_run:source.value==='initial'?config.run_id:null,message:config.message,formation:config.formation,tasks:selectedTasks,units:selectedUnits,targets:selectedTargets,threats:window.ThreatEditor.get()}};
       }

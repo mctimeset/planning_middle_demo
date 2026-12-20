@@ -368,6 +368,7 @@ class MockFleet:
                             pid=command["worker_id"], recorded_at_sim_s=now))
                     st["active"] = True
                     st.pop('_return_agent',None)
+                    st.pop('_parking_watch', None)
                     st.pop('_formation_recovery_path',None)
                     st.pop('_wait_agent',None)
                     st.pop("_return_nav", None)
@@ -1464,7 +1465,7 @@ class MockFleet:
                 # holder as moving traffic and kept the waiting vehicle
                 # braking against it until the progress timeout.
                 target = (passage['target'] if passage
-                          else state.get('yield_target') or self.home[pid])
+                          else state.get('parked_at') or state.get('yield_target') or self.home[pid])
                 st['_motion_target'] = target
         before_return = {pid:self._pose(st) for pid,st in self.platforms.items()}
         formation_handled = self.formation_returns.step(now, reserved) if self.formation_enabled else set()

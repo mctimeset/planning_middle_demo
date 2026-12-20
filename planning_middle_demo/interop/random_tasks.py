@@ -495,9 +495,10 @@ def task_boundary_points(task: Dict[str, Any]) -> Iterable[Sequence[float]]:
             yield (x + dx, y + dy)
 
 
-def validate_task_bounds(message: Dict[str, Any], map_id: str) -> None:
+def validate_task_bounds(message: Dict[str, Any], map_id: str, *, bounds=None) -> None:
     """Reject invalid manual input before creating a worker/run directory."""
-    bounds = _map_items(map_id)['bounds']
+    if bounds is None:
+        bounds = _map_items(map_id)['bounds']
     for task in message.get('tasks') or []:
         for point in task_boundary_points(task):
             if not _inside_bounds(point, bounds):
@@ -567,12 +568,15 @@ class PreparedObstacles(list):
                 for row in range(math.floor(box[1]/64), math.floor(box[3]/64)+1):
                     self.cells.setdefault((column, row), []).append(index)
 
-    def nearby(self, point, clearance):
+    def nearby_indices(self, point, clearance):
         indices = set()
         for column in range(math.floor((point[0]-clearance)/64), math.floor((point[0]+clearance)/64)+1):
             for row in range(math.floor((point[1]-clearance)/64), math.floor((point[1]+clearance)/64)+1):
                 indices.update(self.cells.get((column, row), ()))
-        return (self[index] for index in indices)
+        return indices
+
+    def nearby(self, point, clearance):
+        return (self[index] for index in self.nearby_indices(point, clearance))
 
 
 def _prepare_obstacles(obstacles):

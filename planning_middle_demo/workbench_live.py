@@ -118,6 +118,28 @@ class LiveRun:
 
     def _snapshot(self, core, fleet, now):
         report = core.report()
+        config = self._edit_config(core, fleet, now, report)
+        report.update(simulated_until_s=config['sim_s'], avoid=fleet.nav is not None,
+                      behavior=fleet._behavior_on(),
+                      **{key: self.config[key] for key in ('mode', 'motion')
+                         if key in self.config})
+        attack_runtime = getattr(fleet, 'attack_runtime', None)
+        if attack_runtime:
+            report['attacks'] = attack_runtime.report(include_geometry=False)
+            geometry_file = self.directory / '.live_attack_geometry.json'
+            if not geometry_file.exists():
+                write_json(geometry_file, dict(obstacles=attack_runtime.sim.obstacles,
+                                              info=attack_runtime.geometry_info), compact=True)
+        return dict(config=config, paused=self.paused, stopping=self.stop_requested, revision=self.revision,
+                    report=report, scene_jobs=self.scenario['jobs'],
+                    audit_count=self.audit_count,
+                    jobs=[dict(id=j['job_id'], status=j['status'],
+                               progress=j['progress'], work=j['work'])
+                          for j in report['jobs']],
+                    assignments=[dict(id=c.job_id, platform=c.worker_id)
+                                 for c in core.active.values()])
+
+    def _edit_config(self, core, fleet, now, report):
         for row in report['platforms']:
             platform = core.platforms[row['pid']]
             state = fleet.platforms.get(row['pid'], {})
@@ -146,25 +168,7 @@ class LiveRun:
                            getattr(core, 'dynamic_ends', {}).get(command.command_id, 0)))
             for command in core.active.values() if command.worker_id in by_pid
         ]
-        report.update(simulated_until_s=config['sim_s'], avoid=fleet.nav is not None,
-                      behavior=fleet._behavior_on(),
-                      **{key: self.config[key] for key in ('mode', 'motion')
-                         if key in self.config})
-        attack_runtime = getattr(fleet, 'attack_runtime', None)
-        if attack_runtime:
-            report['attacks'] = attack_runtime.report(include_geometry=False)
-            geometry_file = self.directory / '.live_attack_geometry.json'
-            if not geometry_file.exists():
-                write_json(geometry_file, dict(obstacles=attack_runtime.sim.obstacles,
-                                              info=attack_runtime.geometry_info), compact=True)
-        return dict(config=config, paused=self.paused, stopping=self.stop_requested, revision=self.revision,
-                    report=report, scene_jobs=self.scenario['jobs'],
-                    audit_count=self.audit_count,
-                    jobs=[dict(id=j['job_id'], status=j['status'],
-                               progress=j['progress'], work=j['work'])
-                          for j in report['jobs']],
-                    assignments=[dict(id=c.job_id, platform=c.worker_id)
-                                 for c in core.active.values()])
+        return config
 
     def _check_paused_snapshot(self, payload):
         if not self.editable:
@@ -401,6 +405,8 @@ class LiveRun:
                 core.platforms[platform.pid] = platform
                 core.energy_capacity[platform.pid] = float(platform.battery)
                 fleet.home[platform.pid] = platform.pos
+                if hasattr(fleet, 'ground_homes') and not platform.can_climb:
+                    fleet.ground_homes[platform.pid] = platform.pos
                 fleet.platforms[platform.pid] = dict(pos=platform.pos, yaw=unit.heading_rad,
                     z=unit.altitude_m, battery=platform.battery, ammo=platform.ammo,
                     active=False, dead=False, disabled=unit.status != 'READY',
@@ -412,6 +418,8 @@ class LiveRun:
             core.platform_cmd.pop(pid, None)
             fleet.platforms.pop(pid, None)
             fleet.home.pop(pid, None)
+            if hasattr(fleet, 'ground_homes'):
+                fleet.ground_homes.pop(pid, None)
             fleet.return_state.pop(pid, None)
         core.custom_planner.scenario = parsed
         operational_change=bool(changed or selection_changed or deleted or modified or added or removed or constraints_changed)

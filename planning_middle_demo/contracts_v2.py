@@ -371,7 +371,10 @@ def _non_meta_keys(keys):
 def check_scenario_v2(data, *, allow_empty_jobs=False):
     """校验 v2 场景 JSON。只验输入，不注入运行状态。"""
     from interop.identifiers import normalize_robot_document
-    data=normalize_robot_document(data)
+    # The v2 contract validates jobs, platforms and the timeline. The embedded
+    # source bundle has its own 4.1 validator and can contain a full city map.
+    if isinstance(data, dict):
+        data = normalize_robot_document({k: v for k, v in data.items() if k != '_meta'})
     if not isinstance(data, dict):
         raise ValueError("场景必须是 JSON 对象")
     if data.get("protocol") != PROTOCOL_V2:
@@ -485,9 +488,8 @@ def resolve_rules(data):
 def build_platforms(data) -> List[Platform]:
     """场景 JSON → 平台对象。性能参数优先取 4.1 编成表的明确单位字段。"""
     from interop.identifiers import normalize_robot_document
-    data=normalize_robot_document(data)
     out = []
-    for item in data["platforms"]:
+    for item in normalize_robot_document(data["platforms"]):
         no = item["robot_no"]
         kind = fleet.kind_of(no)
         s = fleet.PLANNING_PARAMS[kind]
@@ -516,9 +518,8 @@ def build_platforms(data) -> List[Platform]:
 def build_jobs(data) -> List[Job]:
     """场景 JSON → 作业对象。type 模板优先，否则逐字段。"""
     from interop.identifiers import normalize_robot_document
-    data=normalize_robot_document(data)
     out = []
-    for item in data["jobs"]:
+    for item in normalize_robot_document({k: v for k, v in data.items() if k != "_meta"})["jobs"]:
         pos = (float(item["pos"][0]), float(item["pos"][1]))
         if "type" in item:
             s = JOB_SPECS[item["type"]]

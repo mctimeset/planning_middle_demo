@@ -233,6 +233,11 @@ class CostModel(object):
         self.weights = (first[0], first[2], first[1])
         self.threats = [item for item in scenario.constraints
                         if item.get("type") == "threat" and _polygon(item)]
+        self._threat_shapes = []
+        for item in self.threats:
+            polygon = [(x*self.scale, y*self.scale) for x, y in _polygon(item)]
+            xs, ys = zip(*polygon)
+            self._threat_shapes.append((item, polygon, min(xs), min(ys), max(xs), max(ys)))
         self.time_ref = max([float(task.window_end_s)
                              for task in scenario.tasks] + [1.0])
         self._task_time_ref = {
@@ -306,18 +311,19 @@ class CostModel(object):
         factor = exposure_factor(platform.platform_class)
         speed = max(float(speed_mps), 1e-6)
         risk = 0.0
-        for item in self.threats:
+        for item, polygon, xmin, ymin, xmax, ymax in self._threat_shapes:
             applies = item.get("applies_to", "ground")
             if air and applies not in ("air", "all"):
                 continue
             if not air and applies not in ("ground", "all"):
                 continue
             intensity = float(item.get("intensity", 1.0))
-            polygon = [(x * self.scale, y * self.scale)
-                       for x, y in _polygon(item)]
             for i in range(len(path) - 1):
                 x0, y0 = path[i]
                 x1, y1 = path[i + 1]
+                if (max(x0, x1) < xmin-1e-7 or min(x0, x1) > xmax+1e-7
+                        or max(y0, y1) < ymin-1e-7 or min(y0, y1) > ymax+1e-7):
+                    continue
                 overlap = segment_polygon_overlap_length(
                     (x0, y0), (x1, y1), polygon)
                 risk += intensity * overlap / speed * factor

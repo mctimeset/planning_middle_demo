@@ -4,18 +4,18 @@ import math
 from .geometry import point_in_polygon, point_segment_distance
 
 
-def validate_positions(scenario, *, tasks=True, platforms=True):
+def validate_positions(scenario, *, tasks=True, platforms=True, obstacle_cache=None, valid_poses=None):
     """Check task bounds and physical platform poses before state changes.
 
     Task geometry can overlap obstacles; actual member routes retain their
     platform-specific footprint, height and obstacle checks in the router.
     """
-    if scenario.meta.get('map_id') not in ('overture_local', 'overture_full'):
+    if obstacle_cache is None and scenario.meta.get('map_id') not in ('overture_local', 'overture_full'):
         return
     bounds = scenario.meta['map_scene_bounds']
     margin = float(scenario.meta.get('grid_margin_m', 1.5))
     from .random_tasks import _prepare_obstacles
-    scoped_obstacles = {}
+    scoped_obstacles = {} if obstacle_cache is None else obstacle_cache
 
     def check(point, label, is_air=False, altitude=0, radius=None):
         clearance=margin if radius is None else radius
@@ -23,27 +23,37 @@ def validate_positions(scenario, *, tasks=True, platforms=True):
         edge=max(5,clearance)
         if not (bounds[0]+edge <= x <= bounds[2]-edge and bounds[1]+edge <= y <= bounds[3]-edge):
             raise ValueError(label + '超出地图运行区（边界预留5米）')
-        key = (bool(is_air), float(altitude) if is_air else 0.0)
-        if key not in scoped_obstacles:
-            polygons = []
+        pose = (x, y, is_air, altitude, clearance)
+        if valid_poses is not None and pose in valid_poses:
+            return
+        # Build the 2D grid once; apply altitude and scope only to nearby
+        # objects. This avoids rebuilding the same city grid at every Z.
+        if 'index' not in scoped_obstacles:
+            polygons, zones = [], []
             for zone in scenario.constraints:
                 if zone.get('type') != 'no_go':
-                    continue
-                scope = zone.get('applies_to', 'ground')
-                if (is_air and scope == 'ground') or (not is_air and scope == 'air'):
-                    continue
-                if is_air and scope == 'all' and zone.get('height_m') is not None and altitude > float(zone['height_m']):
                     continue
                 raw = zone.get('area') or {}
                 polygon = raw.get('polygon') if isinstance(raw, dict) else raw
                 if polygon:
                     polygons.append(polygon)
-            scoped_obstacles[key] = _prepare_obstacles(polygons)
-        for polygon, _ in scoped_obstacles[key].nearby(point, clearance):
+                    zones.append(zone)
+            scoped_obstacles['index'] = _prepare_obstacles(polygons), zones
+        index, zones = scoped_obstacles['index']
+        for i in index.nearby_indices(point, clearance):
+            zone = zones[i]
+            polygon = index[i][0]
+            scope = zone.get('applies_to', 'ground')
+            if (is_air and scope == 'ground') or (not is_air and scope == 'air'):
+                continue
+            if is_air and scope == 'all' and zone.get('height_m') is not None and altitude > float(zone['height_m']):
+                continue
             if point_in_polygon(point, polygon) or min(
                     point_segment_distance(point, a, b)
                     for a, b in zip(polygon, polygon[1:]+polygon[:1])) < clearance:
                 raise ValueError('%s位于障碍或净空范围内' % label)
+        if valid_poses is not None:
+            valid_poses.add(pose)
     for unit in scenario.platforms if platforms else []:
         if scenario.meta.get('enforce_platform_profiles'):
             from motion_contract import envelope,altitude_clearance
@@ -166,7 +176,7 @@ def deploy_fleet(formation, doc):
             zone_cache[key] = _prepare_obstacles(polygons)
         return zone_cache[key]
 
-    ground_key = ('ground', 0.0)
+    ground_key = (False, 0.0)
     if ground_key not in zone_cache:
         polygons = []
         for zone in constraints:
@@ -188,9 +198,11 @@ def deploy_fleet(formation, doc):
                              (bounds[1]+bounds[3])/2.0))
     nodes.sort(key=lambda point: (math.dist(point, anchor), point))
     grid_radius = max(bounds[2]-bounds[0], bounds[3]-bounds[1])
-    grid = list(_local_grid_candidates(bounds, anchor, grid_radius, step=20))
-    legal_cache = {}
-    legal_nodes = {}
+    grid = None
+    # Once a location fails separation it can never become valid as this
+    # deployment grows. Resume each class/altitude scan at its next candidate.
+    remaining_nodes = {}
+    remaining_grid = {}
     selected = {'ground': [], 'air': []}
     selected_all = []
     for unit in formation['formation']['units']:
@@ -219,28 +231,21 @@ def deploy_fleet(formation, doc):
                 for old, old_radius, old_kind in selected_all)
 
         cache_key = (kind, is_air, radius, float(unit.get('altitude_m') or 0.0))
-        if cache_key not in legal_nodes:
-            legal_nodes[cache_key] = [p for p in nodes
-                if _point_is_clear(p, zones, radius)
-                and (unit['platform_class'] != 'QUAV'
-                     or _point_is_clear(p, ground_zones, radius))
-                and bounds[0]+radius <= p[0] <= bounds[2]-radius
-                and bounds[1]+radius <= p[1] <= bounds[3]-radius]
-        point = next((candidate for candidate in legal_nodes[cache_key]
-                      if separated(candidate)), None)
+        def first_legal(candidates):
+            for p in candidates:
+                if (bounds[0]+radius <= p[0] <= bounds[2]-radius
+                        and bounds[1]+radius <= p[1] <= bounds[3]-radius
+                        and separated(p) and _point_is_clear(p, zones, radius)
+                        and (kind != 'QUAV' or _point_is_clear(p, ground_zones, radius))):
+                    return p
+            return None
+
+        point = first_legal(remaining_nodes.setdefault(cache_key, iter(nodes)))
         if point is None:
-            if cache_key not in legal_cache:
-                legal_cache[cache_key] = [
-                    p for p in grid
-                    if _point_is_clear(p, zones, radius)
-                    and (unit['platform_class'] != 'QUAV'
-                         or _point_is_clear(p, ground_zones, radius))
-                    and bounds[0]+radius <= p[0] <= bounds[2]-radius
-                    and bounds[1]+radius <= p[1] <= bounds[3]-radius]
-            point = min((candidate for candidate in legal_cache[cache_key]
-                         if separated(candidate)),
-                        key=lambda candidate: (math.dist(candidate, anchor), candidate),
-                        default=None)
+            if grid is None:
+                grid = sorted(_local_grid_candidates(bounds, anchor, grid_radius, step=20),
+                              key=lambda p: (math.dist(p, anchor), p))
+            point = first_legal(remaining_grid.setdefault(cache_key, iter(grid)))
         if point is None:
             raise ValueError('合法出发点不足，无法部署全部平台')
         bucket.append((point, radius))

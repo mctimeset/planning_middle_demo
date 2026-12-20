@@ -114,10 +114,15 @@ def resolved_profile(kind,overrides=None):
         raise ValueError('平台类别配置须为参数对象')
     return _resolve(kind,json.dumps((overrides or {}).get(kind,{}) or {},sort_keys=True,ensure_ascii=False))
 
+class _RuntimeProfile(dict):
+    # Private computed data stays out of configuration and JSON snapshots.
+    _limits = None
+
+
 @lru_cache(maxsize=128)
 def _runtime_resolved(kind,encoded,environment=''):
     from .platform_profiles import profile_for
-    spec=json.loads(encoded);profile=profile_for(kind)
+    spec=json.loads(encoded);profile=_RuntimeProfile(profile_for(kind))
     for field,(section,key) in MOTION_PATHS.items():
         if field in spec:profile[section][key]=spec[field]
     for section in ('envelope','terrain','flight','launch_recovery','task_function'):

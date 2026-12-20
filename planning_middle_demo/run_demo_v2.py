@@ -199,6 +199,10 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
                       relay_spec=(scenario.get("_meta") or {}).get("relay_target"),
                       home={fleet_pid_of(item['robot_no']): tuple(item.get('_return_home', item['pos']))
                             for item in scenario['platforms']})
+    # Keep the original deployment separate from temporary yield and formation targets.
+    if getattr(nav, 'prefer_scoped_router', False):
+        fleet.ground_homes = {pid: pos for pid, pos in fleet.home.items()
+                              if not core.platforms[pid].can_climb}
     fleet.air_recovery_mode=(scenario.get('_meta') or {}).get(
         'air_recovery_mode', 'air_hold')
     if motion == "real":

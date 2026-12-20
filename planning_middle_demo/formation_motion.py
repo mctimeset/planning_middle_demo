@@ -4,6 +4,7 @@ One main reference search (or one dispatched route) per compatible transit
 group. Short assembly connectors are checked once; station keeping and local
 waiting never search. Task phase and region handoff both release the corridor.
 """
+from interop.performance import timed
 import math
 from bisect import bisect_right
 from dataclasses import dataclass, field
@@ -351,6 +352,7 @@ def _at(path, arcs, station):
     return (a[0]+u*(b[0]-a[0]),a[1]+u*(b[1]-a[1]))
 
 
+@timed('formation')
 def build_plan(agents, goals, router, formation_id, reference=None, release_m=0.0,
                intent=None):
     """One trunk search, fixed slots, and bounded short assembly connectors.

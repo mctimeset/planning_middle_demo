@@ -1,67 +1,9 @@
-/* Current maps, planner objectives and immutable run inputs for the new UI. */
+// Task drafts inherit the selected deployment. Replay inputs retain their own map.
 (() => {
-  const map = document.createElement('select'); map.id = 'config-map';
-  map.add(new Option('实景城市全图','overture_full'));map.disabled=true;
-  const currentScenarios=new Set(['interop_containment','interop_hold','interop_patrol','interop_recon','interop_asl','interop_overture_navigation','interop_bench_multitask','interop_platform_attack']);
-  const random = document.createElement('input'); random.type='checkbox'; random.checked=true;
-  random.id='config-randomize-tasks';
-  random.title='全图随机任务中心距初始阵地至少1000米，完整活动范围与阵地至少间隔800米。';
-  const seed = document.createElement('input'); seed.type='number'; seed.min=0; seed.max=2147483647;
-  seed.value=0; seed.id='config-task-seed';
-  const field=(text,input)=>{const label=document.createElement('label');label.className='field';label.append(text,input);return label;};
-  const anchor=document.getElementById('config-scenario').closest('label');
-  anchor.after(field('规划与显示地图',map),field('随机任务区与威胁区',random),field('场景种子（0=新种子）',seed));
-  const groundRoad=document.createElement('select');groundRoad.id='config-ground-road-mode';
-  groundRoad.add(new Option('自由可通行区域','free'));groundRoad.add(new Option('严格沿路（暂缓使用）','strict'));
-  groundRoad.options[1].disabled=true;
-  groundRoad.title='严格沿路仅允许在道路面及平台安全净空内移动。新运行首次启用时将地面初始位置布置到合法道路；离路任务点不会自动移动，可能不可达。';
-  const groundField=field('地面行驶范围',groundRoad),groundHint=document.createElement('small');
-  groundHint.className='muted';groundHint.hidden=true;groundHint.textContent='新运行将为地面平台调整道路出发点；离路任务点可能不可达。';
-  groundField.append(groundHint);map.closest('label').after(groundField);
-  let supportsGroundRoad=false;
-  const syncGroundHint=()=>{groundHint.hidden=groundRoad.value!=='strict';groundHint.textContent=supportsGroundRoad?'新运行将为地面平台调整道路出发点；离路任务点可能不可达。':'当前后端不支持严格沿路，请重新启动工作台并打开新服务地址。';};
-  groundRoad.addEventListener('change',syncGroundHint);
-  const objective=document.getElementById('config-objective') || document.querySelector('[name=objective]');
-  if(objective){objective.id='config-objective';objective.replaceChildren(...Object.entries({makespan:'时效优先（按任务加权）',energy:'能耗优先（按任务加权）',exposure:'暴露度优先（按任务加权）'}).map(([value,label])=>new Option(label,value)));objective.value='makespan';}
-  const isMesh=id=>id==='interop_overture_navigation';
-  const request=data=>{
-    if(data.scenario==='interop_platform_attack')return {...data,mode:'normal',map_id:'source',randomize_tasks:false,reseed_on_run:false};
-    const roadMode='free';
-    if(!supportsGroundRoad&&roadMode==='strict')throw new Error('当前后端不支持严格沿路，请重新启动工作台并打开新服务地址。');
-    const result={...data,mode:'normal',map_id:'overture_full',
-    randomize_tasks:isMesh(data.scenario)?false:random.checked,
-    task_seed:Number(seed.value)||0,reseed_on_run:isMesh(data.scenario)?false:!Number(seed.value)};
-    if(supportsGroundRoad)result.ground_road_mode=roadMode;
-    else delete result.ground_road_mode;
-    return result;
-  };
-  const syncMap=()=>{
-    const scenario=document.getElementById('config-scenario').value;
-    if(scenario==='interop_platform_attack'){
-      map.replaceChildren(new Option('当前想定地图','source'));map.disabled=true;
-      random.disabled=seed.disabled=true;random.checked=false;syncGroundHint();return;
-    }
-    map.replaceChildren(new Option('实景城市全图','overture_full'));
-    const mesh=isMesh(scenario);
-    map.value='overture_full';
-    if(mesh){random.checked=false;}
-    map.disabled=true;
-    syncGroundHint();
-    random.disabled=seed.disabled=mesh;
-    const ticks=document.querySelector('#config-form [name=max_ticks]');
-    if(random.checked&&!mesh&&ticks.dataset.userEdited!=='true'&&scenario!=='interop_bench_multitask')ticks.value=2400;
-  };
-  document.getElementById('config-scenario').addEventListener('change',syncMap);
-  random.addEventListener('change',syncMap);
-  window.BrowserIntegration={request,scenarioSupported:id=>currentScenarios.has(id),groundRoadMode(value){groundRoad.value='free';syncGroundHint();return groundRoad.value;},mapId:()=>'overture_full',catalog(data){
-    supportsGroundRoad=data.features?.ground_road_mode===true;
-    map.replaceChildren(new Option('实景城市全图','overture_full'));
-    syncMap();
-  }};
-  const apiOriginal=api;
-  api=async function(url,options){
-    if(url==='/api/runs'&&options?.body){const data=JSON.parse(options.body);if(data.replay_edit)return apiOriginal(url,options);options={...options,body:JSON.stringify({...request(data),live:document.querySelector('[name=live]')?.checked||false,...(data.edit?{randomize_tasks:false,reseed_on_run:false}: {})})};}
-    return apiOriginal(url,options);
+  window.BrowserIntegration={
+    mapId:()=>window.InitialState?.current()?.map_id||'overture_full',
+    request:data=>({...data,mode:'normal',map_id:data.map_id||window.BrowserIntegration.mapId(),
+      randomize_tasks:false,task_seed:1,reseed_on_run:false,ground_road_mode:'free'})
   };
   const editSource=document.getElementById('editor-source');
   const liveOption=[...editSource.options].find(option=>option.value==='live');if(liveOption)liveOption.hidden=true;
@@ -123,8 +65,13 @@
       const bytes=Uint8Array.from(atob(meta.map_geometry_snapshot_gzip),ch=>ch.charCodeAt(0));
       return JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
     }
-    if(['overture_full','overture_local'].includes(id)){
-      if(!mapCache.has(id))mapCache.set(id,api('/api/maps/'+encodeURIComponent(id)).then(doc=>({
+    if(id && id!=='overture_full' && (meta._initial_map || id==='overture_local')){
+      if(!mapCache.has(id))mapCache.set(id,api('/api/initial-map/'+encodeURIComponent(id))
+        .catch(error=>{mapCache.delete(id);throw error;}));
+      return mapCache.get(id);
+    }
+    if(id==='overture_full'){
+      if(!mapCache.has(id))mapCache.set(id,api('/api/maps/'+encodeURIComponent(id)+(id==='overture_full'?'?editor=1':'')).then(doc=>({
         id:doc.id,label:doc.label,bounds:doc.bounds,surfaces:doc.parks||[],roads:doc.roads||[],
         obstacles:[...(doc.buildings||[]),...(doc.obstacles||[])]
       })).catch(error=>{mapCache.delete(id);throw error;}));
@@ -214,7 +161,15 @@
   document.getElementById('add-threat').onclick=()=>{let n=1;const ids=[...rows.children].map(row=>{try{return row.read().constraint_id;}catch{return '';}});while(ids.includes('THREAT-'+n))n++;
     const cx=view?(view[0]+view[2])/2:0,cy=view?(view[1]+view[3])/2:0;
     add({constraint_id:'THREAT-'+n,type:'threat',applies_to:'ground',intensity:.7,area:{polygon:[[cx-20,cy-20],[cx+20,cy-20],[cx+20,cy+20],[cx-20,cy+20]]}});changed();};
-  window.ThreatEditor={load(config,allowed){
+  const backdrops = new WeakMap();
+  window.InitialGeometry=async config=>{
+    const map=await loadGeometry(config);
+    if(!backdrops.has(map))backdrops.set(map,prepareBackdrop(map));
+    return {map,backdrop:backdrops.get(map)};
+  };
+  window.ThreatEditor={preload(id){
+    if(id==='overture_full')loadGeometry({formation:{},request:{map_id:id}}).catch(()=>{});
+  },load(config,allowed){
     const version=++loadVersion;data=config;editable=allowed;geometry=backdrop=view=null;
     delete canvas.dataset.mapId;delete canvas.dataset.mapBounds;delete canvas.dataset.viewBounds;
     rows.replaceChildren();for(const zone of config.formation.constraints||[])if(zone.type==='threat')add(zone);
@@ -222,7 +177,9 @@
     document.getElementById('threat-editor-note').textContent=editable?'支持新增、删除、移动和缩放；保存后参与本轮规划。此编辑配置按当前位置保存，不再次随机化。':'当前配置只读。';
     mapStatus.textContent='正在读取当前地图全景…';for(const button of [fit,zoomIn,zoomOut])button.disabled=true;paint();
     loadGeometry(config).then(map=>{if(version!==loadVersion)return;
-      geometry=map;view=map.bounds.slice();backdrop=prepareBackdrop(map);
+      geometry=map;view=map.bounds.slice();
+      if(!backdrops.has(map))backdrops.set(map,prepareBackdrop(map));
+      backdrop=backdrops.get(map);
       canvas.dataset.mapId=map.id;canvas.dataset.obstacleCount=String(map.obstacles?.length||0);
       mapStatus.textContent=map.label+' · '+Math.round(map.bounds[2]-map.bounds[0])+' × '+Math.round(map.bounds[3]-map.bounds[1])+' 米';
       for(const button of [fit,zoomIn,zoomOut])button.disabled=false;

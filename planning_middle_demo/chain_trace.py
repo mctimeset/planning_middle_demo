@@ -55,9 +55,13 @@ def _sha(path):
 class ChainRecorder:
     """Observe actual coordinator messages without changing their contents."""
 
-    def __init__(self, message, formation, planner=None):
+    def __init__(self, message, formation, planner=None, *, share_constraints=False):
         self.message = deepcopy(message)
-        self.formation = deepcopy(formation)
+        # The worker owns its input. Live edits replace the bundle and
+        # never mutate the original constraints in place.
+        zones = formation.get('constraints')
+        memo = {id(zones): zones} if share_constraints and zones else {}
+        self.formation = deepcopy(formation, memo)
         self.planner = planner
         self.started_utc = utc_now()
         self.finished_utc = None
@@ -570,7 +574,7 @@ def _build_archive(out, recorder, scenario, initial_message, initial_formation,
     raw = dict(
         run_id=report["run_id"], label=label,
         initial_message=deepcopy(initial_message),
-        initial_formation=deepcopy(initial_formation),
+        initial_formation=initial_formation,
         config_events=deepcopy(recorder.config_events),
         planning=deepcopy(recorder.planning),
         commands=commands, feedback=feedback, changes=changes,
@@ -580,8 +584,8 @@ def _build_archive(out, recorder, scenario, initial_message, initial_formation,
     )
     final_message = (deepcopy(recorder.config_events[-1]["message"])
                      if recorder.config_events else deepcopy(initial_message))
-    final_formation = (deepcopy(recorder.config_events[-1]["formation"])
-                       if recorder.config_events else deepcopy(initial_formation))
+    final_formation = (recorder.config_events[-1]["formation"]
+                       if recorder.config_events else initial_formation)
     _write_json(out / "initial_config.json", dict(
         message=initial_message, formation=initial_formation))
     _write_json(out / "final_config.json", dict(

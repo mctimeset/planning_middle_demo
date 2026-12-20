@@ -23,6 +23,7 @@ InteropPlanner 每次滚动规划时：
     从哪条路去”；T-ASL 的进度按行为阶段计，不改写 work。
 """
 
+from interop.performance import timed
 import math
 from copy import deepcopy
 from typing import Any, Dict, List, Optional, Tuple
@@ -2043,6 +2044,7 @@ class InteropPlanner(object):
         )
 
     # ------------------------------------------------------------------
+    @timed('rolling_plan')
     def __call__(self, coord, now):
         import fleet
         import planner_v2

@@ -278,10 +278,14 @@ def simulate_path(path,platform,heading_rad,speed_mps,segment_free=None):
         motion_spec=getattr(platform,'motion_spec',{}) or {},
         ground_v=0.0,odometer=0.0,path=path,follow=SimpleNamespace(index=1,done=False))
     length=sum(math.dist(a,b) for a,b in zip(path,path[1:]))
+    # Only this private planning agent has immutable path and motion inputs.
+    # Live controllers continue checking their route and profile on each tick.
+    from continuous_motion import advance
+    fixed_route = (limits_for(agent, speed_mps), (tuple(map(tuple, path)), None))
     dt=.1;samples=[]
     for _ in range(int((length/max(speed_mps,1e-9)*4+len(path)*60+60)/dt)):
         before=(agent.x,agent.y,agent.yaw)
-        advance_stoppable(agent,dt,speed_mps,segment_free=segment_free)
+        advance(agent,dt,speed_mps,segment_free=segment_free,fixed_route=fixed_route)
         samples.append(MotionSample(math.dist(before[:2],(agent.x,agent.y))/dt,
             clamp_angle(agent.yaw-before[2])/dt,dt))
         if agent.follow.done:

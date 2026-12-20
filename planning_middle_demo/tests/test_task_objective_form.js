@@ -56,9 +56,9 @@ const context=vm.createContext({console,Element,objectiveInput,tasks,targets,sou
     const enabled=new Element('input');enabled.checked=included;row.append(enabled,details);
     details.append(new Element('summary'),fields);parent.append(row);return {row,details,fields,enabled};}
 });
-const settings=source.slice(source.indexOf('  const taskObjectiveValue='),source.indexOf('  const objectiveAnchor='));
+const settings=source.slice(source.indexOf('  const taskObjectiveValue='),source.indexOf("  objectiveInput.addEventListener('change'"));
 const onDefaultChange=source.slice(source.indexOf("  objectiveInput.addEventListener('change'"),
-  source.indexOf("  dialog.addEventListener('close'"));
+  source.indexOf("  let mode='edit';"));
 const cardCode=source.slice(source.indexOf('  function taskCard('),source.indexOf('  const sensorNames ='));
 const draftCode=source.slice(source.indexOf('  function createTaskDraft('),source.indexOf('  addTask.onclick ='));
 const syncCode=source.slice(source.indexOf('  function syncObjectiveFromConfig('),source.indexOf('  const compareButton='));

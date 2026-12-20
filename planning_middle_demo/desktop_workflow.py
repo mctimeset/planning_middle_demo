@@ -3,6 +3,7 @@
 No planner or simulation algorithms live here. Edits create new input snapshots.
 """
 from copy import deepcopy
+from contextlib import nullcontext
 import json
 
 
@@ -124,7 +125,8 @@ def _initial_threat_overlap(scenario):
     )
 
 
-def validate_draft(backend, payload, *, materialize_inputs=True, place_template=False):
+def validate_draft(backend, payload, *, materialize_inputs=True, place_template=False,
+                   progress=None, return_scene=False):
     if not isinstance(payload, dict) or set(payload) - {
             'request', 'message', 'formation', 'targets'}:
         raise ValueError('配置只能包含 request、message、formation 和 targets')
@@ -139,6 +141,11 @@ def validate_draft(backend, payload, *, materialize_inputs=True, place_template=
         if not isinstance(message, dict) or not isinstance(formation, dict):
             raise ValueError('融合场景需要 4.1 任务消息和编成表 JSON 对象')
         from interop.urban_maps import apply_map_to_formation, _map_items
+        if '_initial_map' in formation.get('meta', {}):
+            from workbench_initial import check_reference
+            check_reference(formation, request['map_id'])
+            if materialize_inputs:
+                formation['meta'].pop('_initial_map')
         previous_road_mode=(formation.get('meta') or {}).get('ground_road_mode','free')
         if materialize_inputs:
             formation=dict(formation,meta=dict(formation.get('meta') or {}))
@@ -147,16 +154,33 @@ def validate_draft(backend, payload, *, materialize_inputs=True, place_template=
                 formation['meta']['air_recovery_mode']='air_hold'
             if request['ground_road_mode']=='strict':
                 formation['meta']['enforce_platform_profiles']=True
-        if request['map_id'] == 'source':
-            from workbench_cases import source_geometry
-            map_geometry = source_geometry(formation)
-        elif materialize_inputs:
-            formation, map_geometry = apply_map_to_formation(
-                formation, request['map_id'])
-        else:
-            # Saved inputs are evidence. New placement rules must never
-            # regenerate old geometry when merely inspecting a record.
-            map_geometry = _map_items(request['map_id'])
+        prepared = (progress is not None and materialize_inputs
+                    and request['map_id'] == 'overture_full'
+                    and request['scenario'] == 'interop_bench_multitask'
+                    and request['ground_road_mode'] == 'free' and not request['randomize_tasks']
+                    and not place_template and formation['meta'].get('mesh_deployment')
+                    and formation['meta'].get('map_id') == request['map_id'])
+        with progress.measure('map_navigation') if progress else nullcontext():
+            if prepared:
+                from workbench_initial import attach_prepared_map
+                map_geometry = attach_prepared_map(formation, progress)
+            elif request['map_id'] == 'source':
+                from workbench_cases import source_geometry
+                map_geometry = source_geometry(formation)
+            elif materialize_inputs:
+                if request['map_id'] == 'overture_full':
+                    # Static geometry stays read-only until the draft's final JSON copy.
+                    formation, map_geometry = apply_map_to_formation(
+                        formation, request['map_id'], share_geometry=True)
+                else:
+                    formation, map_geometry = apply_map_to_formation(formation, request['map_id'])
+            elif return_scene:
+                # A replay uses the recorded constraints. No editor summary needed.
+                map_geometry = None
+            else:
+                # Saved inputs are evidence. New placement rules must never
+                # regenerate old geometry when merely inspecting a record.
+                map_geometry = _map_items(request['map_id'])
         if materialize_inputs and request['scenario'] in (
                 'interop_recon', 'interop_patrol', 'interop_containment'):
             from interop.demo_defaults import fit_demo_area_defaults
@@ -234,13 +258,31 @@ def validate_draft(backend, payload, *, materialize_inputs=True, place_template=
             message = prepare_recon_starts(message, formation, request['map_id'])
             from workbench_patrol_starts import prepare_patrol_starts
             message = prepare_patrol_starts(message, formation, request['map_id'])
-        scenario = parse_message(message, formation)
+        if prepared:
+            # The authored inputs were normalized above. Map-generated polygons
+            # carry no robot identifiers. Parse constraints into fresh tuples.
+            from interop.message import _parse_normalized_message
+            scenario = _parse_normalized_message(deepcopy(message), dict(
+                deepcopy({k:v for k,v in formation.items() if k != 'constraints'}),
+                constraints=formation['constraints']))
+        else:
+            scenario = parse_message(message, formation)
         if materialize_inputs:
             from interop.mesh_maps import validate_positions
-            validate_positions(scenario)
+            if prepared:
+                from workbench_initial import validate_deployment
+                validate_deployment(scenario, map_geometry['pose_key'], progress=progress)
+            else:
+                validate_positions(scenario)
         if materialize_inputs and request['map_id'] != 'source':
             from interop.random_tasks import validate_task_bounds
-            validate_task_bounds(message, request['map_id'])
+            validate_task_bounds(message, request['map_id'], bounds=map_geometry['bounds'])
+        if return_scene:
+            draft = dict(request=request, message=message, formation=formation)
+            if progress is None:
+                # Check all editable fields before admitting the request.
+                json.dumps(draft, allow_nan=False)
+            return draft, scenario
         summary = dict(
             tasks=len(scenario.tasks),
             platforms=len(scenario.platforms),
@@ -269,7 +311,7 @@ def validate_draft(backend, payload, *, materialize_inputs=True, place_template=
     return draft, summary
 
 
-def get_config(backend, scenario='interop_containment', run_id=None):
+def get_config(backend, scenario='interop_containment', run_id=None, *, compact_input=False):
     source = 'template'
     request = {'scenario': scenario,
                'planner': 'interop' if scenario in backend.INTEROP_SCENARIOS else 'base'}
@@ -287,6 +329,12 @@ def get_config(backend, scenario='interop_containment', run_id=None):
         native = directory / 'desktop_input.json'
         if native.is_file():
             saved = backend.read_json(native)
+            if compact_input:
+                from workbench_initial import version, DEFAULT
+                from workbench_presets import compact
+                meta = (saved.get('formation') or {}).get('meta', {})
+                if meta.get('map_id') == DEFAULT and meta.get('map_sha256') == version(DEFAULT):
+                    compact(saved)
             message, formation = saved['message'], saved['formation']
         elif (directory / 'scenario.json').is_file():
             meta = (backend.read_json(directory / 'scenario.json').get('_meta') or {}).get('interop') or {}
@@ -392,7 +440,7 @@ def refresh_legacy_preset(backend, payload):
 
 def storage_info(backend):
     return dict(directory=str(backend.OUTPUTS.resolve()),
-                deleted_directory=str((backend.OUTPUTS / '.deleted').resolve()))
+                deleted_directory=str((backend.workbench_data_root() / 'deleted_runs').resolve()))
 
 
 def move_record(backend, app, payload, restore=False):
@@ -401,9 +449,10 @@ def move_record(backend, app, payload, restore=False):
         raise ValueError('记录操作参数必须是 JSON 对象')
     with app.lock:
         root = backend.OUTPUTS.resolve()
-        trash = root / '.deleted'
-        if trash.resolve().parent != root:
-            raise ValueError('已删除目录不能位于存储根目录之外')
+        data = backend.workbench_data_root()
+        trash = data / 'deleted_runs'
+        if trash.resolve() != trash:
+            raise ValueError('已删除目录不能位于工作台数据目录之外')
         if restore:
             token = payload.get('token', '')
             if not isinstance(token, str) or not backend.re.fullmatch(r'[A-Za-z0-9_-]+', token):
@@ -422,7 +471,7 @@ def move_record(backend, app, payload, restore=False):
                 raise ValueError('不能删除运行目录以外的路径')
             if app.process is not None and app.process.poll() is None and app.current == run_id:
                 raise RuntimeError('该记录正在运行，不能删除')
-            trash.mkdir(exist_ok=True)
+            trash.mkdir(parents=True, exist_ok=True)
             token = run_id + '--' + uuid.uuid4().hex
             target = trash / token
         source.rename(target)

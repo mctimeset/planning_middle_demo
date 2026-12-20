@@ -892,6 +892,84 @@ def step_member(fleet,member,st,delivery,now,waiting=False):
         if fleet.motion_recorder:fleet.motion_recorder(agent.pid,motion_base+k*.1,.1,'work' if member['charged'] else 'travel',before,after,member['wire']['command'])
 
 
+# Ground vehicles can park near their own start. A congested deployment
+# also admits safe stops near the local parking rows after progress stalls.
+HOME_PARKING_M = 10.0
+LOCAL_ROW_M = 60.0
+PARKING_BUFFER_M = 30.0
+PARKING_WAIT_S = 10.0
+
+
+def _parking_ready(fleet, pid, st, now, *, blocked=False):
+    homes = getattr(fleet, 'ground_homes', {})
+    if pid not in homes:
+        return False
+    home, pos = homes[pid], st['pos']
+    distance = math.dist(home, pos)
+    if distance <= HOME_PARKING_M:
+        return True
+    if distance > LOCAL_ROW_M:
+        st.pop('_parking_watch', None)
+        return False
+    local = [p for p in homes.values() if math.dist(home, p) <= LOCAL_ROW_M]
+    if len(local) < 2:
+        return False
+    gap = math.hypot(*(max(min(axis)-value, value-max(axis), 0.)
+                       for value, axis in zip(pos, zip(*local))))
+    if gap > PARKING_BUFFER_M:
+        st.pop('_parking_watch', None)
+        return False
+    best, last = st.setdefault('_parking_watch', (distance, now))
+    if distance < best - RETURN_PROGRESS_M:
+        st['_parking_watch'] = distance, now
+        return blocked
+    return blocked or now - last >= PARKING_WAIT_S
+
+
+def _park_ground(fleet, pid, st, agent, router, now, start):
+    # A stationary pose must pass the same obstacle and peer checks as motion.
+    if (abs(agent.ground_v) > .05 or abs(agent.z) > 1e-6
+            or math.dist(st['pos'], (agent.x, agent.y)) > 1e-6):
+        return False
+    pose = (agent.x, agent.y, agent.z, agent.yaw)
+    if router and not router.profile_segment_free(pose[:2], pose[:2], agent, 0., 0.):
+        return False
+    traffic = getattr(fleet, 'traffic', None)
+    if traffic:
+        try:
+            traffic.check(pid, agent.kind, start, .1, pose, pose, exclude=(pid,))
+        except TrafficConflict:
+            return False
+    budget = st.get('_mission_budget')
+    if budget:
+        budget.charge(start + .1, pose, pose)
+    if traffic:
+        traffic.commit(pid, start, .1, pose, pose)
+    if fleet.motion_recorder:
+        fleet.motion_recorder(pid, start, .1, 'return', pose, pose, None)
+    fleet.motion_offsets[pid] = start + .1 - max(0., now - 1.)
+    position = list(pose[:2])
+    home = list(fleet.home[pid])
+    previous = fleet.return_state.get(pid) or {}
+    if not previous:
+        fleet.behavior_events.append(dict(kind='return_started', pid=pid,
+            recorded_at_sim_s=now, path=[position, position], home=home))
+    distance = round(math.dist(position, home), 3)
+    fleet.return_state[pid] = dict(status='returned', stage='parked', home=home,
+        started=previous.get('started', now), finished=start + .1,
+        parked_at=position, home_offset_m=distance, motion_stopped=True)
+    st['_motion_target'] = agent.target = tuple(position)
+    st['_motion_v'] = agent.ground_v = 0.
+    st.pop('_parking_watch', None)
+    st.pop('_return_watch', None)
+    fleet.behavior_events.append(dict(kind='return_completed', pid=pid,
+        recorded_at_sim_s=now, landed=False, pos=position, home_offset_m=distance))
+    fleet.behavior_events.append(dict(kind='return_sample', pid=pid,
+        recorded_at_sim_s=now, phase='returned', pos=position, z=agent.z,
+        yaw=agent.yaw, battery=st['battery']))
+    return True
+
+
 def step_return(fleet, pid, st, now, reserved):
     from behavior_runtime import AgentState
     motion_base=max(0.0,float(now)-1.0)
@@ -902,9 +980,12 @@ def step_return(fleet, pid, st, now, reserved):
     if offset>=1.0-1e-7:
         return True
     state=fleet.return_state.get(pid)
-    if state and state.get('stage') == 'yield_hold':
-        requested = fleet.return_state.get(state['yield_for'], {})
-        peer_terminal = requested.get('status') in ('returned', 'recovered', 'failed', 'lost')
+    # A requester can park while its peer is still travelling to a yield bay.
+    # Retire that obsolete diversion even when the bay has not been reached.
+    yielding_for = state.get('yield_for') if state and state['status'] == 'returning' else None
+    peer_terminal = yielding_for and fleet.return_state.get(yielding_for, {}).get(
+        'status') in ('returned', 'recovered', 'failed', 'lost')
+    if yielding_for and (peer_terminal or state.get('stage') == 'yield_hold'):
         peer = fleet.platforms.get(state['yield_for'])
         passage_start = state.get('passage_start')
         passage_direction = state.get('passage_direction')
@@ -943,8 +1024,12 @@ def step_return(fleet, pid, st, now, reserved):
     waiting=pid in reserved and not st.get('withdrawing')
     key='_wait_agent' if waiting else '_return_agent'
     agent=st.get(key)
+    can_park = (not waiting and not profile['can_climb'] and not st.get('withdrawing')
+                and not (state and (state.get('yield_for') or state.get('passage_yield'))))
+    parking = can_park and _parking_ready(fleet, pid, st, now)
     try:
-        if agent is None:
+        starting = agent is None
+        if starting:
             agent=AgentState(pid=pid,x=st['pos'][0],y=st['pos'][1],z=st['z'],yaw=st['yaw'],
                 kind=kind,can_climb=profile['can_climb'],altitude=st['z'],speed=profile['speed'],
                 motion_spec=profile.get('motion',{}),
@@ -956,6 +1041,12 @@ def step_return(fleet, pid, st, now, reserved):
             # Task patrol/occupation windows do not describe a stopped return
             # vehicle. Publish the return controller's own endpoint tolerance.
             st['_arrive_tol']=float(getattr(agent,'arrive_tol',0.0))
+        if parking and abs(agent.ground_v) <= .05:
+            if _park_ground(fleet, pid, st, agent, router, now, motion_base + offset):
+                return True
+            # Keep looking for a clear endpoint if this pose is occupied.
+            parking = False
+        if starting:
             if not waiting:
                 recovery_mode = 'air_hold' if profile['can_climb'] else None
                 recovery_altitude = st['z'] if profile['can_climb'] else None
@@ -1003,9 +1094,18 @@ def step_return(fleet, pid, st, now, reserved):
                     'passage_direction', 'passage_clearance')
                                 if state and key in state}
                 from formation_motion import recovery_path
-                path=((state.get('yield_path') if state else None)
-                      or recovery_path(st,agent,landing_center,router)
-                      or (router.route(st['pos'],landing_center,profile['can_climb'],altitude_m=st['z'],platform=agent).path if router else [st['pos'],landing_center]))
+                from interop.routing import NoRouteError
+                try:
+                    path = ((state.get('yield_path') if state else None)
+                            or recovery_path(st, agent, landing_center, router)
+                            or (router.route(st['pos'], landing_center, profile['can_climb'],
+                                             altitude_m=st['z'], platform=agent).path
+                                if router else [st['pos'], landing_center]))
+                except NoRouteError:
+                    if (can_park and _parking_ready(fleet, pid, st, now, blocked=True)
+                            and _park_ground(fleet, pid, st, agent, router, now, motion_base + offset)):
+                        return True
+                    raise
                 agent.path=[list(p) for p in path]
                 agent.target=landing_center
                 state=dict(
@@ -1284,7 +1384,7 @@ def step_return(fleet, pid, st, now, reserved):
                         ))
                 escaping = bool(getattr(agent, '_traffic_escape_active', False))
                 curve_peers = tuple(peers) if not profile['can_climb'] else ()
-                advance_stoppable(agent, .1, desired,
+                advance_stoppable(agent, .1, 0. if parking else desired,
                     segment_free=segment_checker(router, agent, curve_peers,
                                                  allow_departure=escaping),
                     context=(id(router), bool(curve_peers), escaping))

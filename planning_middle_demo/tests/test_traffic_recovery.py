@@ -50,15 +50,19 @@ class TrafficRecoveryTests(unittest.TestCase):
 
     def test_ground_stop_endpoint_cannot_block_a_committed_later_sweep(self):
         from traffic_contract import Traffic, TrafficConflict
+        from motion_contract import envelope
         peer=dict(pos=(2,0),z=0,yaw=0,dead=False,
                   return_profile=dict(kind='TANK',speed=3,enforce_profiles=True))
         traffic=Traffic(NS(platforms={'peer':peer}))
         traffic.commit('peer',0,1,(0,0,0,0),(2,0,0,0))
         # Both the current 0.1 s sweep and the peer's final pose clear this
         # point, but the peer will cross its safety circle halfway through.
+        radius = 2 * envelope('TANK')['footprint_radius_m']
+        start = (1, radius + .42, 0, 0)
+        end = (1, radius - .02, 0, 0)
         with self.assertRaises(TrafficConflict):
-            traffic.check('own','TANK',0,.1,(1,12.8,0,0),(1,12.36,0,0))
-        traffic.check('own','TANK',0,.1,(1,12.8,0,0),(1,12.8,0,0))
+            traffic.check('own','TANK',0,.1,start,end)
+        traffic.check('own','TANK',0,.1,start,start)
 
     def test_parked_quad_braking_margin_escape_finishes_without_path_growth(self):
         import math
@@ -69,8 +73,9 @@ class TrafficRecoveryTests(unittest.TestCase):
         agent=AgentState('rover_20',*start,kind='UGV',speed=3,yaw=.5610227154251459,
                          path=[start]+[(-229.04960411881268,-98.33035550140706)]*40+[goal],target=goal)
         agent.follow=NS(index=1,done=False,replan=False)
-        peer=NS(pid='rover_51',kind='QUAV',x=-227.818,y=-102.958,z=0,yaw=0,
-                speed=8,ground_v=0,air_v=0,target=(-227.818,-102.958))
+        parked=(start[0]+2,start[1]-1)
+        peer=NS(pid='rover_51',kind='QUAV',x=parked[0],y=parked[1],z=0,yaw=0,
+                speed=8,ground_v=0,air_v=0,target=parked)
         router=NS(profile_segment_free=lambda *a:True)
         self.assertEqual(safe_speed(agent,[peer],3),0)
         self.assertTrue(local_detour(agent,[peer],router))

@@ -10,6 +10,7 @@
 输出保持 4.2 的两层：assignments（计划层）与 commands（执行层）。
 """
 
+from interop.performance import timed
 import heapq
 import math
 import json
@@ -153,6 +154,7 @@ class Planner(object):
         return value
 
     # ------------------------------------------------------------------
+    @timed('solver')
     def plan(self) -> Plan:
         started = _time.perf_counter()
         assigned_by_subtask = {}
@@ -365,6 +367,7 @@ class Planner(object):
         validated = record.get('validated_units')
         return validated is None or platform.unit_id in validated
 
+    @timed('group')
     def _solve_group(self, parent_id: str, dep_ready: float) -> None:
         group = [s for s in self.subtasks
                  if s.parent_task_id == parent_id
@@ -388,6 +391,7 @@ class Planner(object):
             return
         restricted = self._group_candidate_columns(group, platforms)
         exact_candidates = {}
+        screened_bounds = {}
 
         def screen_matrix(columns_by_row=None, start_override=None,
                           excluded_units=None):
@@ -403,9 +407,11 @@ class Planner(object):
                     platform = platforms[column]
                     if platform.unit_id in excluded_units:
                         continue
-                    bound, reject = self._candidate_bound(
-                        subtask, platform, dep_ready,
-                        start_override=start_override)
+                    key = (row_index, column, start_override)
+                    if key not in screened_bounds:
+                        screened_bounds[key] = self._candidate_bound(
+                            subtask, platform, dep_ready, start_override=start_override)
+                    bound, reject = screened_bounds[key]
                     if bound is None:
                         rejects[subtask.subtask_id][platform.unit_id] = reject
                     else:
@@ -633,12 +639,16 @@ class Planner(object):
             return hungarian(matrix)
 
         row_count = len(matrix)
+        possible = [{p.platform_class for p, cost in zip(platforms, row) if cost < BIG_COST}
+                    for row in matrix]
         # 先追求“所有槽位都落实且类别数最多”。对每一组目标类别，枚举
         # 它们分别落在哪些槽位，再用 Hungarian 在剩余平台中求最低代价。
         for distinct_target in range(min(row_count, len(classes)), 0, -1):
             best_for_target = None
             for selected_classes in combinations(classes, distinct_target):
                 for rows in permutations(range(row_count), distinct_target):
+                    if any(kind not in possible[r] for r, kind in zip(rows, selected_classes)):
+                        continue
                     required = dict(zip(rows, selected_classes))
                     trial = []
                     for row_index, row in enumerate(matrix):
@@ -805,6 +815,7 @@ class Planner(object):
             if self.reserved[unit_id].startswith(parent_id + "-"):
                 del self.reserved[unit_id]
 
+    @timed('motion_plan')
     def _motion_plan(self,path,platform,heading,speed):
         # Synchronization retries change waiting time, not travel integration.
         # Bound memory and include mutable profiles and the implementation identity.
@@ -1006,6 +1017,7 @@ class Planner(object):
             target_end, scale, travel_m, travel_s, start_s,
             end_s - start_s)
 
+    @timed('candidate')
     def _evaluate_platform(self, subtask: Subtask, platform: Platform,
                            dep_ready: float,
                            start_override: Optional[float] = None,

@@ -71,6 +71,48 @@ class IntegrationRepairTests(unittest.TestCase):
         self.assertTrue(all(row['status']=='returned' for row in fleet.return_state.values()),fleet.return_state)
         self.assertLess(math.dist(fleet.platforms['a']['pos'],fleet.home['a']),.1)
 
+    def test_ground_parking_releases_obsolete_yield_without_snapping(self):
+        nav = NavMap((-100,-100,100,100), [])
+        fleet = MockFleet(motion='real', nav=nav, formation=False)
+        fleet.home = fleet.ground_homes = {'a':(0.,0.), 'b':(20.,0.)}
+        st = fleet.platforms['a'] = dict(pos=(7.,0.), z=0., yaw=0., battery=100.,
+            active=False, dead=False, return_profile=dict(kind='UGV', can_climb=False,
+                speed=5., move_cost=.01, enforce_profiles=True))
+        fleet.traffic = Traffic(fleet)
+        fleet.return_state['a'] = dict(status='returning', stage='approach',
+            yield_for='b', yield_target=(45.,0.))
+        fleet.return_state['b'] = dict(status='returned')
+        fleet.step_returns(1, set())
+        result = fleet.return_state['a']
+        self.assertEqual(result['status'], 'returned')
+        self.assertEqual(result['home_offset_m'], 7.)
+        self.assertEqual(st['pos'], (7.,0.))
+        self.assertEqual(st['_motion_v'], 0.)
+        self.assertTrue(any(e['kind']=='return_yield_finished' for e in fleet.behavior_events))
+        fleet.motion_offsets.clear()
+        fleet.step_returns(2, set())
+        self.assertEqual(tuple(st['_motion_target']), st['pos'])
+        self.assertEqual(sum(e['kind']=='return_completed' for e in fleet.behavior_events), 1)
+
+    def test_ground_parking_requires_clearance_and_a_nearby_deployment(self):
+        from profile_return import _parking_ready, _park_ground
+        home = {'a':(0.,0.), 'b':(50.,0.), 'far':(500.,0.)}
+        fleet = NS(ground_homes=home, home=home)
+        st = dict(pos=(35.,0.))
+        self.assertFalse(_parking_ready(fleet, 'a', st, 0))
+        self.assertTrue(_parking_ready(fleet, 'a', st, 10))
+        st['pos'] = (32.,0.)
+        self.assertFalse(_parking_ready(fleet, 'a', st, 11))
+        self.assertTrue(_parking_ready(fleet, 'a', st, 11, blocked=True))
+        st['pos'] = (490.,0.)
+        self.assertFalse(_parking_ready(fleet, 'a', st, 100, blocked=True))
+        st['pos'] = (4.,0.)
+        agent = NS(ground_v=0., z=0., x=4., y=0., yaw=0., kind='UGV')
+        router = NS(profile_segment_free=lambda *args:False)
+        self.assertFalse(_park_ground(fleet, 'a', st, agent, router, 1, 0.))
+        agent.ground_v = 3.
+        self.assertFalse(_park_ground(fleet, 'a', st, agent, None, 1, 0.))
+
     def test_cross_area_plan_survives_commands_and_moves_as_a_formation(self):
         from tests.test_wave_coordination import _task,_formation,_message
         first=[_task('A1',(10,0)),_task('A2',(20,0)),_task('A3',(30,0))]

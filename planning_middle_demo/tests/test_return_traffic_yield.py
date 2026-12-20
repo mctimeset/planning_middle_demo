@@ -563,7 +563,7 @@ class ReturnTrafficYieldTests(unittest.TestCase):
         # 40 m/s speed, then put the returning peer across its actual ingress.
         agent.air_v = 40
         agent.heading_initialized = True
-        peer = NS(pid='return-plane', kind='PLANE', x=240.0, y=-45.0,
+        peer = NS(pid='return-plane', kind='PLANE', x=240.0, y=-5.0,
                   z=300.0, yaw=math.pi, speed=40, ground_v=0.0, air_v=40.0,
                   target=(0.0, 0.0))
         runner.traffic_peers = lambda: [peer]

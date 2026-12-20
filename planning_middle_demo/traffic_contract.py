@@ -1,4 +1,5 @@
 """Circle/vertical-body separation for participating local simulation platforms."""
+from interop.performance import timed
 import heapq
 import math
 from types import SimpleNamespace
@@ -424,7 +425,7 @@ def safe_speed(agent,others,wanted,dt=.1):
     from continuous_motion import braking_deceleration
     own=(agent.x,agent.y,agent.z,agent.yaw)
     limits=limits_for(agent,agent.speed)
-    deceleration=braking_deceleration(agent)
+    deceleration=braking_deceleration(agent, limits)
     v=getattr(agent,'ground_v',0.0) if limits.can_pivot else getattr(agent,'air_v',0.0)
     direction=(math.cos(agent.yaw),math.sin(agent.yaw))
     allowed=max(0.0,wanted)
@@ -617,6 +618,7 @@ def stopped_leg_clear(agent, others, router):
     return safe_speed(agent, peers, agent.speed, 0.1) > 0.05
 
 
+@timed('detour')
 def local_detour(agent,others,router):
     """Reconnect to a validated path around nearby bodies.
 
@@ -854,6 +856,36 @@ def _simplify_path(agent, path, peers, router):
     return result
 
 
+def _peer_query(agent, peers):
+    """Conservative spatial filter for a single search with fixed peers."""
+    if len(peers) < 6:
+        return lambda a, b: peers
+    cells = {}
+    radius = float(envelope(agent)['footprint_radius_m'])
+    margin = 0.0
+    for i, peer in enumerate(peers):
+        bound = radius + float(envelope(peer)['footprint_radius_m']) + _occupancy_window(peer) + 0.4
+        if agent.kind == getattr(peer, 'kind', None) == 'QUAV':
+            from quad_coordination import pair_spacing
+            bound = max(bound, pair_spacing(agent, peer) + 0.4)
+        margin = max(margin, bound)
+        key = (math.floor(peer.x / 20), math.floor(peer.y / 20))
+        cells.setdefault(key, []).append(i)
+
+    def query(a, b):
+        x0, x1 = math.floor((min(a[0], b[0])-margin)/20), math.floor((max(a[0], b[0])+margin)/20)
+        y0, y1 = math.floor((min(a[1], b[1])-margin)/20), math.floor((max(a[1], b[1])+margin)/20)
+        if (x1-x0+1)*(y1-y0+1) >= len(peers):
+            return peers
+        ids = []
+        for x in range(x0, x1+1):
+            for y in range(y0, y1+1):
+                ids.extend(cells.get((x, y), ()))
+        return [peers[i] for i in sorted(ids)]
+    return query
+
+
+@timed('local_grid')
 def _bounded_peer_grid(start, target, agent, peers, router):
     """Find a short route in the moving-body field without changing the goal."""
     if math.dist(start, target) <= 1e-6:
@@ -900,6 +932,7 @@ def _bounded_peer_grid(start, target, agent, peers, router):
     def point(node):
         return (start[0]+node[0]*cell, start[1]+node[1]*cell)
 
+    nearby = _peer_query(agent, peers)
     start_node = (0, 0)
     open_heap = [(math.dist(start, target), 0.0, start_node)]
     best = {start_node: 0.0}
@@ -917,7 +950,7 @@ def _bounded_peer_grid(start, target, agent, peers, router):
             continue
         used.add(node)
         current = point(node)
-        if _final_leg_free(agent, current, target, peers, router):
+        if _final_leg_free(agent, current, target, nearby(current, target), router):
             nodes = [node]
             while nodes[-1] != start_node:
                 nodes.append(parent[nodes[-1]])
@@ -931,11 +964,11 @@ def _bounded_peer_grid(start, target, agent, peers, router):
             if neighbour in used:
                 continue
             candidate = point(neighbour)
-            if not _path_segment_free(
-                    agent, current, candidate, peers, router):
-                continue
             next_cost = cost + math.dist(current, candidate)
             if next_cost >= best.get(neighbour, float("inf"))-1e-9:
+                continue
+            if not _path_segment_free(
+                    agent, current, candidate, nearby(current, candidate), router):
                 continue
             best[neighbour] = next_cost
             parent[neighbour] = node

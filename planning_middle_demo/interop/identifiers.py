@@ -27,7 +27,8 @@ def normalize_robot_document(value):
                 scan(item)
         elif isinstance(node,list):
             for item in node:scan(item)
-        elif isinstance(node,str) and (id_pattern.fullmatch(node) or topic_pattern.search(node)):legacy=True
+        elif isinstance(node,str) and ('_' in node or '-' in node):
+            if id_pattern.fullmatch(node) or topic_pattern.search(node):legacy=True
     scan(value)
     if not legacy:return deepcopy(value)
     def text(s):

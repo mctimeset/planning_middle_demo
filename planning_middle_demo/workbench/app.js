@@ -739,6 +739,7 @@ async function loadRun(id,autoplay=false){
   const token=++state.loadToken;closeTheater();setPlaying(false);window.WorkbenchUI?.status('正在加载运行…');
   try{
     const data=await api('/api/runs/'+encodeURIComponent(id));if(token!==state.loadToken)return;
+    window.InitialState?.hide();
     if(wasLive){displayRun(data,{keepView:true});return true;}
     for(const id of ['play','restart','step-back','step-next','jump-end','speed','scrubber'])$('#'+id).disabled=false;state.livePositions=null;state.liveFrame=null;
     state.run=data;window.WorkbenchPlatforms.registerRun(data);state.selectedTaskId=data.report.jobs[0]?.job_id||null;window.WorkbenchUI?.reset();
@@ -761,24 +762,13 @@ document.body.classList.toggle('recording-data',!!data.report.recording);state.t
     if(data.manifest.playback_start_s!=null)setTime(data.manifest.playback_start_s);if(autoplay)setPlaying(true);updateReplayAvailability();return true;}catch(e){if(token!==state.loadToken)return false;$('#run-select').value=state.run?.id||'';window.WorkbenchUI?.status('载入失败：'+e.message,true);toast('载入失败：'+e.message);return false;}
 }
 async function refreshCatalog(selectId){
-  const data=await api('/api/catalog');state.catalog=data;state.templates=data.templates||{};window.BrowserIntegration?.catalog(data);window.dispatchEvent(new CustomEvent('workbench-templates'));
+  const data=await api('/api/catalog?home=1');state.catalog=data;state.templates=data.templates||{};window.dispatchEvent(new CustomEvent('workbench-templates'));
   if(data.templates)setTemplates(data.templates);
   $('#connection-text').textContent='本机已连接'+(data.version?' · '+data.version:'');
   const caps=data.features||{};
   if(!caps.planner)toast('工作台服务是旧版本：请关闭旧窗口后重新双击 启动工作台.cmd');
-  // 旧服务不认 interop_containment，也不返回封控回放数据：直接禁用该场景并说明，
-  // 否则用户只会看到"无效参数"，以为是新场景坏了。
-  if(!caps.containment){
-    const opt=[...document.querySelectorAll('#config-scenario option')].find(o=>o.value==='interop_containment');
-    if(opt){opt.disabled=true;opt.textContent='区域封控 · 需要重启工作台服务（当前服务版本 '+esc(data.version||'未知')+'）';}
-    toast('当前工作台服务（'+ (data.version||'未知版本') +'）不含区域封控：请关闭运行中的工作台窗口后重新双击 启动工作台.cmd。');
-  }
-  if(!caps.hold){
-    const opt=[...document.querySelectorAll('#config-scenario option')].find(o=>o.value==='interop_hold');
-    if(opt){opt.disabled=true;opt.textContent='要点坚守 · 需要重启工作台服务（当前服务版本 '+esc(data.version||'未知')+'）';}
-  }
-  $('#run-select').innerHTML=data.runs.filter(r=>r.available!==false).map(r=>`<option value="${esc(r.id)}">${esc(r.record?.title||'任务名称未记录')} · ${esc(r.record?.status_label||'状态未记录')} · ${esc(DisplayFormat.date(r.record?.created_at))}</option>`).join('');
-  if(selectId||!state.run){const requested=new URLSearchParams(location.search).get('source');const id=selectId||(data.runs.some(r=>r.id===requested&&r.available!==false)?requested:null)||(data.runs.find(r=>r.id===data.default_run)||data.runs.find(r=>r.available!==false))?.id;if(id){await loadRun(id);const clockParam=new URLSearchParams(location.search).get('t');if(clockParam!==null&&Number.isFinite(Number(clockParam)))setTime(Number(clockParam));const task=new URLSearchParams(location.search).get('task');if(task&&state.run?.report.jobs.some(j=>j.job_id===task)){openTask(task,false);const params=new URLSearchParams(location.search);if(params.get('view')==='spatial')state.taskView='spatial';else if(params.get('view')==='process')state.taskView='process';if(params.has('t'))setTime(Number(params.get('t')));renderTheater();draw();}}else toast('还没有运行记录，点击新建演示开始。');}
+  $('#run-select').innerHTML='<option value="">初始状态</option>'+data.runs.filter(r=>r.available!==false).map(r=>`<option value="${esc(r.id)}">${esc(r.record?.title||'任务名称未记录')} · ${esc(r.record?.status_label||'状态未记录')} · ${esc(DisplayFormat.date(r.record?.created_at))}</option>`).join('');
+  if(selectId||!state.run){const requested=new URLSearchParams(location.search).get('source');const id=selectId||(data.runs.some(r=>r.id===requested&&r.available!==false)?requested:null);if(id){await loadRun(id);const clockParam=new URLSearchParams(location.search).get('t');if(clockParam!==null&&Number.isFinite(Number(clockParam)))setTime(Number(clockParam));const task=new URLSearchParams(location.search).get('task');if(task&&state.run?.report.jobs.some(j=>j.job_id===task)){openTask(task,false);const params=new URLSearchParams(location.search);if(params.get('view')==='spatial')state.taskView='spatial';else if(params.get('view')==='process')state.taskView='process';if(params.has('t'))setTime(Number(params.get('t')));renderTheater();draw();}}else await window.InitialState.show();}
   else{$('#run-select').value=state.run.id;renderRuns();}
   if(data.process?.state==='running')watchProcess(data.process.id);
   updateCkHint();
@@ -794,7 +784,7 @@ async function refreshCatalog(selectId){
 }
 function updateRunControls(process=state.activeProcess){
   state.activeProcess=process;
-  const banner=$('#busy-banner'),footer=$('#config-dialog .dialog-footer');
+  const banner=$('#busy-banner'),footer=$('#editor-dialog .dialog-footer');
   for(const [id,parent] of [['stop-live',banner],['stop-live-config',footer]]){
     if(!document.getElementById(id)){
       const button=document.createElement('button');button.id=id;button.type='button';button.className='button';
@@ -836,8 +826,7 @@ function updateRunControls(process=state.activeProcess){
     :taskCounts?' · 已结算 '+(taskCounts.succeeded+taskCounts.failed)+'/'+Object.values(taskCounts).reduce((a,b)=>a+b,0)+' 项任务':'';
   const progressText=progress?.label?(progress.label+' · 已用 '+Math.round(progress.elapsed_s||0)+' 秒'+(progress.sim_s!=null?' · 仿真 '+Number(progress.sim_s).toFixed(0)+' 秒':'')+progressCount):null;
   if(state.busy&&progressText)note.textContent=progressText+(progress.plan_ready?'。规划方案已可查看。':'。正在准备本轮数据。');
-  $('#submit-run').disabled=state.busy;
-  $('#submit-run').textContent=!state.busy?'开始运行 →':ending?(live?'正在保存当前运行…':'正在终止当前运行…'):live?'请先结束当前实时运行':'当前计算中…';
+  window.InitialState?.busy();
   if(state.busy)$('#busy-banner>span:last-of-type').textContent=ending?(live?'正在结束本轮并保存结果，请稍候…':'正在终止当前运行并保留已有进度，请稍候…'):live?(paused?'实时运行已暂停，可继续或结束并保存':'实时运行中，可暂停查看或结束并保存'):'正在计算规划、模拟执行并生成报告…';
   if(state.busy&&progressText&&!ending&&!paused)$('#busy-banner>span:last-of-type').textContent=progressText;
   banner.style.flexWrap='wrap';
@@ -921,22 +910,7 @@ function watchProcess(id){
   }
   pollTimer = setTimeout(poll, 800);
 }
-function updateConfig(){const scenario=$('#config-scenario').value,interop=scenario.startsWith('interop'),aslInterop=scenario==='interop_asl',containment=scenario==='interop_containment',hold=scenario==='interop_hold',patrol=scenario==='interop_patrol',recon=scenario==='interop_recon',campus=scenario==='interop_campus_motion20',taskView=containment||hold||patrol||recon||campus,base=false,allow=base||aslInterop||taskView;$('#config-avoid').disabled=!allow||aslInterop||taskView;if(!allow)$('#config-avoid').checked=false;else if(aslInterop||taskView)$('#config-avoid').checked=true;$('#config-behavior').disabled=!allow||aslInterop||taskView||!$('#config-avoid').checked;if(!allow||!$('#config-avoid').checked)$('#config-behavior').checked=false;else if(aslInterop||taskView)$('#config-behavior').checked=true;$('#config-effect').disabled=!base;$('#config-effect-field').hidden=!base;for(const id of ['config-avoid','config-behavior'])$('#'+id).closest('label').hidden=!allow;$('#config-scope-note').textContent=containment?'区域封控：融合层规划 + 基座逐步运动与到位行为；占位/警告/拦阻由行为层执行，结果只作本地仿真结论。':hold?'要点坚守：融合层分配阵位与预备队，基座行为层执行占位/观察/轮换/增援/撤离；反击与压制只作桩判定的抽象效果（verified=false），结果只作本地仿真结论。':patrol?'巡逻警戒：默认四类平台各至少4台；按本轮任务、编成与运动约束规划，实际进度和结果以反馈为准。':recon?'协同侦察：默认4架旋翼平台，先到区并达到作业高度，再分区并排推进与蛇形扫描；发现目标后持续观测并定位。搜索策略和平台配额可编辑。':aslInterop?'机动突击演示（T-ASL）：规划器固定 interop，侦察/突击/评估席位由统一层分配；打击与效果判定由基座行为层执行，效果类型以 4.1 消息为准。':interop?'实景城市全图上的到点与绕障，按当前配置逐步运动。':'历史城市场景沿用基座规划器与原有行为链；可在运行记录中查看已保存的地图与回放。';
-  // 仿真步数跟随当前场景默认值；
-  // 用户编辑过的值不会因切换场景被覆盖。
-  const ticks=$('#config-form [name=max_ticks]');ticks.max=7200;
-  const defaults={interop_containment:2400,interop_hold:2400,interop_patrol:2400,interop_recon:2400,interop_asl:2400,interop_integrated:700,interop_campus_motion20:1100,interop_bench_multitask:3600};
-  if(scenario==='interop_campus_motion20')$('#config-scope-note').textContent='六栋楼综合任务：轮式8台、履带4台、四旋翼4台；运动速度和约束统一读取三类平台规划画像。侦察跟踪至目标停止，停止位置交给后续机动任务；全部任务完成后统一归队。';
-  if(scenario==='interop_bench_multitask')$('#config-scope-note').textContent='实景城市全图上的五类任务资源竞争测试；任务落点按地图、种子与随机任务区设置生成，完成状态以运行报告为准。';
-  const untouched=ticks.dataset.userEdited!=='true';
-  const distant=window.BrowserIntegration?.mapId()==='overture_full'&&$('#config-randomize-tasks')?.checked&&['interop_containment','interop_hold','interop_patrol','interop_recon','interop_asl'].includes(scenario);
-  if(untouched)ticks.value=scenario==='interop_recon'?2400:(distant?2400:(defaults[scenario]??state.templates?.[scenario]?.max_ticks??200));
-  // User input is validated by existing form/server limits, not silently rewritten.
-}
-function openConfig(){updateConfig();$('#config-error').hidden=true;$('#config-dialog').showModal();}
-let submittingRun=false;
-$('#config-form [name=max_ticks]').addEventListener('input',e=>{e.target.dataset.userEdited='true';});
-$('#config-form').addEventListener('submit',async e=>{e.preventDefault();if(submittingRun||state.busy)return;submittingRun=true;$('#submit-run').disabled=true;const f=new FormData(e.target),scenario=f.get('scenario'),interop=scenario.startsWith('interop'),config={scenario,mode:'normal',motion:'real',objective:f.get('objective'),planner:interop?'interop':'base',live:false,max_ticks:Number(f.get('max_ticks')),avoid:$('#config-avoid').checked&&!$('#config-avoid').disabled,behavior:$('#config-behavior').checked&&!$('#config-behavior').disabled,...(!$('#config-effect').disabled?{effect_kind:f.get('effect_kind')}:{})};try{const result=await api('/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(config)});$('#config-dialog').close();watchProcess(result.id);}catch(err){$('#config-error').textContent=err.message;$('#config-error').hidden=false;}finally{submittingRun=false;$('#submit-run').disabled=state.busy;}});
+function openConfig(){window.openInitialEditor('new');}
 const theater=$('#task-theater'),mapCard=$('.map-card'),sceneHome=$('.overview-grid');
 function taskRange(jid){
   const rows=state.run.trace,dispatch=rows.find(e=>['job_dispatched','recording_start'].includes(e.kind)&&e.job_id===jid);
@@ -2159,7 +2133,7 @@ document.addEventListener('click',e=>{
 $('#play').onclick=()=>{if(state.run)setPlaying(!state.playing);};$('#restart').onclick=()=>{setPlaying(false);if(state.taskWindow){state.taskWindow.start=state.taskWindow.dispatch;updateTaskTimeline();}setTime(state.taskWindow?.start??0);setBounds();draw();};$('#step-back').onclick=()=>{setPlaying(false);setTime(Math.floor(state.t)-1);};$('#step-next').onclick=()=>{setPlaying(false);setTime(Math.floor(state.t)+1);};$('#jump-end').onclick=()=>{setPlaying(false);setTime(state.taskWindow?.end??state.run.replay.end);};$('#scrubber').oninput=e=>{setPlaying(false);setTime(Number(e.target.value));};$('#speed').onchange=e=>state.speed=Number(e.target.value);
 for(const id of ['show-trails','show-labels','show-landmarks','show-behaviors','show-starts','show-sensor-range','full-trails','show-obstacles','show-planned','show-blocked-line'])$('#'+id).onchange=draw;
 $('#fit-map').onclick=()=>{state.zoom=1;setBounds();draw();};$('#map-zoom-in').onclick=()=>{state.zoom=Math.min(32,state.zoom*1.4);draw();};$('#map-zoom-out').onclick=()=>{state.zoom=Math.max(.25,state.zoom/1.4);draw();};$('#clear-focus').onclick=globalView;$('#overview-view').onclick=()=>{showOverviewMode('map');globalView();};$('#event-filter').onchange=()=>{lastEventKey='';renderEvents();};$('#platform-filter').onchange=renderPlatforms;
-$('#run-select').onchange=e=>loadRun(e.target.value);$('#refresh').onclick=()=>refreshCatalog(state.run?.id).catch(e=>toast(e.message));for(const id of ['open-config','guide-run'])$('#'+id).onclick=openConfig;$('#close-config').onclick=()=>$('#config-dialog').close();$('#close-source').onclick=()=>$('#source-dialog').close();$('#config-scenario').onchange=()=>{updateConfig();};$('#config-avoid').onchange=updateConfig;
+$('#run-select').onchange=e=>e.target.value?loadRun(e.target.value):window.InitialState.home();$('#refresh').onclick=()=>refreshCatalog(state.run?.id).catch(e=>toast(e.message));for(const id of ['open-config','guide-run'])$('#'+id).onclick=openConfig;$('#close-source').onclick=()=>$('#source-dialog').close();
 $('#open-actions').onclick=()=>{setPage('overview');$('#behavior-panel').scrollIntoView({block:'start'});};$$('.ov-tab').forEach(b=>{b.onclick=()=>showOverviewMode(b.dataset.ov);});$('#task-select').onchange=e=>{if(e.target.value)selectTask(e.target.value);};
 document.addEventListener('keydown',e=>{if(!state.run||document.querySelector('dialog[open]:not(#task-theater)')||/INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName))return;if(e.code==='Space'){e.preventDefault();setPlaying(!state.playing);}if(e.code==='ArrowRight'){e.preventDefault();setPlaying(false);setTime(state.t+1);}if(e.code==='ArrowLeft'){e.preventDefault();setPlaying(false);setTime(state.t-1);}});
 new ResizeObserver(draw).observe(canvas);
@@ -2174,7 +2148,6 @@ document.addEventListener('DOMContentLoaded', () => {
   }).catch(()=>{});
   refreshCatalog().then(() => {
     if (new URLSearchParams(location.search).get('new') === 'interop') {
-      $('#config-scenario').value = 'interop_containment';
       openConfig();
     }
   }).catch(e => {
@@ -2250,39 +2223,13 @@ function renderRunCompare(){
   note.textContent='共 '+rows.length+' 次运行；同一目标多行表示重复跑。新记录的计划来自实际下发版本，执行按同次任务尝试的模拟轨迹统计，不含返航，并非另跑一次。旧静态参考未绑定版本；失败、取消和未完成片段不能直接作为完整规划误差。被侦察到的概率由暴露量折算，尚未实测标定。均衡按时效/暴露/能耗 0.5/0.3/0.2 折中，可能与其他目标同解。';
 }
 
-function resetCompare(){const p=$('#compare-panel');if(p)p.hidden=true;const b=$('#compare-body');if(b)b.innerHTML='';const t=$('#compare-threat');if(t)t.textContent='';const n=$('#compare-note');if(n)n.textContent='';}
-
-async function compareObjectives(){
-  if(comparing||state.busy)return;
-  const scenario=$('#config-scenario').value,err=$('#config-error');
-  if(!scenario.startsWith('interop')){err.textContent='三方向对比只支持融合版场景（interop_*）；历史场景没有统一的暴露/任务指标口径。';err.hidden=false;resetCompare();return;}
-  comparing=true;const btn=$('#compare-objectives'),old=btn.textContent;btn.disabled=true;btn.textContent='规划中…';err.hidden=true;
-  const panel=$('#compare-panel'),bodyEl=$('#compare-body');
-  panel.hidden=false;bodyEl.innerHTML='<tr><td colspan="8" class="muted">正在按三个优化方向各规划一次…</td></tr>';
-  try{
-    const placement=window.BrowserIntegration?.request({scenario})||{};
-    const r=await api('/api/compare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scenario,map_id:placement.map_id,randomize_tasks:placement.randomize_tasks,task_seed:placement.task_seed,ground_road_mode:placement.ground_road_mode})});
-    const rows=r.results||[];
-    if(!rows.length)throw Error('没有返回对比结果');
-    const eligible=rows.filter(x=>x.eligible);
-    const minM=Math.min(...eligible.map(x=>x.makespan_s)),minE=Math.min(...eligible.map(x=>x.total_energy)),minX=Math.min(...eligible.map(x=>x.total_exposure));
-    const cell=(v,isBest)=>isBest?'<b>'+v+'</b>':v;
-    bodyEl.innerHTML=rows.map(x=>'<tr><td>'+esc(x.label)+'</td><td>'+x.assigned+' / '+x.total+'</td><td>'+objectiveScore(x.scenario_score)+(x.failed_tasks&&x.failed_tasks.length?' ⚠':'')+'</td><td>'+cell(Number(x.makespan_s).toFixed(1),x.makespan_s===minM)+'</td><td>'+cell(Number(x.total_energy).toFixed(1),x.total_energy===minE)+'</td><td>'+cell(Number(x.total_exposure).toFixed(2),x.total_exposure===minX)+'</td><td>'+(100*x.detection_probability).toFixed(1)+'%</td><td>'+Number(x.runtime_ms).toFixed(0)+'</td></tr>').join('');
-    const threats=r.threats||[];
-    $('#compare-threat').textContent=threats.length?('威胁区：'+threats.map(t=>{const xs=(t.polygon||[]).map(p=>Number(p[0])),ys=(t.polygon||[]).map(p=>Number(p[1]));return t.id+' 强度 '+t.intensity+'，x '+Math.min(...xs)+'–'+Math.max(...xs)+'，y '+Math.min(...ys)+'–'+Math.max(...ys);}).join('；')+'。仅影响规划暴露量，不阻断通行。'):'本场景没有威胁区，暴露度目标会与完工时间同解。';
-    $('#compare-note').textContent=r.note||'';
-  }catch(e){panel.hidden=true;err.textContent='对比失败：'+e.message;err.hidden=false;}
-  finally{comparing=false;btn.disabled=false;btn.textContent=old;}
-}
-
 function threatStyle(threat){const scope=threat?.applies_to||'ground';return scope==='air'
   ?{fill:'rgba(37,99,235,0.10)',stroke:'#2563eb',labelFill:'#eff6ff',labelText:'#1d4ed8',scope:'仅对空（地面可通行）'}
   :scope==='all'
     ?{fill:'rgba(185,28,28,0.11)',stroke:'#b91c1c',labelFill:'#fef2f2',labelText:'#991b1b',scope:'空地均作用'}
     :{fill:'rgba(194,65,12,0.11)',stroke:'#c2410c',labelFill:'#fff7ed',labelText:'#9a3412',scope:'仅对地（空中可通行）'};}
 
-let comparing=false;
-$('#compare-objectives')?.addEventListener('click',compareObjectives);
+
 $('#run-compare-scenario').onchange=renderRunCompare;
 $('#show-threats').onchange=draw;
 

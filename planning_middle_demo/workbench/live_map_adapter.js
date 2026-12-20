@@ -1,4 +1,5 @@
 function displayRun(data, {autoplay = false, keepView = false} = {}) {
+  window.InitialState?.hide();
   const live = data.live;
   const previousLive=state.run?.id===data.id&&state.run?.live;
   const previousTime=state.t;

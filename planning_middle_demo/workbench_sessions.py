@@ -89,7 +89,13 @@ class SessionWorkbench:
             self.status()
             original = backend.run_path(payload.get('source_run', ''))
             previous = (original / 'manifest.json').read_bytes()
-            seed = prepare_branch(original, payload)
+            # Retain synchronous preflight for live sources whose config
+            # changes when converted to an offline continuation.
+            from workbench_replay_editor import load_seed
+            seed = load_seed(original)
+            deferred = not seed['config'].get('live') and (original/'trace.jsonl').is_file()
+            seed = prepare_branch(original, payload, worker_check=deferred, seed=seed)
+            verify_args = ['--verify-edit', payload['snapshot_token']] if deferred else []
             seed['config'] = dict(seed['config'], live=False)
             stage = original.parent / '.replans' / uuid4().hex / original.name
             stage.mkdir(parents=True, exist_ok=False)
@@ -102,7 +108,7 @@ class SessionWorkbench:
                 (stage/name).write_text(json.dumps(value,ensure_ascii=False,allow_nan=False),encoding='utf8')
             with (stage/'worker.log').open('w',encoding='utf8') as log:
                 process = subprocess.Popen([sys.executable,'-X','utf8',str(Path(backend.__file__).resolve()),
-                    '--worker',str(stage)],stdout=log,stderr=log,
+                    '--worker',str(stage),*verify_args],stdout=log,stderr=log,
                     creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             self.process, self.current, self.live = process, original.name, False
             self.pending_replan = stage, original, previous
