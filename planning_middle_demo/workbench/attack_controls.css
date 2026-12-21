@@ -18,6 +18,9 @@
 .policy-section-head span{color:#8d6c54;font-size:10px;line-height:1.5}
 .policy-section-body{display:grid;gap:9px;min-width:0}
 .policy-choices{min-width:0;display:grid;gap:5px}
+.policy-add-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:6px}
+.policy-add-button{min-height:34px;white-space:nowrap;color:#75411c;border-color:#dfc39f;background:#fff}
+.policy-add-button:disabled{opacity:.45;cursor:not-allowed}
 .policy-order-list{display:grid;gap:5px}
 .policy-order-item{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:7px;padding:6px 7px;background:#fffaf4;border:1px solid #edd5bc;border-radius:7px}
 .policy-rank{display:grid;place-items:center;width:21px;height:21px;border-radius:50%;background:#a8541c;color:#fff;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums}
@@ -46,7 +49,7 @@
 #attack-strip span{color:#d8e7ed;overflow-wrap:anywhere}
 #attack-strip button{background:transparent;border:1px solid #738592;border-radius:6px;color:white;white-space:nowrap;padding:6px 9px;font:inherit;cursor:pointer}
 #attack-strip #attack-next{background:#ffce8f;color:#472104;border-color:#ffce8f;font-weight:600}
-@media(max-width:800px){#attack-strip{flex-wrap:wrap;gap:4px}.task-attack-editor .policy-body{grid-template-columns:1fr}.policy-intro{align-items:flex-start;flex-direction:column}.policy-section,.policy-section-wide{grid-column:1}.policy-order-item{grid-template-columns:22px minmax(0,1fr)}.policy-order-actions{grid-column:2;justify-content:flex-end}}
+@media(max-width:800px){#attack-strip{flex-wrap:wrap;gap:4px}.task-attack-editor .policy-body{grid-template-columns:1fr}.policy-intro{align-items:flex-start;flex-direction:column}.policy-section,.policy-section-wide{grid-column:1}.policy-add-row{grid-template-columns:1fr}.policy-add-button{justify-self:start}.policy-order-item{grid-template-columns:22px minmax(0,1fr)}.policy-order-actions{grid-column:2;justify-content:flex-end}}
 #attack-live-controls>label{display:grid;gap:4px;margin:9px 0;color:var(--muted)}
 #attack-controls select{width:100%;min-width:0;font-size:12px}
 #attack-controls [hidden]{display:none!important}

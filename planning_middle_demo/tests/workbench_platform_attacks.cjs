@@ -182,6 +182,8 @@ for(const text of ["max_actions:0", "ammo_budget:0", "damage_per_hit:0",
 }
 assert(editor.includes('policy-order-button')&&editor.includes('上移 ')&&editor.includes('下移 '),
   'ordered policy selections need visible move-up and move-down actions');
+assert(editor.includes('policy-add-button')&&editor.includes('请选择要添加的'),
+  'policy choices must use an explicit add action instead of rebuilding the open select');
 assert(editor.includes('原任务效果完成后停止继续攻击')&&
   editor.includes('弹药用尽后停止策略'),
   'automatic stop conditions need plain-language labels');
@@ -190,6 +192,89 @@ assert(editor.includes("'@external':'仅外部随机来袭目标'"),
 assert(!/id="open-attack-controls"/.test(fs.readFileSync(
   require('path').join(__dirname,'../workbench/index.html'),'utf8')),
   'the unused platform-attack navigation button must stay removed');
+
+class FakeNode {
+  constructor(tag) {
+    this.tagName=tag.toUpperCase();
+    this.children=[];this.className='';this.dataset={};this.attributes={};
+    this.disabled=false;this.value='';this.textContent='';this.events=[];
+  }
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children.splice(0,this.children.length,...nodes);}
+  setAttribute(name,value){this.attributes[name]=String(value);}
+  dispatchEvent(event){this.events.push(event);return true;}
+}
+class FakeOption extends FakeNode {
+  constructor(text,value){super('option');this.text=text;this.value=value;}
+}
+class FakeEvent {
+  constructor(type,init){this.type=type;this.bubbles=Boolean(init?.bubbles);}
+}
+const choiceContext={
+  document:{createElement:tag=>new FakeNode(tag)},Option:FakeOption,Event:FakeEvent,
+  selectRow:(label,value)=>{
+    const el=new FakeNode('label'),input=Object.assign(new FakeNode('select'),{value});
+    el.append(input);
+    return {el,input};
+  },
+  button:(text,className)=>{
+    const node=new FakeNode('button');node.textContent=text;node.className=className;
+    return node;
+  }
+};
+vm.createContext(choiceContext);
+vm.runInContext(editor.slice(editor.indexOf('  // Ordered selections retain runtime priority'),
+  editor.indexOf('  function taskAttackEditor(')),choiceContext);
+const walk=node=>[node,...node.children.flatMap(walk)];
+const byClass=(node,name)=>walk(node).find(item=>
+  String(item.className).split(/\s+/).includes(name));
+const targetChoices=choiceContext.attackChoices('target_ids','目标',[],()=>({
+  '@task':'本任务全部合规目标','@external':'仅外部随机来袭目标',
+  'IN-1':'IN-1','IN-2':'IN-2'
+}),'尚未指定目标');
+const targetSelect=walk(targetChoices.el).find(item=>item.dataset.policy==='target_ids');
+const addTarget=byClass(targetChoices.el,'policy-add-button');
+assert.equal(addTarget.disabled,true,'the add action must start disabled without a selection');
+targetSelect.value='@task';
+let stoppedSelection=false;
+targetSelect.onchange({stopPropagation(){stoppedSelection=true;}});
+assert.equal(stoppedSelection,true,
+  'staging a native select value must not trigger a synchronous editor refresh');
+assert.deepEqual(Array.from(targetChoices.get()),[],
+  'selecting an option must not mutate the ordered values inside the native change event');
+assert.equal(addTarget.disabled,false,'a selected option must enable the explicit add action');
+addTarget.onclick();
+assert.deepEqual(Array.from(targetChoices.get()),['@task'],'the add action must append the selected target');
+assert.equal(targetSelect.value,'','the add action must clear the select after appending');
+assert(!targetSelect.children.some(option=>option.value==='@task'),
+  'an appended target must leave the available select choices');
+targetSelect.value='IN-1';
+targetSelect.onchange();
+addTarget.onclick();
+assert.deepEqual(Array.from(targetChoices.get()),['IN-1'],
+  'a concrete target must replace the task-wide target placeholder');
+targetSelect.value='IN-2';
+targetSelect.onchange();
+addTarget.onclick();
+assert.deepEqual(Array.from(targetChoices.get()),['IN-1','IN-2'],
+  'concrete targets must retain their append order');
+targetSelect.value='@external';
+targetSelect.onchange();
+addTarget.onclick();
+assert.deepEqual(Array.from(targetChoices.get()),['@external'],
+  'the external-only target must replace concrete targets');
+byClass(byClass(targetChoices.el,'policy-order-list'),'policy-order-remove').onclick();
+assert.deepEqual(Array.from(targetChoices.get()),[],'removing an item must restore an empty ordered policy');
+const weaponChoices=choiceContext.attackChoices('weapons','装备',[],()=>({
+  missile:'挂载导弹',gun:'机炮'
+}),'未指定装备');
+const weaponSelect=walk(weaponChoices.el).find(item=>item.dataset.policy==='weapons');
+const addWeapon=byClass(weaponChoices.el,'policy-add-button');
+weaponSelect.value='missile';
+weaponSelect.onchange();
+addWeapon.onclick();
+assert.deepEqual(Array.from(weaponChoices.get()),['missile'],
+  'weapon choices must use the same reliable add interaction');
 assert(!controls.includes("getElementById('open-attack-controls')"),
   'removed navigation must not leave a null DOM binding');
 assert(!app.includes("if($('#show-behaviors').checked)drawPlatformAttacks"),
