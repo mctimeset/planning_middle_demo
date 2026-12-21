@@ -425,20 +425,33 @@
     el.className = 'policy-choices';
     const add = selectRow(label, '', {});
     add.input.dataset.policy = key;
-    add.input.setAttribute('aria-label', '添加' + label);
+    add.input.setAttribute('aria-label', '选择要添加的' + label);
+    const addButton = button('＋ 添加' + label, 'button small policy-add-button');
+    addButton.disabled = true;
+    addButton.title = '将所选' + label + '加入策略，并追加到末尾';
+    addButton.setAttribute('aria-label', '添加' + label);
+    const addRow = document.createElement('div');
+    addRow.className = 'policy-add-row';
+    addRow.append(add.el, addButton);
     const list = document.createElement('div');
     list.className = 'policy-order-list';
     list.setAttribute('role', 'list');
-    el.append(add.el, list);
+    el.append(addRow, list);
     const changed = () => {
       refresh();
       el.dispatchEvent(new Event('change', {bubbles:true}));
     };
-    function refresh() {
+    function refreshOptions() {
       const options = choices();
-      add.input.replaceChildren(new Option('＋ 添加' + label + '（追加到末尾）', ''),
-        ...Object.entries(options).filter(([id]) => !values.includes(id))
-          .map(([id, text]) => new Option(text, id)));
+      const previous = add.input.value;
+      const entries = Object.entries(options).filter(([id]) => !values.includes(id));
+      add.input.replaceChildren(new Option('请选择要添加的' + label + '…', ''),
+        ...entries.map(([id, text]) => new Option(text, id)));
+      add.input.value = entries.some(([id]) => id === previous) ? previous : '';
+      addButton.disabled = !add.input.value;
+    }
+    function refreshList() {
+      const options = choices();
       if (!values.length) {
         const empty = document.createElement('div');
         empty.className = 'policy-empty';
@@ -499,16 +512,25 @@
         return item;
       }));
     }
-    add.input.onchange = () => {
-      if (!add.input.value) return;
+    function refresh() {
+      refreshOptions();
+      refreshList();
+    }
+    add.input.onchange = event => {
+      event?.stopPropagation();
+      addButton.disabled = !add.input.value;
+    };
+    addButton.onclick = () => {
+      const value = add.input.value;
+      if (!value) return;
       if (key === 'target_ids') {
         const dynamic = ['@task', '@external'];
-        if (dynamic.includes(add.input.value)) values.length = 0;
+        if (dynamic.includes(value)) values.length = 0;
         else for (let index = values.length - 1; index >= 0; index--) {
           if (dynamic.includes(values[index])) values.splice(index, 1);
         }
       }
-      values.push(add.input.value);
+      values.push(value);
       changed();
     };
     refresh();
