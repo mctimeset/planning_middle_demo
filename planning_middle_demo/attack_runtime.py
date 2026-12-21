@@ -297,6 +297,7 @@ class RuntimeAttacks:
             st['_ammo_inventory'] = normalized['inventory']
         for pid in self.managed:
             e = self.sim.entities[pid]
+            e.pop('sensor_range_m', None)
             if pid not in core.platforms or pid not in fleet.platforms:
                 if e['state'] != 'destroyed':
                     e['state'] = 'unavailable'
@@ -332,6 +333,12 @@ class RuntimeAttacks:
             behavior = getattr(runner, 'behavior', None) if runner else None
             if behavior is None:
                 continue
+            if getattr(behavior, 'params', {}).get('sensor_radius_mode') in (
+                    'inherit', 'override'):
+                for pid in behavior.pids:
+                    entity = self.sim.entities.get(pid)
+                    if entity is not None and pid in self.managed:
+                        entity['sensor_range_m'] = behavior.sensor_radius_for(pid)
             behavior.contact_visibility_index = self.sim.visibility_index
             publish = getattr(behavior, 'attack_target_states', None)
             if callable(publish):

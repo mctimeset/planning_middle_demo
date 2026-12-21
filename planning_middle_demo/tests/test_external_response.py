@@ -16,6 +16,50 @@ from workbench_server import interop_inputs_for
 
 
 class ExternalResponseTests(unittest.TestCase):
+    def test_task_sensor_override_reaches_shared_attack_observations(self):
+        runtime, behavior, core, fleet = self.runtime(distance=450)
+        behavior.params.update(
+            sensor_radius_mode='override',
+            sensor_radius_by_class_m=dict(UGV=120, QUAV=500))
+        runtime.sim.add_entity(dict(
+            id='C', kind='QUAV', team='blue', position=[0, 0, 75], inventory={}))
+        runtime.managed.add('C')
+        behavior.pids.append('C')
+        behavior.set_platform_caps({
+            pid: dict(kind='QUAV' if pid == 'C' else 'UGV',
+                      can_climb=pid == 'C', sensor_range_m=1000)
+            for pid in behavior.pids})
+        runtime.scripted = []
+        runtime.registry = SimpleNamespace(publish=lambda states, now: None)
+        fleet.return_state = {}
+        core.platforms = {
+            pid: SimpleNamespace(pos=entity['position'][:2], alive=True)
+            for pid, entity in runtime.sim.entities.items() if pid in runtime.managed}
+        fleet.platforms = {
+            pid: dict(pos=entity['position'][:2], z=entity['position'][2])
+            for pid, entity in runtime.sim.entities.items() if pid in runtime.managed}
+        observer = runtime.sim.entities['C']
+        target = runtime.sim.entities['EXT-T1-01']
+        self.assertFalse(runtime.sim.visible(observer, target))
+        runtime._sync(core, fleet, 0)
+        self.assertTrue(runtime.sim.visible(observer, target))
+        self.assertIn(('C', target['id']), runtime.sim.observations)
+        self.assertEqual(runtime.sim.config['platforms']['QUAV']['sensor_range_m'], 260)
+        runtime._tick_policies(core, fleet, 0)
+        self.assertEqual(set(behavior._attack_approach_targets), {'A', 'B'})
+        self.assertFalse(any(e['kind'] == 'attack_fired' for e in runtime.sim.events))
+        self.assertIsNotNone(runtime.sim.check('A', target['id'], 'upper_missile'))
+        self.assertEqual(runtime.sim.profile(runtime.sim.entities['A'])['range_m'], 40)
+        runtime.sim.obstacles = [dict(
+            id='wall', bounds=[200, -20, 210, 20], height_m=100)]
+        runtime.sim.observations.clear()
+        runtime._sync(core, fleet, 1)
+        self.assertFalse(runtime.sim.visible(observer, target))
+        self.assertNotIn(('C', target['id']), runtime.sim.observations)
+        fleet.jobs.clear()
+        runtime._sync(core, fleet, 2)
+        self.assertEqual(runtime.sim.profile(observer)['sensor_range_m'], 260)
+
     def test_external_platform_needs_two_default_hits(self):
         config = defaults()
         for profile in config['platforms'].values():

@@ -1,0 +1,295 @@
+{
+  "schema_version": "0.3",
+  "message_id": "MSG-INTEROP-SEC-001",
+  "issued_at": "2026-10-30T08:00:00Z",
+  "source": "UPPER",
+  "tasks": [
+    {
+      "task_id": "T1",
+      "task_type": "T-SEC",
+      "priority": 1,
+      "target": {
+        "defense_area": [
+          [
+            445.0,
+            1205.0
+          ],
+          [
+            1065.0,
+            1205.0
+          ],
+          [
+            1065.0,
+            585.0
+          ],
+          [
+            445.0,
+            585.0
+          ]
+        ]
+      },
+      "window": {
+        "start_s": 0,
+        "end_s": 1800
+      },
+      "required_capabilities": {
+        "HLD": 1
+      },
+      "min_units": 9,
+      "max_units": 9,
+      "params": {
+        "hold_duration_s": 180,
+        "control_objective": "deny_entry",
+        "control_level": "block",
+        "engagement_authority": "on_order",
+        "roles": {
+          "boundary": 4,
+          "gate": 2,
+          "intercept": 1,
+          "reserve": 0,
+          "air": 2
+        },
+        "air_altitude_m": 60,
+        "air_orbit_radius_m": 55,
+        "air_orbit_period_s": 90,
+        "air_speed_mps": 14,
+        "gates": [
+          {
+            "gate_id": "G-A",
+            "point": [
+              755.0,
+              1205.0
+            ],
+            "width": 14,
+            "direction": [
+              0,
+              -1
+            ]
+          },
+          {
+            "gate_id": "G-B",
+            "point": [
+              1065.0,
+              895.0
+            ],
+            "width": 14,
+            "direction": [
+              -1,
+              0
+            ]
+          }
+        ],
+        "sensor_radius_m": 40,
+        "standoff_m": 14,
+        "intercept_post": [
+          755.0,
+          895.0
+        ],
+        "max_leak_rate": 0.0,
+        "assembly_point": [
+          1710.833,
+          2197.0
+        ],
+        "assembly_radius_m": 30,
+        "intruders": [
+          {
+            "target_id": "IN-1",
+            "start": [
+              755.0,
+              1463.333
+            ],
+            "goal": [
+              755.0,
+              1050.0
+            ],
+            "speed_mps": 2.5,
+            "t_start_s": 45,
+            "authorized": false,
+            "compliance": false,
+            "target_type": "UGV"
+          },
+          {
+            "target_id": "IN-2",
+            "start": [
+              1323.333,
+              895.0
+            ],
+            "goal": [
+              1013.333,
+              895.0
+            ],
+            "speed_mps": 2.0,
+            "t_start_s": 70,
+            "authorized": false,
+            "compliance": true,
+            "target_type": "UGV"
+          },
+          {
+            "target_id": "AU-1",
+            "start": [
+              755.0,
+              1463.333
+            ],
+            "goal": [
+              755.0,
+              998.333
+            ],
+            "speed_mps": 2.5,
+            "t_start_s": 100,
+            "authorized": true,
+            "compliance": false,
+            "target_type": "UGV"
+          }
+        ],
+        "platform_mix": {
+          "mode": "quota",
+          "classes": [
+            "UGV",
+            "TANK",
+            "QUAV"
+          ],
+          "counts": {
+            "UGV": 5,
+            "TANK": 2,
+            "QUAV": 2
+          }
+        },
+        "air_unit": "QUAV-41",
+        "sensor_radius_mode": "override",
+        "sensor_radius_by_class_m": {
+          "UGV": 120.0,
+          "TANK": 180.0,
+          "PLANE": 400.0,
+          "QUAV": 500.0
+        },
+        "enforce_platform_profiles": true,
+        "enforce_flight_envelope": true,
+        "random_external_events": {
+          "enabled": true,
+          "seed": 2074167921,
+          "count": 4,
+          "direction_mode": "multiple",
+          "single_direction": "W",
+          "start_delay_s": 20.0,
+          "interval_s": 12.0,
+          "speed_mps": 1.5,
+          "standoff_m": 320.0,
+          "penetration_m": 220.0,
+          "track_duration_s": 15.0,
+          "target_type": "UGV",
+          "authorized": false,
+          "compliance": false,
+          "kind": "probe"
+        },
+        "attack_policy": {
+          "enabled": true,
+          "auto": true,
+          "manual": false,
+          "target_ids": [
+            "@task"
+          ],
+          "weapons": [],
+          "members": [],
+          "max_actions": 0,
+          "ammo_budget": 0,
+          "delay_s": 0.0,
+          "deadline_s": 0.0,
+          "damage_per_hit": 0.0,
+          "damage_threshold": 0.0,
+          "target_priority": "listed",
+          "weapon_selection": "efficient",
+          "engagement_order": "target_first",
+          "stop_on_target_destroyed": false,
+          "stop_on_ammo_exhausted": true,
+          "stop_when_task_effect_achieved": true
+        }
+      },
+      "description": "小十字路口街区封控：60×60 米，2 段占位 + 2 个门哨 + 机动拦截"
+    }
+  ],
+  "_meta": {
+    "demo_area_defaults": {
+      "T1": {
+        "task_type": "T-SEC",
+        "target_key": "defense_area",
+        "source": [
+          [
+            -215.005,
+            25.996
+          ],
+          [
+            -155.005,
+            25.996
+          ],
+          [
+            -155.005,
+            -34.004
+          ],
+          [
+            -215.005,
+            -34.004
+          ]
+        ],
+        "source_params": {},
+        "source_absent_params": [
+          "cycles",
+          "air_patrol_speed_mps",
+          "observation_target"
+        ],
+        "applied_params": {},
+        "applied": [
+          [
+            -495.005,
+            305.996
+          ],
+          [
+            124.995,
+            305.996
+          ],
+          [
+            124.995,
+            -314.004
+          ],
+          [
+            -495.005,
+            -314.004
+          ]
+        ],
+        "span_m": 620.0,
+        "sensor_radius_m": 40
+      }
+    },
+    "task_placement": {
+      "algorithm": "urban-road-distance-v4",
+      "minimum_distance_from_start_m": 1000.0,
+      "preferred_distance_from_start_m": 1200.0,
+      "minimum_initial_clearance_m": 800.0,
+      "map_id": "overture_full",
+      "seed": 1009293988,
+      "placements": [
+        {
+          "task_id": "T1",
+          "anchor": [
+            755.0,
+            895.0
+          ],
+          "source_anchor": [
+            -185.005,
+            -4.004000000000019
+          ],
+          "distance_from_start_m": 1406.46,
+          "remote": true,
+          "patrol_area_scale": 1.0,
+          "initial_clearance_m": 811.865
+        }
+      ],
+      "initial_exclusion_box": [
+        -262.7923,
+        -255.0,
+        -85.0,
+        -30.0
+      ],
+      "mode": "randomized"
+    }
+  }
+}
