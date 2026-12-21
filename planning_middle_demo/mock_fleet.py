@@ -44,6 +44,14 @@ from vehicle_kinematics import approach, limits_for, turn_toward, turn_radius_fo
 TWIST_TICKS_PER_STEP = 20
 
 
+def _after_control_max_steps(params, task_window_end, now):
+    """Keep the ingress guard open for the full remaining task window."""
+    return max(
+        float(params.get("max_steps", 0.0) or 0.0),
+        max(0.0, float(task_window_end) - float(now) - 1.0),
+    )
+
+
 def _ground_staging_seats(ground, objectives):
     """Choose route-aligned holding seats before each final assault target.
 
@@ -701,10 +709,15 @@ class MockFleet:
                 float(params.get("max_steps", 0.0)),
                 task_limit_s,
             )
-        if params.get("target_start_mode") == "after_control":
-            params["max_steps"] = max(
-                0, min(params.get("max_steps", 600),
-                       task["window"][1] - now - 1))
+        if (bh_job["type"] == "blockade" and params.get("area")
+                and params.get("target_start_mode", "after_control")
+                == "after_control"):
+            # Containment starts its intruder clock only after control is
+            # established. The internal guard must cover ingress through the
+            # task window; a fixed 600 s default can stop remote randomized
+            # gate posts while they are still en route.
+            params["max_steps"] = _after_control_max_steps(
+                params, task_window_end, now)
         if bh_job["type"] == "recon" and "search_deadline_s" in params:
             params["search_limit_s"] = float(params.get(
                 "search_limit_s", params["search_deadline_s"]))

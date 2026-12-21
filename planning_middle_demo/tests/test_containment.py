@@ -13,11 +13,22 @@ import unittest
 
 import containment_geom as geom
 from behaviors import ContainmentBehavior
+from mock_fleet import _after_control_max_steps
 from interop.model import Platform, Scenario, Task
 from interop.templates import decompose
 import trajectory_v2
 
 RECT = [[0, 0], [100, 0], [100, 100], [0, 100]]
+
+
+class AfterControlWindowTests(unittest.TestCase):
+    def test_default_guard_covers_remaining_task_window(self):
+        self.assertEqual(
+            _after_control_max_steps({"max_steps": 600}, 1800, 1), 1798.0)
+
+    def test_guard_never_shrinks_an_explicit_larger_limit(self):
+        self.assertEqual(
+            _after_control_max_steps({"max_steps": 2400}, 1800, 1), 2400.0)
 
 
 class _Nav:
