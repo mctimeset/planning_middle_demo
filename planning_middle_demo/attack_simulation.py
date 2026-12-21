@@ -63,6 +63,8 @@ class AttackSimulation:
             if type(count) is not int or count < 0:
                 raise ValueError('库存须为非负整数')
         self.position(e['position'])
+        if 'sensor_range_m' in e:
+            e['sensor_range_m'] = finite(e['sensor_range_m'], '实体感知范围')
         if not isinstance(e.get('team'), str) or not e['team']:
             raise ValueError('实体阵营必填')
         if e['category'] in ('platform', 'building'):
@@ -115,7 +117,10 @@ class AttackSimulation:
         return record
 
     def profile(self, entity):
-        return self.config['platforms'].get(entity.get('kind'), {})
+        profile = self.config['platforms'].get(entity.get('kind'), {})
+        if 'sensor_range_m' in entity:
+            return dict(profile, sensor_range_m=entity['sensor_range_m'])
+        return profile
 
     @property
     def obstacles(self):
