@@ -667,12 +667,33 @@ class BehaviorRunner:
         z = (float(getattr(agent, 'altitude', 0.0) or 0.0)
              if agent.can_climb else 0.0)
         try:
-            if scoped.profile_segment_free(point, point, agent, z, z):
-                return target
             router = scoped.profile_router(agent)
-            snapped = router.nearest_free(
-                point, is_air=bool(agent.can_climb),
-                altitude_m=z if agent.can_climb else None)
+            turn_free=getattr(scoped,'profile_turn_free',None)
+            def clear(candidate):
+                candidate=tuple(candidate[:2])
+                return (scoped.profile_segment_free(candidate,candidate,agent,z,z)
+                        and (agent.can_climb or router.point_free(candidate)
+                             and (turn_free is None or turn_free(candidate,agent))))
+            if clear(point):return target
+            cache=getattr(self,'_ground_station_cache',{})
+            cache_key=(agent.pid,point)
+            snapped=cache.get(cache_key)
+            if snapped is None:
+                snapped=router.nearest_free(point,is_air=bool(agent.can_climb),
+                    altitude_m=z if agent.can_climb else None)
+                if not agent.can_climb and not clear(snapped):
+                    snapped=None
+                    for radius in (.5,1,2,4,8,12,20,32):
+                        for index in range(16):
+                            theta=2*math.pi*index/16
+                            candidate=(point[0]+radius*math.cos(theta),
+                                       point[1]+radius*math.sin(theta))
+                            if clear(candidate):snapped=list(candidate);break
+                        if snapped is not None:break
+                    if snapped is None:return target
+                if len(cache)>=4096:cache.clear()
+                cache[cache_key]=snapped
+                self._ground_station_cache=cache
         except Exception:
             return target
         key = (agent.pid, round(point[0], 2), round(point[1], 2))
@@ -1827,15 +1848,50 @@ class BehaviorRunner:
             pid: (a.air_v if a.can_climb else a.ground_v)
             for pid, a in self.agents.items()}
         recovering = self.quad_slots is not None and self.quad_slots.recovery is not None
+        if not recovering and self.behavior.kind in ('recon', 'patrol'):
+            origin = (getattr(self.behavior, 'search_started_at', None)
+                      if self.behavior.kind == 'recon' else
+                      getattr(self.behavior, 'patrol_started_at', None))
+            self.behavior.t = t
+            self.behavior._step_external_contacts(poses, t, origin)
         out = (dict(targets={}, phase='quad_initial_recovery', done=False)
                if recovering else self.behavior.step(poses, t, dt))
+        intents = {}
+        if not recovering and not out.get('done'):
+            intents = dict(getattr(self.behavior, '_external_observer_targets', {}))
+            intents.update(getattr(self.behavior, '_attack_approach_targets', {}))
+            for pid, target in intents.items():
+                agent = self.agents.get(pid)
+                if agent is None or getattr(agent, 'disabled', False):
+                    continue
+                out.setdefault('targets', {})[pid] = list(target)
+                out.setdefault('speed_scale', {})[pid] = 1.0
+                out.setdefault('air_speed_scale', {})[pid] = 1.0
+                for key in ('planned_routes', 'loiter_radius', 'steering_targets'):
+                    if isinstance(out.get(key), dict):
+                        out[key].pop(pid, None)
+            out['pursuit_pids'] = tuple(set(out.get('pursuit_pids') or ()) | set(intents))
         self._speed_scale = out.get('speed_scale') or {}
         self._air_speed_scale = out.get('air_speed_scale') or {}
         debug = self.behavior.debug() if hasattr(self.behavior, 'debug') else {}
         targets = out.get('targets') or {}
         for pid, leader in getattr(self.behavior, 'observer_followers', {}).items():
+            if pid in intents:
+                continue
             if leader in targets:
                 targets[pid] = targets[leader]
+                if leader in intents:
+                    support = getattr(self.behavior, '_external_observer_targets', {})
+                    support[pid] = list(targets[leader])
+                    self.behavior._external_observer_targets = support
+                    intents[pid] = list(targets[leader])
+                    out['pursuit_pids'] = tuple(set(out.get('pursuit_pids') or ()) | {pid})
+                    self._speed_scale[pid] = 1.0
+                    self._air_speed_scale[pid] = 1.0
+                    for key in ('planned_routes', 'loiter_radius', 'steering_targets'):
+                        if isinstance(out.get(key), dict):
+                            out[key].pop(pid, None)
+                    continue
                 radii = out.get('loiter_radius') or {}
                 if leader in radii:
                     out.setdefault('loiter_radius', {})[pid] = radii[leader]
@@ -1854,6 +1910,8 @@ class BehaviorRunner:
         if self.ingress_formation and not recovering:
             transport.update(self.ingress_formation.arrival_waits(out,t))
         pursuit_pids = set(out.get('pursuit_pids') or ())
+        for pid in pursuit_pids:
+            transport.pop(pid, None)
         managed=self.task_motion.update(targets,out,transport,t)
         for pid, agent in self.agents.items():
             if getattr(agent, 'disabled', False):

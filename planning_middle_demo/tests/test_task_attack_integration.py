@@ -405,7 +405,8 @@ class RandomIngressAttackTests(unittest.TestCase):
                 entity = next(
                     row for row in report['attacks']['entities']
                     if row['id'] == target_id)
-                self.assertEqual(entity['state'], 'destroyed')
+                self.assertEqual(entity['state'], 'normal')
+                self.assertEqual(entity['durability'], 100.0)
 
 
 class TaskPolicyRuntimeTests(unittest.TestCase):
@@ -552,9 +553,11 @@ class TaskPolicyRuntimeTests(unittest.TestCase):
                     stop_on_target_destroyed=stop)
                 formation['meta']['attack_simulation']['entities'] = [
                     dict(id='S1', kind='UGV', category='platform',
-                         team='red', position=[5, 0, 0], inventory={}),
+                         team='red', position=[5, 0, 0], inventory={},
+                         durability=100),
                     dict(id='S2', kind='UGV', category='platform',
-                         team='red', position=[6, 0, 0], inventory={}),
+                         team='red', position=[6, 0, 0], inventory={},
+                         durability=100),
                 ]
                 parsed = parse_message(message, formation)
                 data = to_v2_dict(parsed, message, formation)
@@ -870,6 +873,8 @@ class TaskPolicyRuntimeTests(unittest.TestCase):
                     wait_for_all_arrivals=True,
                     air_search_speed_mps=12)
                 if armed:
+                    formation['meta']['attack_simulation']['config'][
+                        'platform_durability'] = 100
                     params['attack_policy'] = dict(
                         enabled=True, auto=True, target_ids=['@task'],
                         weapons=['upper_missile'], max_actions=1)
@@ -1270,6 +1275,7 @@ class TaskAttackEditorTests(unittest.TestCase):
             stop_when_task_effect_achieved=True)
         random_external = dict(
             enabled=True, seed=2468, count=1,
+            direction_mode="single", single_direction="E",
             start_delay_s=12, interval_s=30, speed_mps=5,
             standoff_m=40, penetration_m=65, track_duration_s=10,
             target_type='TANK', authorized=False, compliance=False,

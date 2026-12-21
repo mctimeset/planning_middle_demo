@@ -96,6 +96,12 @@ class QuadSlots:
             return False
         behavior = self.runner.behavior
         area = getattr(behavior, 'area', None) or behavior.params.get('area') or behavior.params.get('patrol_area') or behavior.params.get('defense_area')
+        if (getattr(agent, '_external_response_active', False)
+                or agent.pid in getattr(behavior, '_external_observer_targets', {})
+                or agent.pid in getattr(behavior, '_attack_approach_targets', {})):
+            # External response may leave the task polygon; map bounds,
+            # obstacle clearance and peer spacing still constrain each slot.
+            area = None
         if (behavior.kind == 'blockade'
                 and agent.pid in getattr(behavior, 'air_pids', ())):
             # The containment polygon defines the ground control core. Its
@@ -112,6 +118,26 @@ class QuadSlots:
 
     def allocate(self, targets):
         agents = [agent for agent in self.agents() if targets.get(agent.pid) is not None]
+        from interop.geometry import point_in_polygon, point_segment_distance
+        from motion_contract import envelope
+        behavior = self.runner.behavior
+        area = (getattr(behavior, 'area', None) or behavior.params.get('area')
+                or behavior.params.get('patrol_area') or behavior.params.get('defense_area'))
+        if isinstance(area, dict):
+            area = area.get('polygon')
+        for agent in agents:
+            responding = (agent.pid in getattr(behavior, '_external_observer_targets', {})
+                          or agent.pid in getattr(behavior, '_attack_approach_targets', {}))
+            if responding:
+                agent._external_response_active = True
+            elif getattr(agent, '_external_response_active', False):
+                radius = float(envelope(agent)['footprint_radius_m'])
+                positions = ((agent.x, agent.y), targets[agent.pid][:2])
+                if not area or all(point_in_polygon(position, area) and all(
+                        point_segment_distance(position, first, second) >= radius
+                        for first, second in zip(area, area[1:] + area[:1]))
+                        for position in positions):
+                    agent._external_response_active = False
         if all(agent.pid in self.slots and self.slots[agent.pid][0] == tuple(targets[agent.pid][:2])
                and self.clear(agent, self.slots[agent.pid][1]) for agent in agents):
             cached = {agent.pid: self.slots[agent.pid][1] for agent in agents}
@@ -124,13 +150,33 @@ class QuadSlots:
             logical = tuple(targets[agent.pid][:2])
             previous = self.slots.get(agent.pid)
             spacing = max([quad_spacing_m(agent)] + [pair_spacing(agent, peer) for peer in agents])
-            candidates = [previous[1]] if previous and previous[0] == logical else []
+            # A moving contact changes the logical target every tick.  The
+            # previously certified station remains a valid fallback until a
+            # clear, separated candidate is found; dropping it whenever the
+            # target moved can strand a QUAV against a map or obstacle edge.
+            candidates = [previous[1]] if previous else []
             candidates.append(logical)
+            center = logical
+            behavior = self.runner.behavior
+            if (getattr(agent, '_external_response_active', False)
+                    or agent.pid in getattr(behavior, '_external_observer_targets', {})
+                    or agent.pid in getattr(behavior, '_attack_approach_targets', {})):
+                from motion_contract import envelope
+                margin = float(envelope(agent)['footprint_radius_m']) + 1e-6
+                bounds = self.runner.nav.bounds
+                center = tuple(max(bounds[axis] + margin,
+                    min(bounds[axis+2] - margin, logical[axis])) for axis in (0, 1))
+                candidates.append(center)
+                # A contact can lie beyond known airspace or over an excluded
+                # volume. Keep a certified current station as a bounded fallback.
+                candidates.append((agent.x, agent.y))
+                if previous and previous[1] != (agent.x, agent.y):
+                    candidates.append(previous[1])
             for ring in range(1, len(agents) + 2):
                 for column in range(-ring, ring+1):
                     for row in range(-ring, ring+1):
                         if max(abs(column), abs(row)) == ring:
-                            candidates.append((logical[0] + column*spacing, logical[1] + row*spacing))
+                            candidates.append((center[0] + column*spacing, center[1] + row*spacing))
             candidates = sorted(enumerate(candidates), key=lambda item: (
                 0 if previous and item[1] == previous[1] and previous[0] == logical else 1,
                 math.dist(item[1], logical), math.dist(item[1], (agent.x, agent.y)), item[0]))
@@ -142,8 +188,15 @@ class QuadSlots:
                     self.slots[agent.pid] = (logical, point)
                     break
             else:
-                raise ValueError('quad_slots_infeasible: %s needs %.2f m spacing inside known free space'
-                                 % (agent.pid, spacing))
+                raise ValueError('quad_slots_infeasible: %s needs %.2f m spacing inside known free space; '
+                                 'target=%s current=%s external=%s active=%s previous=%s '
+                                 'assigned=%s clear_logical=%s clear_current=%s phase=%s'
+                                 % (agent.pid, spacing, logical, (agent.x, agent.y),
+                                    agent.pid in getattr(behavior, '_external_observer_targets', {}),
+                                    getattr(agent, '_external_response_active', False),
+                                    previous, assigned, self.clear(agent, logical),
+                                    self.clear(agent, (agent.x, agent.y)),
+                                    behavior.phase))
         return assigned
 
     def update(self, targets, t):

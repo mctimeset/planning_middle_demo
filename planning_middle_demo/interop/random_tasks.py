@@ -404,7 +404,12 @@ def _clear_points(task: Dict[str, Any]) -> Iterable[Sequence[float]]:
         vertices = list(_collect_polygon_vertices(polygon)) if polygon else []
         count = max(len(vertices), int(task.get("min_units") or 0))
         inset = max(0.0, float(params.get("patrol_lane_inset_m", 0.0) or 0.0))
-        if vertices and inset > 0:
+        if params.get('_auto_patrol_layout'):
+            from types import SimpleNamespace
+            from .templates import patrol_loop
+            _, checkpoints, _ = patrol_loop(SimpleNamespace(**task))
+            yield from checkpoints
+        elif vertices and inset > 0:
             import containment_geom as geom
             for post in geom.sector_posts(vertices, count, standoff=inset):
                 yield post["post"]
@@ -485,6 +490,10 @@ def task_boundary_points(task: Dict[str, Any]) -> Iterable[Sequence[float]]:
     """
     yield from _collect_polygon_vertices(task.get('target') or {})
     params = task.get('params') or {}
+    if (params.get('random_external_events') or {}).get('enabled'):
+        inactive = {'T-RCN': ('tracking_target',), 'T-PTL': ('observation_target',),
+                    'T-SEC': ('intruders',), 'T-HLD': ('enemy_events',)}.get(task.get('task_type'), ())
+        params = {key: value for key, value in params.items() if key not in inactive}
     yield from _parameter_points(params)
     defaults = {'T-SEC': 55.0, 'T-HLD': 45.0}
     radius = max(0.0, float(params.get('air_orbit_radius_m') or
@@ -676,6 +685,28 @@ def _orient_recon_start_points(task, obstacles, bounds, clearance, road_nodes=()
     params['search_points'] = chosen
     if generated:
         params['_auto_search_points'] = deepcopy(chosen)
+
+
+def _orient_patrol_checkpoints(task, obstacles, bounds, clearance, road_nodes):
+    """Repair derived stations before testing a generated area's placement."""
+    if task.get('task_type') != 'T-PTL' or task.get('target', {}).get('route'):
+        return
+    from types import SimpleNamespace
+    from .templates import patrol_layout_key, patrol_loop
+    params = task.get('params') or {}
+    if not (params.get('follow_boundary') or 'checkpoints' not in params):
+        return
+    probe = SimpleNamespace(**deepcopy(task))
+    probe.params.pop('_auto_patrol_layout', None)
+    probe.params.pop('_auto_patrol_checkpoints', None)
+    area, points, _ = patrol_loop(probe)
+    if not area:
+        return
+    repair = dict(task, task_type='T-RCN', target={'area': area}, params=dict(
+        params, search_points=[list(point) for point in points]))
+    _orient_recon_start_points(repair, obstacles, bounds, clearance, road_nodes)
+    params['_auto_patrol_layout'] = patrol_layout_key(probe)
+    params['_auto_patrol_checkpoints'] = repair['params']['search_points']
 
 
 def _scale_patrol_area(task, factor):
@@ -1002,6 +1033,7 @@ def randomize_message(
             )
             _orient_recon_start_points(
                 trial, prepared_obstacles, bounds, clearance, nodes, ground_reachable)
+            _orient_patrol_checkpoints(trial, prepared_obstacles, bounds, clearance, nodes)
             box = placement_box(trial)
             gap = min((_box_gap(box, old) for old in boxes), default=1000)
             if _valid_placement_prepared(
@@ -1019,7 +1051,7 @@ def randomize_message(
                 # Full-map candidates are already ordered by the persisted
                 # seed. Accept the first certified site to avoid rebuilding
                 # several complete patrol routes just to choose one of them.
-                needed = 1 if full_distance_test and scenario_key == 'interop_bench_multitask' else 8
+                needed = 1 if full_distance_test else 8
                 if len(valid) >= needed:
                     break
         if valid:
@@ -1070,6 +1102,7 @@ def randomize_message(
         )
         _orient_recon_start_points(
             task, prepared_obstacles, bounds, clearance, nodes, ground_reachable)
+        _orient_patrol_checkpoints(task, prepared_obstacles, bounds, clearance, nodes)
         selected.append(chosen)
         placements.append({
             "task_id": task.get("task_id"),

@@ -337,7 +337,10 @@ def _decompose_sec(task: Task, platforms: Sequence[Platform]) -> List[Subtask]:
         items: List[Tuple[Dict[str, Any], str]] = []
         boundary_count = roles["boundary"]
         if boundary_count:
-            posts = geom.sector_posts(polygon, boundary_count, standoff=standoff)
+            posts = geom.sector_posts(
+                polygon, boundary_count, standoff=standoff,
+                avoid_points=[g['point'] for g in gates[:roles['gate']]]
+                if (task.params.get('random_external_events') or {}).get('enabled') else ())
             for post in posts:
                 items.append(({"point": list(post["post"])},
                               "boundary:%d/%d" % (post["index"], boundary_count)))
@@ -515,7 +518,7 @@ def _evenly_spaced_loop_points(checkpoints: Sequence[Point],
 def patrol_layout_key(task: Task):
     """Bind derived patrol stations to the authored geometry and crew."""
     area = task_polygon(task, ("patrol_area", "area"))
-    return dict(area=[list(point) for point in area] if area else [],
+    key = dict(area=[list(point) for point in area] if area else [],
                 count=task.min_units,
                 inset=float(task.params.get('patrol_lane_inset_m', 0.0) or 0.0),
                 mix=copy.deepcopy(task.params.get('platform_mix')),
@@ -527,6 +530,10 @@ def patrol_layout_key(task: Task):
                     'patrol_intruder_speed_mps'),
                 revisit_s=(float(task.params['patrol_revisit_s'])
                            if task.params.get('patrol_revisit_s') else None))
+    if task.params.get('sensor_radius_mode') == 'override':
+        key.update(sensor_mode='override', sensor_by_class=copy.deepcopy(
+            task.params.get('sensor_radius_by_class_m')))
+    return key
 
 
 def _patrol_sensor_radius(task: Task) -> Optional[float]:
@@ -535,6 +542,14 @@ def _patrol_sensor_radius(task: Task) -> Optional[float]:
     取较小值保证最弱传感器也能在推导间距内覆盖；未配置返回 None，
     保持旧的"区域顶点/等弧长加密"语义（明确默认兼容策略）。
     """
+    if task.params.get('sensor_radius_mode') == 'override':
+        radii = task.params.get('sensor_radius_by_class_m') or {}
+        mix = task.params.get('platform_mix') or {}
+        classes = mix.get('classes') or list(radii)
+        values = [float(radii[kind]) for kind in classes
+                  if kind in radii and isinstance(radii[kind], (int, float)) and radii[kind] > 0]
+        if values:
+            return min(values)
     raw = task.params.get('sensor_radius_m')
     if isinstance(raw, dict):
         values = [float(value) for value in raw.values()

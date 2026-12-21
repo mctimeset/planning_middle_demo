@@ -50,7 +50,7 @@ class TaskAreaMotion:
                 self.finish(a)
                 continue
             target=targets.get(pid);state=getattr(a,'_task_motion',None)
-            if pid in transport or not active or target is None:
+            if pid in transport or pid in (out.get('pursuit_pids') or ()) or not active or target is None:
                 self.finish(a);self.watch.pop(pid,None);continue
             target=tuple(target[:2])
             if state:

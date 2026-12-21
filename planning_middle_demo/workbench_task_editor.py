@@ -266,7 +266,7 @@ for _kind,_defaults in TASK_DEFAULTS.items():
     _defaults['max_units'] = _defaults['min_units']
     _defaults['params']['platform_mix'] = task_mix(_kind)
     task_sensor_defaults(_defaults['params'])
-    if _kind=='T-SEC':_defaults['params']['roles']=dict(boundary=2,gate=2,intercept=1,reserve=0,air=1)
+    if _kind=='T-SEC':_defaults['params']['roles']=dict(boundary=4,gate=2,intercept=1,reserve=0,air=2)
     if _kind=='T-HLD':_defaults['params']['roles']=dict(post=4,reserve=1,support=0,relay=0,air=1)
     if _kind=='T-HLD':
         _defaults['params']['positions']=[dict(id='P%d'%(i+1),point=point,facing_deg=i*90,min_units=1)
@@ -274,10 +274,11 @@ for _kind,_defaults in TASK_DEFAULTS.items():
     if _kind=='T-ASL':
         for _role in ('scout','assessor'):_defaults['params'][_role]['count']=1
     _defaults['params']['random_external_events'] = {
-        'enabled': True, 'seed': 0, 'count': 1,
-        'start_delay_s': 20.0, 'interval_s': 30.0,
-        'speed_mps': 4.0, 'standoff_m': 45.0,
-        'penetration_m': 20.0, 'track_duration_s': 15.0,
+        'enabled': True, 'seed': 0, 'count': 4,
+        'direction_mode': 'multiple', 'single_direction': 'W',
+        'start_delay_s': 20.0, 'interval_s': 12.0,
+        'speed_mps': 1.5, 'standoff_m': 320.0,
+        'penetration_m': 220.0, 'track_duration_s': 15.0,
         'target_type': 'UGV', 'authorized': False,
         'compliance': False, 'kind': 'probe',
     }
@@ -317,10 +318,11 @@ _COMMON_REQUIREMENTS = [
          label='本任务有效感知半径覆盖值（米）'),
     dict(key='random_external_events', kind='object',
          template={
-             'enabled': False, 'seed': 0, 'count': 1,
-             'start_delay_s': 20.0, 'interval_s': 30.0,
-             'speed_mps': 4.0, 'standoff_m': 45.0,
-             'penetration_m': 80.0, 'track_duration_s': 15.0,
+             'enabled': False, 'seed': 0, 'count': 4,
+             'direction_mode': 'multiple', 'single_direction': 'W',
+             'start_delay_s': 20.0, 'interval_s': 12.0,
+             'speed_mps': 1.5, 'standoff_m': 320.0,
+             'penetration_m': 220.0, 'track_duration_s': 15.0,
              'target_type': 'UGV', 'authorized': False,
              'compliance': False, 'kind': 'probe',
          },

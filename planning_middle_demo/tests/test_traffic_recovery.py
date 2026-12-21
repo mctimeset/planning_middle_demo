@@ -9,6 +9,48 @@ from traffic_contract import (recover_traffic, detour_after_wait,
 
 
 class TrafficRecoveryTests(unittest.TestCase):
+    def test_t1_detour_rejects_corner_with_blocked_pivot(self):
+        import math
+        from interop.message import parse_message
+        from interop.routing import Router
+        from motion_contract import advance_stoppable
+        from tests.test_profile_contract import inputs
+        from traffic_contract import local_detour
+
+        message, formation = inputs('UGV')
+        formation['constraints'] = [dict(
+            type='no_go', applies_to='ground', area=dict(polygon=[
+                [66.372, 135.355], [70.085, 149.135], [59.459, 151.971],
+                [48.328, 154.939], [43.494, 136.994], [64.485, 131.389],
+                [65.242, 131.189], [65.443, 131.898]]))]
+        router = Router(parse_message(message, formation), [])
+        start = (64.01485829940286, 127.75656745857214)
+        blocked_corner = (66.09303178461825, 129.9201743926865)
+        join = (70.42264901990347, 127.75656745857214)
+        goal = tuple(start[index] + (blocked_corner[index] - start[index])
+                     * 40 / 3 for index in (0, 1))
+        agent = AgentState(
+            'rover_04', *start, kind='UGV', speed=3,
+            path=[start, join, goal], target=goal,
+            follow=NS(index=1, done=False, replan=False))
+        self.assertTrue(router.profile_segment_free(start, blocked_corner, agent))
+        self.assertTrue(router.profile_segment_free(blocked_corner, join, agent))
+        self.assertFalse(router.profile_turn_free(blocked_corner, agent))
+        with patch('traffic_contract._simplify_path',
+                   side_effect=lambda actor, path, peers, scoped: path):
+            self.assertTrue(local_detour(agent, [], router))
+        self.assertNotEqual(agent.path[1], blocked_corner)
+        self.assertTrue(router.profile_turn_free(agent.path[1], agent))
+        for tick in range(1500):
+            before = (agent.x, agent.y, agent.z, agent.yaw)
+            advance_stoppable(agent, .1, agent.speed)
+            after = (agent.x, agent.y, agent.z, agent.yaw)
+            self.assertTrue(router.profile_pose_free(before, after, agent), tick)
+            if agent.follow.done:
+                break
+        self.assertTrue(agent.follow.done)
+        self.assertLess(math.dist((agent.x, agent.y), goal), 1e-6)
+
     def test_repeated_local_recovery_failure_forces_a_global_replan(self):
         from behavior_runtime import BehaviorRunner
         from behaviors import Behavior

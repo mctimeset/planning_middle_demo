@@ -54,8 +54,56 @@ def _behavior(**overrides):
 
 
 class ContainmentLayerTests(unittest.TestCase):
-    def test_core_posts_hold_station_by_default(self):
+    def test_boundary_posts_hold_station_by_default(self):
         behavior = _behavior()
+        poses = {pid: (*behavior.posts[pid], 0.0) for pid in behavior.pids}
+        seen = set()
+        for t in range(20):
+            out = behavior.step(poses, float(t), 1.0)
+            for pid, target in out['targets'].items():
+                if pid in behavior.air_pids:
+                    continue
+                poses[pid] = (float(target[0]), float(target[1]), 0.0)
+                seen.add((pid, round(target[0], 3), round(target[1], 3)))
+        boundary = [
+            pid for pid in behavior.pids
+            if behavior.roles[pid].startswith('boundary')]
+        for pid in boundary:
+            targets = {tuple(point) for member, *point in seen
+                       if member == pid}
+            self.assertEqual(
+                len(targets), 1,
+                '边界岗位 %s 默认在岗时必须保持点位' % pid)
+        layers = behavior.metrics['containment_layers']
+        self.assertEqual(layers['core']['mode'], 'hold_station')
+
+    def test_default_gate_and_standby_posts_keep_local_mobility(self):
+        behavior = _behavior()
+        poses = {pid: (*behavior.posts[pid], 0.0) for pid in behavior.pids}
+        gate = next(pid for pid in behavior.pids
+                    if behavior.roles[pid].startswith('gate'))
+        standby = next(pid for pid in behavior.pids
+                       if behavior.roles[pid].startswith('intercept'))
+        gate_seen = set()
+        standby_seen = set()
+        for t in range(40):
+            out = behavior.step(poses, float(t), 1.0)
+            for pid, target in out['targets'].items():
+                if pid in behavior.air_pids:
+                    continue
+                poses[pid] = (float(target[0]), float(target[1]), 0.0)
+            gate_seen.add((round(poses[gate][0], 1),
+                           round(poses[gate][1], 1)))
+            standby_seen.add((round(poses[standby][0], 1),
+                              round(poses[standby][1], 1)))
+        self.assertGreater(len(gate_seen), 8)
+        self.assertGreater(len(standby_seen), 1)
+
+    def test_explicit_posture_switches_hold_all_core_posts(self):
+        behavior = _behavior(
+            patrol_enabled=False,
+            gate_patrol_enabled=False,
+            mobile_standby_motion=False)
         poses = {pid: (*behavior.posts[pid], 0.0) for pid in behavior.pids}
         seen = set()
         for t in range(20):
@@ -69,11 +117,7 @@ class ContainmentLayerTests(unittest.TestCase):
         for pid in core:
             targets = {tuple(point) for member, *point in seen
                        if member == pid}
-            self.assertEqual(
-                len(targets), 1,
-                '核心层 %s 在岗时必须保持点位，不踱步' % pid)
-        layers = behavior.metrics['containment_layers']
-        self.assertEqual(layers['core']['mode'], 'hold_station')
+            self.assertEqual(len(targets), 1)
 
     def test_explicit_patrol_enabled_restores_legacy_sweep(self):
         behavior = _behavior(patrol_enabled=True)

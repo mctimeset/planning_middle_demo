@@ -56,8 +56,8 @@ TASK_FLEETS = {
     # Armed ground sensors keep the default recon replay executable and let
     # the workbench's default automatic policy engage a detected contact.
     # Target-type triage still accepts edited QUAV/PLANE recon crews.
-    'T-RCN': {'TANK': 2},
-    'T-SEC': {'UGV': 3, 'TANK': 2, 'QUAV': 1},
+    'T-RCN': {'TANK': 2, 'QUAV': 1},
+    'T-SEC': {'UGV': 5, 'TANK': 2, 'QUAV': 2},
     'T-PTL': {'UGV': 2, 'QUAV': 1},
     'T-ASL': {'UGV': 1, 'TANK': 1, 'QUAV': 2},
     'T-HLD': {'UGV': 2, 'TANK': 3, 'QUAV': 1},
@@ -204,7 +204,7 @@ def fleet_task_defaults(task):
             params['search_points'] = recon_search_points(polygon, task['min_units'])
             params['_auto_search_points'] = deepcopy(params['search_points'])
     elif kind in ('T-SEC', 'T-HLD'):
-        params['roles'] = (dict(boundary=2,gate=2,intercept=1,reserve=0,air=1)
+        params['roles'] = (dict(boundary=4,gate=2,intercept=1,reserve=0,air=2)
                            if kind=='T-SEC' else dict(post=4,reserve=1,support=0,relay=0,air=1))
         # A single air seat may retain the source's soft unit preference.
     elif kind == 'T-ASL':

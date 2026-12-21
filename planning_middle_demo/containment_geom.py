@@ -130,7 +130,7 @@ def split_sectors(polygon, count):
     return [(total * i / count, total * (i + 1) / count) for i in range(count)]
 
 
-def sector_posts(polygon, count, standoff=0.0, start_s=0.0):
+def sector_posts(polygon, count, standoff=0.0, start_s=0.0, avoid_points=()):
     """每段中点向内缩 ``standoff`` 米，作为该段的占位点。
 
     返回 ``[{"index", "s0", "s1", "post", "mid", "normal", "mid_s"}, ...]``。
@@ -142,6 +142,7 @@ def sector_posts(polygon, count, standoff=0.0, start_s=0.0):
     total = perimeter(polygon)
     vertices = list(polygon)
     posts = []
+    occupied_arcs = [arc_of_point(polygon, point)['s'] for point in avoid_points]
     for index, (s0, s1) in enumerate(sectors):
         span = s1 - s0
         s_mid = ((s0 + s1) / 2.0 + start_s) % total
@@ -155,6 +156,33 @@ def sector_posts(polygon, count, standoff=0.0, start_s=0.0):
                           mid=[round(mid[0], 3), round(mid[1], 3)],
                           normal=[round(normal[0], 4), round(normal[1], 4)],
                           mid_s=round(s_mid, 2)))
+    if occupied_arcs and posts:
+        # Jointly fill gaps left by the gate posts, rather than fixing each
+        # boundary member to a half-perimeter that a gate already covers.
+        candidates = [total*i/64 for i in range(64)]
+        candidates = [s for s in candidates if min(
+            math.dist(point_at(polygon,s)[0],v) for v in vertices) >= .5]
+        chosen = [post['mid_s'] for post in posts]
+        def score(values):
+            ordered=sorted(occupied_arcs+values)
+            gaps=[b-a for a,b in zip(ordered,ordered[1:]+[ordered[0]+total])]
+            return max(gaps), sum(g*g for g in gaps)
+        for _ in range(3):
+            for index in range(len(chosen)):
+                original=chosen[index]
+                chosen[index]=min(candidates,key=lambda s: (
+                    score(chosen[:index]+[s]+chosen[index+1:]),abs(s-original)))
+        chosen.sort()
+        for index,(post,s) in enumerate(zip(posts,chosen)):
+            prev=chosen[index-1] if index else chosen[-1]-total
+            following=chosen[index+1] if index+1<len(chosen) else chosen[0]+total
+            left,right=(prev+s)/2,(s+following)/2
+            if left<0:left+=total;right+=total
+            mid,normal=point_at(polygon,s)
+            point,_=point_at(polygon,s,float(standoff))
+            post.update(s0=round(left,2),s1=round(right,2),
+                        post=[round(v,3) for v in point],mid=[round(v,3) for v in mid],
+                        normal=[round(v,4) for v in normal],mid_s=round(s,2))
     return posts
 
 

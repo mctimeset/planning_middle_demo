@@ -9,12 +9,14 @@ EXTERNAL_TARGET_TYPES = ('UGV', 'TANK', 'PLANE', 'QUAV')
 RANDOM_EXTERNAL_DEFAULTS = {
     'enabled': False,
     'seed': 0,
-    'count': 1,
+    'count': 4,
+    'direction_mode': 'multiple',
+    'single_direction': 'W',
     'start_delay_s': 20.0,
-    'interval_s': 30.0,
-    'speed_mps': 4.0,
-    'standoff_m': 45.0,
-    'penetration_m': 80.0,
+    'interval_s': 12.0,
+    'speed_mps': 1.5,
+    'standoff_m': 320.0,
+    'penetration_m': 220.0,
     'track_duration_s': 15.0,
     'target_type': 'UGV',
     'authorized': False,
@@ -63,6 +65,10 @@ def normalize_random_external_events(value, task_id='task'):
         raise ValueError('%s.random_external_events.count 须为 1 到 12 的整数'
                          % task_id)
     result['count'] = int(count)
+    if result.get('direction_mode') not in ('single', 'multiple'):
+        raise ValueError('%s.random_external_events.direction_mode 须为 single/multiple' % task_id)
+    if result.get('single_direction') not in ('E', 'N', 'W', 'S'):
+        raise ValueError('%s.random_external_events.single_direction 须为 E/N/W/S' % task_id)
     for key in ('start_delay_s', 'interval_s', 'speed_mps', 'standoff_m',
                 'penetration_m', 'track_duration_s'):
         result[key] = _finite_number(result.get(key), key)
@@ -152,52 +158,35 @@ def _candidate_path(center, angle, polygon, region_radius_m, cfg, bounds):
     """Return one ingress path for a fixed direction, or None if it is blocked."""
     edge = _edge_radius(center, angle, polygon, region_radius_m)
     depth = min(edge, cfg['penetration_m'])
-    for scale in (1.0, 0.8, 0.6, 0.4, 0.25):
-        standoff = cfg['standoff_m'] * scale
-        start_radius = edge + standoff
-        goal_radius = max(0.0, edge - depth)
-        start = [center[0] + math.cos(angle) * start_radius,
-                 center[1] + math.sin(angle) * start_radius]
-        goal = [center[0] + math.cos(angle) * goal_radius,
-                center[1] + math.sin(angle) * goal_radius]
-        start_inside = (_inside(start, polygon)
-                        if polygon
-                        else math.dist(start, center) <= region_radius_m)
-        goal_inside = (_inside(goal, polygon)
-                       if polygon
-                       else math.dist(goal, center) <= region_radius_m)
-        if (not start_inside and goal_inside
-                and _within_bounds(start, bounds)
-                and _within_bounds(goal, bounds)):
-            return (start, goal, angle)
+    standoff = cfg['standoff_m']
+    start_radius = edge + standoff
+    goal_radius = max(0.0, edge - depth)
+    start = [center[0] + math.cos(angle) * start_radius,
+             center[1] + math.sin(angle) * start_radius]
+    goal = [center[0] + math.cos(angle) * goal_radius,
+            center[1] + math.sin(angle) * goal_radius]
+    start_inside = (_inside(start, polygon)
+                    if polygon
+                    else math.dist(start, center) <= region_radius_m)
+    goal_inside = (_inside(goal, polygon)
+                   if polygon
+                   else math.dist(goal, center) <= region_radius_m)
+    if (not start_inside and goal_inside
+            and _within_bounds(start, bounds)
+            and _within_bounds(goal, bounds)):
+        return (start, goal, angle)
     return None
-
-
-def _segment_distance(point, start, goal):
-    """Lateral clearance from a place to the ingress segment."""
-    vx, vy = goal[0] - start[0], goal[1] - start[1]
-    length2 = vx * vx + vy * vy
-    if length2 <= 0.0:
-        return math.dist(point, start)
-    fraction = ((point[0] - start[0]) * vx
-                + (point[1] - start[1]) * vy) / length2
-    fraction = max(0.0, min(1.0, fraction))
-    return math.hypot(point[0] - (start[0] + vx * fraction),
-                      point[1] - (start[1] + vy * fraction))
 
 
 def generate_external_specs(
         config, *, job_id, task_type, center, polygon=None,
         region_radius_m=0.0, bounds=None, start_origin_s=0.0,
-        focus_points=None, focus_radius_m=10.0):
+        focus_points=None, focus_radius_m=10.0, path_planner=None):
     """Return one deterministic ingress path per configured external contact.
 
-    ``focus_points`` are task places that platforms actually occupy (gates,
-    posts, checkpoints, key points).  When supplied, candidate directions
-    around them are tried first so a contact that stops shortly after crossing
-    a large task boundary still enters a real sensor/weapon envelope.  The
-    direction remains seeded and is chosen from the shuffled candidate set;
-    the unconstrained random sweep stays as the fallback.
+    Directions are sampled around the whole perimeter, independently of posts.
+    ``focus_points`` only exclude starts inside their sensing envelopes.  The
+    configured standoff is never silently shortened to fit the map.
     """
     cfg = normalize_random_external_events(config, job_id)
     if not cfg['enabled']:
@@ -212,43 +201,67 @@ def generate_external_specs(
     focus = [[float(point[0]), float(point[1])]
              for point in (focus_points or [])]
     focus_radius = max(float(focus_radius_m), 0.0)
+    sector_counts = [0, 0, 0, 0]
+    single_sector = ('E', 'N', 'W', 'S').index(cfg['single_direction'])
+    multi = cfg['direction_mode'] == 'multiple'
+    def sector(angle):
+        return int(math.floor((angle + math.pi / 4.0) / (math.pi / 2.0))) % 4
     for index in range(cfg['count']):
         chosen = None
-        if focus:
-            options = []
-            for point in focus:
-                base = math.atan2(point[1] - center[1],
-                                  point[0] - center[0])
-                for delta in (0.0, -0.04, 0.04, -0.08, 0.08,
-                              -0.12, 0.12, -0.16, 0.16):
-                    options.append(base + delta + rng.uniform(-0.01, 0.01))
-            rng.shuffle(options)
-            for angle in options:
-                path = _candidate_path(center, angle, polygon,
-                                       region_radius_m, cfg, bounds)
-                if path is None:
-                    continue
-                if any(_segment_distance(point, path[0], path[1])
-                       <= focus_radius
-                       for point in focus):
-                    chosen = path
-                    break
-        for attempt in range(96):
-            if chosen is not None:
-                break
-            angle = angle_offset + (2.0 * math.pi * attempt / 96.0
-                                    + rng.uniform(-0.025, 0.025))
-            chosen = _candidate_path(center, angle, polygon,
-                                     region_radius_m, cfg, bounds)
+        # Spread contacts around the perimeter, then try a shuffled full sweep
+        # when a preferred direction lies beyond the map boundary.
+        preferred = angle_offset + 2.0 * math.pi * (
+            index + rng.uniform(-0.25, 0.25)) / cfg['count']
+        alternatives = [angle_offset + 2.0 * math.pi * n / 96.0
+                        for n in range(96)]
+        rng.shuffle(alternatives)
+        candidates = [preferred] + alternatives
+        if multi and task_type == 'T-SEC' and cfg['count'] >= 4:
+            # Exhaust underrepresented directions before reusing a side.
+            candidates.sort(key=lambda angle: sector_counts[sector(angle)])
+        for angle in candidates:
+            if not multi and sector(angle) != single_sector:
+                continue
+            if (multi and task_type == 'T-SEC' and cfg['count'] >= 4
+                    and sector_counts[sector(angle)] > min(sector_counts)):
+                continue
+            path = _candidate_path(center, angle, polygon,
+                                   region_radius_m, cfg, bounds)
+            if path is None:
+                continue
+            if (cfg['standoff_m'] >= focus_radius and
+                    any(math.dist(point, path[0]) <= focus_radius for point in focus)):
+                continue
+            if any(math.dist(spec['start'], path[0]) < min(
+                    cfg['standoff_m'] * 0.5, 40.0) for spec in specs):
+                continue
+            # Vary the interior destination laterally; paths need not converge
+            # on the centre or line up with a stationed platform.
+            start, goal, _ = path
+            lateral = min(cfg['penetration_m'] * 0.4,
+                          max(1.0, math.dist(goal, center) * 0.5))
+            shift = rng.uniform(-lateral, lateral)
+            shifted = [goal[0] - math.sin(angle) * shift,
+                       goal[1] + math.cos(angle) * shift]
+            if (_within_bounds(shifted, bounds) and
+                    (_inside(shifted, polygon) if polygon else
+                     math.dist(shifted, center) < region_radius_m)):
+                goal = shifted
+            route = path_planner(start, goal, cfg['target_type']) if path_planner else None
+            if path_planner and not route:
+                continue
+            chosen = (start, goal, angle, route)
+            break
         if chosen is None:
             raise ValueError(
                 '%s 任务区外围没有可用的随机进入路径，请缩小 standoff_m '
                 '或为任务区保留地图外侧空间' % job_id)
-        start, goal, angle = chosen
+        start, goal, angle, route = chosen
         safe_id = ''.join(ch if ch.isalnum() else '_'
                           for ch in str(job_id)).strip('_') or 'TASK'
         target_id = 'EXT-%s-%02d' % (safe_id, index + 1)
-        direction = ('N' if math.sin(angle) >= 0.0 else 'S')
+        sector_counts[sector(angle)] += 1
+        direction = ('E', 'N', 'W', 'S')[sector(angle)]
         specs.append(dict(
             target_id=target_id,
             start=[round(value, 3) for value in start],
@@ -266,7 +279,58 @@ def generate_external_specs(
             external_generated=True,
             ingress=True,
         ))
+        if route:
+            specs[-1]['path'] = [[round(float(v), 6) for v in point[:2]] for point in route]
     return specs
+
+
+def ingress_path_to_goal(config, *, angle, center, polygon, region_radius_m,
+                         bounds, goal, path_planner, target_type=None,
+                         require_inside=True):
+    """Build one certified far-off ingress aimed at an interior coverage point.
+
+    The start still uses the configured standoff outside the task polygon.
+    Only the interior endpoint is supplied by the caller, so a patrol can
+    route a random event into a point its loop actually observes without
+    placing the event beside a platform or shortening the standoff.
+    """
+    cfg = normalize_random_external_events(config)
+    goal = [float(goal[0]), float(goal[1])]
+    inside = (_inside(goal, polygon) if polygon
+              else math.dist(goal, center) < float(region_radius_m))
+    if (require_inside and not inside) or not _within_bounds(goal, bounds):
+        return None
+    candidate = _candidate_path(
+        [float(center[0]), float(center[1])], float(angle), polygon,
+        region_radius_m, cfg, bounds)
+    if candidate is None:
+        return None
+    start = candidate[0]
+    kind = str(target_type or cfg['target_type']).upper()
+    route = (path_planner(start, goal, kind) if path_planner
+             else [start, goal])
+    if not route:
+        return None
+    points = [[round(float(p[0]), 6), round(float(p[1]), 6)] for p in route]
+    return dict(start=points[0], goal=goal, path=points, angle=float(angle))
+
+
+def path_length(spec):
+    points = spec.get('path') or [spec['start'], spec['goal']]
+    return sum(math.dist(a[:2], b[:2]) for a, b in zip(points, points[1:]))
+
+
+def contact_position(spec, elapsed_s):
+    """Sample a certified polyline by travelled distance, including zero legs."""
+    points = spec.get('path') or [spec['start'], spec['goal']]
+    remaining = max(0.0, elapsed_s) * float(spec['speed_mps'])
+    for first, second in zip(points, points[1:]):
+        length = math.dist(first[:2], second[:2])
+        if length > 1e-9 and remaining <= length:
+            fraction = remaining / length
+            return [first[i] + (second[i]-first[i])*fraction for i in (0, 1)]
+        remaining -= length
+    return list(points[-1][:2])
 
 
 def rcn_target(spec):

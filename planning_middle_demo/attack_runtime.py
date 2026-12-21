@@ -9,6 +9,9 @@ from task_attack_policy import (
     validate_policy_actions)
 
 
+ATTACK_STANDOFF_FRACTION = 0.90
+
+
 class RuntimeAttacks:
     def __init__(self, scenario, core, fleet):
         spec = deepcopy((scenario.get('_meta') or {}).get('attack_simulation') or {})
@@ -329,9 +332,14 @@ class RuntimeAttacks:
             behavior = getattr(runner, 'behavior', None) if runner else None
             if behavior is None:
                 continue
+            behavior.contact_visibility_index = self.sim.visibility_index
             publish = getattr(behavior, 'attack_target_states', None)
             if callable(publish):
-                target_states.extend(publish())
+                rows = publish()
+                known = {row['id'] for row in rows}
+                rows.extend(row for row in behavior.external_contact_attack_states()
+                            if row['id'] not in known)
+                target_states.extend(rows)
         self.registry.publish(target_states, now)
         self.sim.observe()
 
@@ -407,7 +415,7 @@ class RuntimeAttacks:
         self._sync_ammo(fleet)
         self._finish_assaults(fleet)
 
-    def _policy_wait(self, job_id, reason, now):
+    def _policy_wait(self, job_id, reason, now, **fields):
         if self.policy_wait_reasons.get(job_id) == reason:
             return
         self.policy_wait_reasons[job_id] = reason
@@ -418,7 +426,8 @@ class RuntimeAttacks:
             action_count=state['actions'],
             max_actions=self.policies[job_id].get('max_actions'),
             ammo_used=state.get('ammo_used', 0),
-            ammo_budget=self.policies[job_id].get('ammo_budget', 0))
+            ammo_budget=self.policies[job_id].get('ammo_budget', 0),
+            **fields)
 
     def _stop_policy(self, job_id, reason, now):
         state = self.policy_runs[job_id]
@@ -454,6 +463,8 @@ class RuntimeAttacks:
             if value == '@task':
                 hook = getattr(behavior, 'attack_target_ids', None)
                 values = hook() if callable(hook) else []
+                if behavior is not None:
+                    values = list(values) + behavior.external_attack_target_ids()
             elif value == '@external':
                 hook = getattr(behavior, 'external_attack_target_ids', None)
                 values = hook() if callable(hook) else []
@@ -463,6 +474,23 @@ class RuntimeAttacks:
                 if target_id not in result:
                     result.append(target_id)
         return result
+
+    def _external_policy_response_pending(self, behavior, policy):
+        """Return whether an external policy still has a valid contact to service."""
+        if '@external' not in (policy.get('target_ids') or ()):
+            return False
+        eligible = getattr(behavior, 'attack_target_eligible', None)
+        for target_id in self._policy_targets(behavior, policy):
+            if self._policy_target_finished(target_id, policy):
+                continue
+            entity = self.sim.entities.get(target_id)
+            if (entity is None or entity['state'] != 'normal'
+                    or not entity.get('present', True)):
+                continue
+            if callable(eligible) and not eligible(target_id):
+                continue
+            return True
+        return False
 
     def _policy_target_finished(self, target_id, policy):
         entity = self.sim.entities.get(target_id)
@@ -564,8 +592,50 @@ class RuntimeAttacks:
             int(attacker.get('inventory', {}).get(weapon, 0)),
             int(data.get('cost', 1)))
 
+    def _containment_response_assignments(self, behavior, candidates, members, weapons):
+        """Reserve other sectors while the nearest armed pair serves a contact."""
+        previous = getattr(behavior, '_attack_approach_ids', {})
+        points = {}
+        for target_id in candidates:
+            observations = [self.sim.observations.get((pid, target_id))
+                            for pid in behavior.pids]
+            observations = [record for record in observations if record is not None]
+            if observations:
+                points[target_id] = max(observations, key=lambda r: r['time'])['position']
+            elif any(self.sim.visible(self.sim.entities[pid], self.sim.entities[target_id])
+                     for pid in behavior.pids if pid in self.sim.entities):
+                points[target_id] = self.sim.entities[target_id]['position']
+        edges = []
+        for member in members:
+            entity = self.sim.entities[member]
+            profile = self.sim.profile(entity)
+            if not any(w in profile.get('weapons', {})
+                       and entity.get('inventory', {}).get(w, 0) > 0 for w in weapons):
+                continue
+            for target_id, point in points.items():
+                gap = math.dist(entity['position'][:2], point[:2])
+                # Preserve a nearby commitment without pinning a distant
+                # member when a new contact appears beside its own sector.
+                cost = gap - (25.0 if previous.get(member) == target_id else 0.0)
+                edges.append((cost, member, target_id))
+        edges.sort()
+        assigned, counts = {}, {}
+        # One responder per known contact first, then a second where available.
+        for limit in (1, 2):
+            for cost, member, target_id in edges:
+                if member in assigned or counts.get(target_id, 0) >= limit:
+                    continue
+                assigned[member] = target_id
+                counts[target_id] = counts.get(target_id, 0) + 1
+        return assigned
+
     def _tick_policies(self, core, fleet, now):
         for job_id, policy in self.policies.items():
+            runner = (fleet.jobs.get(job_id) or {}).get('bh_runner')
+            behavior = getattr(runner, 'behavior', None) if runner else None
+            if behavior is not None:
+                behavior._attack_approach_targets = {}
+                behavior._external_observer_targets = {}
             state = self.policy_runs[job_id]
             job = core.jobs.get(job_id)
             if state.get('stopped'):
@@ -602,8 +672,9 @@ class RuntimeAttacks:
                 continue
             if (policy.get('stop_when_task_effect_achieved', True)
                     and getattr(behavior, 'effect_achieved_t', None) is not None):
-                self._stop_policy(job_id, 'task_effect_achieved', now)
-                continue
+                if not self._external_policy_response_pending(behavior, policy):
+                    self._stop_policy(job_id, 'task_effect_achieved', now)
+                    continue
             action_limit = int(policy.get('max_actions', 0) or 0)
             if action_limit > 0 and state['actions'] >= action_limit:
                 self._stop_policy(job_id, 'max_actions_reached', now)
@@ -638,7 +709,9 @@ class RuntimeAttacks:
                 can_grow = getattr(behavior, 'attack_targets_can_grow', None)
                 if ({'@task', '@external'}
                         & set(policy.get('target_ids') or ())
-                        and callable(can_grow) and can_grow()):
+                        and ((callable(can_grow) and can_grow())
+                             or any(not contact.get('detected') and not contact.get('stopped')
+                                    for contact in getattr(behavior, '_external_contacts', [])))):
                     self._policy_wait(job_id, 'awaiting_target', now)
                     continue
                 self._stop_policy(job_id, 'targets_completed', now)
@@ -668,9 +741,72 @@ class RuntimeAttacks:
                 continue
             candidates = self._policy_prioritize_targets(
                 candidates, members, policy)
+            if behavior is not None and behavior.kind in ('recon', 'patrol', 'blockade'):
+                # A sensing member keeps its current/last observation while
+                # armed members close in. It never follows a future true pose
+                # after contact has been lost behind city geometry.
+                for pid in behavior.pids:
+                    observer = self.sim.entities.get(pid)
+                    if not observer or observer.get('kind') != 'QUAV':
+                        continue
+                    if behavior.kind == 'blockade':
+                        air = sorted(member for member in behavior.pids
+                            if (self.sim.entities.get(member) or {}).get('kind') == 'QUAV')
+                        # One aircraft hands off known contacts; the others
+                        # preserve the independent perimeter observation layer.
+                        if len(air) < 2 or pid != air[0]:
+                            continue
+                        committed = getattr(behavior, '_containment_observed_contact', None)
+                        options = []
+                        for target_id in candidates:
+                            reports = [self.sim.observations.get((member, target_id))
+                                       for member in behavior.pids]
+                            reports = [record for record in reports if record is not None]
+                            if reports:
+                                options.append((target_id, max(reports,key=lambda r:r['time'])))
+                        if options:
+                            target_id, record = min(options, key=lambda pair: (
+                                pair[0] != committed,
+                                math.dist(observer['position'], pair[1]['position'])))
+                            behavior._containment_observed_contact = target_id
+                            behavior._external_observer_targets[pid] = list(record['position'][:2])
+                        continue
+                    reached_map = getattr(
+                        behavior, '_external_observer_reached', {})
+                    reached = set(reached_map.get(pid, ()))
+                    reached.intersection_update(candidates)
+                    observed = []
+                    for target_id in candidates:
+                        if not self._is_external_contact(behavior, target_id):
+                            continue
+                        if target_id in reached:
+                            continue
+                        record = self.sim.observations.get((pid, target_id))
+                        if record is not None:
+                            observed.append((target_id, record))
+                    if observed:
+                        target_id, record = min(observed, key=lambda pair:
+                            math.dist(observer['position'], pair[1]['position']))
+                        if math.dist(
+                                observer['position'][:2],
+                                record['position'][:2]) <= 45.0:
+                            # The current patrol position already supplies
+                            # a practical handoff point near this contact.
+                            # Remember that it has been reached: repeatedly
+                            # asking for the same stationary point made a
+                            # multirotor stop for several minutes while armed
+                            # members were still closing.
+                            reached.add(target_id)
+                            reached_map[pid] = reached
+                            continue
+                        if target_id in reached:
+                            continue
+                        behavior._external_observer_targets[pid] = list(record['position'][:2])
+                        reached_map[pid] = reached
+                    behavior._external_observer_reached = reached_map
 
             all_reasons = []
-            chosen = None
+            fired_members = set()
             weapon_order = self._policy_weapons(policy, members)
             if not weapon_order:
                 if policy.get('stop_on_ammo_exhausted', True):
@@ -678,19 +814,232 @@ class RuntimeAttacks:
                 else:
                     self._policy_wait(job_id, 'ammo_unavailable', now)
                 continue
+            approach_ids = (
+                getattr(behavior, '_attack_approach_ids', {})
+                if behavior is not None else {})
+            # New approaches are distributed across available contacts. This
+            # lets several members close on different contacts at once instead
+            # of every unassigned member selecting the first target and
+            # repeatedly changing station as target order changes.
+            desired_target = {}
+            sector_response = bool(behavior is not None
+                and behavior.kind == 'blockade'
+                and getattr(behavior, 'coordinate_external_salvo', False)
+                and all(self._is_external_contact(behavior, t) for t in candidates))
+            if sector_response:
+                desired_target = self._containment_response_assignments(
+                    behavior, candidates, members, weapon_order)
+                behavior._sector_response_members = dict(desired_target)
+                # The behavior's physical interception ledger and the firing
+                # policy must send the same members. An unselected native
+                # interceptor would otherwise leave a reserved sector anyway.
+                for member, target_id in list(getattr(behavior, 'intercept_tasks', {}).items()):
+                    if desired_target.get(member) == target_id:
+                        continue
+                    behavior.intercept_tasks.pop(member, None)
+                    contact = getattr(behavior, '_target_of', lambda _: None)(member)
+                    if contact is None:
+                        contact = next((t for t in getattr(behavior, 'targets', [])
+                                        if t.id == target_id), None)
+                    if contact is not None and contact.interceptor == member:
+                        contact.interceptor = None
+                        contact.intercept_point = None
+                        if contact.breach_t is None and not contact.attack_destroyed:
+                            contact.state = '已警告'
+                for member in list(approach_ids):
+                    if approach_ids[member] != desired_target.get(member):
+                        approach_ids.pop(member, None)
+                        behavior._attack_approach_targets.pop(member, None)
+            if not sector_response and behavior is not None and len(candidates) > 1:
+                intercept_tasks = getattr(behavior, 'intercept_tasks', {}) or {}
+                locked_targets = {
+                    member: intercept_tasks.get(member)
+                    for member in members
+                    if intercept_tasks.get(member) in candidates
+                }
+                for member, target_id in locked_targets.items():
+                    if approach_ids.get(member) == target_id:
+                        continue
+                    approach_ids.pop(member, None)
+                    behavior._attack_approach_targets.pop(member, None)
+                    desired_target[member] = target_id
+                assigned_counts = {
+                    target_id: (
+                        sum(1 for pid, assigned in approach_ids.items()
+                            if pid in members and assigned == target_id)
+                        + sum(1 for pid, assigned in desired_target.items()
+                              if pid in members and assigned == target_id))
+                    for target_id in candidates
+                }
+                # A member may have committed when only a distant contact was
+                # visible. Once another eligible contact appears much nearer
+                # along its current patrol sector, move the unready approach
+                # there with hysteresis so it does not oscillate between
+                # similarly distant contacts.
+                for member in members:
+                    if member in locked_targets:
+                        continue
+                    current = approach_ids.get(member)
+                    if current not in assigned_counts:
+                        continue
+                    if any(self.sim.check(member, current, item) is None
+                           for item in weapon_order):
+                        continue
+                    member_entity = self.sim.entities.get(member) or {}
+                    origin = member_entity.get('position')
+                    current_entity = self.sim.entities.get(current) or {}
+                    current_point = current_entity.get('position')
+                    if origin is None or current_point is None:
+                        continue
+                    alternatives = [
+                        item for item in candidates if item != current]
+                    if not alternatives:
+                        continue
+                    alternative = min(alternatives, key=lambda item: math.dist(
+                        origin,
+                        (self.sim.entities.get(item) or {}).get(
+                            'position') or origin))
+                    alternative_entity = self.sim.entities.get(alternative) or {}
+                    alternative_point = alternative_entity.get('position')
+                    if alternative_point is None:
+                        continue
+                    old_distance = math.dist(origin, current_point)
+                    new_distance = math.dist(origin, alternative_point)
+                    if new_distance + 60.0 >= 0.8 * old_distance:
+                        continue
+                    assigned_counts[current] -= 1
+                    assigned_counts[alternative] = (
+                        assigned_counts.get(alternative, 0) + 1)
+                    approach_ids.pop(member, None)
+                    behavior._attack_approach_targets.pop(member, None)
+                    desired_target[member] = alternative
+                # A contact may become available after members have already
+                # committed to the sole visible target. Rebalance duplicate
+                # unready assignments as the eligible set grows; otherwise
+                # the first target continues to own every approaching member.
+                for member in members:
+                    if member in desired_target or member in locked_targets:
+                        continue
+                    current = approach_ids.get(member)
+                    if current not in assigned_counts:
+                        continue
+                    if assigned_counts[current] <= 1:
+                        continue
+                    alternative = min(
+                        candidates,
+                        key=lambda item: (
+                            assigned_counts.get(item, 0),
+                            candidates.index(item)))
+                    if assigned_counts.get(alternative, 0) >= (
+                            assigned_counts[current] - 1):
+                        continue
+                    assigned_counts[current] -= 1
+                    assigned_counts[alternative] = (
+                        assigned_counts.get(alternative, 0) + 1)
+                    approach_ids.pop(member, None)
+                    behavior._attack_approach_targets.pop(member, None)
+                    desired_target[member] = alternative
+                for member in members:
+                    if member in approach_ids or member in desired_target:
+                        continue
+                    target_id = locked_targets.get(member) or min(
+                        candidates,
+                        key=lambda item: (
+                            assigned_counts.get(item, 0),
+                            candidates.index(item)))
+                    desired_target[member] = target_id
+                    assigned_counts[target_id] = (
+                        assigned_counts.get(target_id, 0) + 1)
+            salvo_hold = {}
+            if (behavior is not None
+                    and (behavior.kind not in ('blockade',)
+                         or getattr(
+                             behavior, 'coordinate_external_salvo', False))):
+                squeue = state.setdefault('salvo_first_ready', {})
+                for target_id in candidates:
+                    if not self._is_external_contact(behavior, target_id):
+                        continue
+                    ready = set()
+                    for member in members:
+                        if any(self.sim.check(member, target_id, item) is None
+                               for item in weapon_order):
+                            ready.add(member)
+                    # Approach orders persist across ticks; the per-tick
+                    # movement intents are rebuilt below. Read the persistent
+                    # ledger so a ready member can see who is still closing.
+                    pending = {
+                        pid for pid, approach_target in approach_ids.items()
+                        if pid in members
+                        and approach_target == target_id
+                        and pid not in ready
+                        and any(self.sim.check(pid, target_id, item)
+                                in ('out_of_range', 'not_visible')
+                                for item in weapon_order)
+                    }
+                    if ready and pending:
+                        if len(ready) >= 2:
+                            # Two platforms in position are already a real
+                            # coordinated response. Do not let additional,
+                            # more distant members delay that pair.
+                            squeue.pop(target_id, None)
+                            continue
+                        first = squeue.setdefault(target_id, now)
+                        salvo_wait_s = self._salvo_wait_cap(
+                            behavior, target_id, ready, weapon_order)
+                        if now - first < salvo_wait_s:
+                            salvo_hold[target_id] = (first, pending)
+                        # After the cap a ready member fires while the entry
+                        # stays, so the next tick does not restart the wait.
+                    elif not pending:
+                        squeue.pop(target_id, None)
             for attacker, target_id, weapon in self._policy_combinations(
                     candidates, weapon_order, members,
                     policy.get('engagement_order', 'target_first')):
+                if attacker in fired_members:
+                    continue
+                if sector_response and desired_target.get(attacker) != target_id:
+                    continue
+                assigned = approach_ids.get(attacker)
+                preferred = assigned or desired_target.get(attacker)
+                if (preferred and preferred != target_id
+                        and preferred in candidates):
+                    # Keep a physical approach anchored to one contact until
+                    # it is engaged or removed. Reassigning the station on
+                    # every target-priority pass made a distant member swing
+                    # between contacts and repeatedly restart its approach.
+                    continue
                 reason = self.sim.check(attacker, target_id, weapon)
                 if reason is None and ammo_limit > 0:
                     spent = self._policy_weapon_cost(attacker, weapon)
                     if state.get('ammo_used', 0) + spent > ammo_limit:
                         reason = 'ammo_budget_exceeded'
                 if reason is None:
-                    chosen = (attacker, target_id, weapon)
-                    break
+                    if target_id in salvo_hold:
+                        first, pending = salvo_hold[target_id]
+                        self._policy_wait(
+                            job_id, 'salvo_awaiting_members', now,
+                            target=target_id, pending=sorted(pending),
+                            waiting_s=round(now - first, 2))
+                        all_reasons.append((attacker, target_id, weapon,
+                                            'salvo_awaiting_members'))
+                        continue
+                    self._fire_policy_action(
+                        core, job_id, policy, state, item,
+                        attacker, target_id, weapon, action_limit, ammo_limit, now)
+                    fired_members.add(attacker)
+                    if behavior is not None:
+                        behavior._attack_approach_targets.pop(attacker, None)
+                        approach_ids.pop(attacker, None)
+                    if state.get('stopped'):
+                        break
+                    if not self._is_external_contact(behavior, target_id):
+                        break
+                    continue
+                if reason in ('out_of_range', 'not_visible'):
+                    self._approach_external_contact(behavior, attacker, target_id,
+                                                    weapon)
                 all_reasons.append((attacker, target_id, weapon, reason))
-            if chosen is None:
+            if not fired_members:
                 if (ammo_limit > 0
                         and all_reasons
                         and all(reason in ('no_ammo', 'weapon_unavailable',
@@ -709,42 +1058,186 @@ class RuntimeAttacks:
                     self._policy_wait(job_id, reason, now)
                 continue
 
-            attacker, target_id, weapon = chosen
-            attempt = 1
-            bh_job = item.get('bh_job') if isinstance(item, dict) else None
-            if isinstance(bh_job, dict):
-                attempt = bh_job.get('attempt') or attempt
-            sequence = state['actions'] + 1
-            action_id = stable_policy_action_id(
-                getattr(core, 'run_id', None), job_id, attempt, sequence)
-            request = dict(
-                id=action_id, attacker=attacker, target=target_id,
-                weapon=weapon, source='task')
-            damage = float(policy.get('damage_per_hit', 0.0) or 0.0)
-            if damage > 0:
-                request['damage'] = damage
-            planned_ammo = self._policy_weapon_cost(attacker, weapon)
-            state['actions'] += 1
-            state['action_ids'].append(action_id)
-            state['action_targets'].append(target_id)
-            self.policy_wait_reasons.pop(job_id, None)
-            self.sim.emit(
-                'attack_policy_action', job_id=job_id,
-                action_id=action_id, attacker=attacker,
-                target=target_id, weapon=weapon,
-                sequence=sequence,
-                max_actions=action_limit,
-                ammo_cost=planned_ammo,
-                ammo_budget=ammo_limit)
-            result = self._submit(request, job_id)
-            state['ammo_used'] = (
-                state.get('ammo_used', 0)
-                + int(result.get('consumed', 0)))
-            if action_limit > 0 and state['actions'] >= action_limit:
-                self._stop_policy(job_id, 'max_actions_reached', now)
-            elif (ammo_limit > 0
-                  and state.get('ammo_used', 0) >= ammo_limit):
-                self._stop_policy(job_id, 'ammo_budget_reached', now)
+    def _salvo_wait_cap(self, behavior, target_id, ready, weapon_order):
+        """Bound a salvo wait by the configured envelope's standoff margin."""
+        configured = float(getattr(
+            behavior, 'external_salvo_wait_s', 0.0))
+        contact = next((
+            item for item in getattr(behavior, '_external_contacts', ())
+            if item.get('target_id') == target_id), None)
+        target = self.sim.entities.get(target_id) or {}
+        speed = 0.0
+        if contact is not None:
+            start = contact.get('start')
+            goal = contact.get('goal')
+            stationary = (
+                start is not None and goal is not None
+                and math.dist(start, goal) <= 1e-6)
+            if not stationary:
+                speed = max(0.0, float(contact.get('speed_mps') or 0.0))
+        cap = max(0.0, configured)
+        for pid in ready:
+            attacker = self.sim.entities.get(pid)
+            if not attacker or not target:
+                continue
+            weapon = next((
+                item for item in weapon_order
+                if self.sim.check(pid, target_id, item) is None), None)
+            if weapon is None:
+                continue
+            profile = self.sim.profile(attacker)
+            data = (profile.get('weapons') or {}).get(weapon) or {}
+            reach = float(data.get('range_m', profile.get('range_m', 0.0)))
+            margin = (
+                math.dist(attacker['position'], target['position'])
+                - reach * ATTACK_STANDOFF_FRACTION)
+            if margin <= 0.0:
+                return 0.0
+            if speed > 0.0:
+                cap = min(cap, margin / speed)
+        return cap
+
+    def _is_external_contact(self, behavior, target_id):
+        if behavior is None:
+            return False
+        specs = list(behavior.params.get('external_targets') or [])
+        for key in ('tracking_target', 'observation_target'):
+            if isinstance(behavior.params.get(key), dict):
+                specs.append(behavior.params[key])
+        for key in ('intruders', 'enemy_events'):
+            specs.extend(behavior.params.get(key) or [])
+        return any(spec.get('external_generated')
+                   and spec.get('target_id') == target_id for spec in specs)
+
+    def _approach_external_contact(self, behavior, attacker, target_id, weapon):
+        """Publish a movement intent only after current sensor confirmation."""
+        if not self._is_external_contact(behavior, target_id):
+            return
+        target = self.sim.entities[target_id]
+        team = self.sim.entities[attacker]['team']
+        if not any(self.sim.visible(self.sim.entities[pid], target)
+                   for pid in behavior.pids if pid in self.sim.entities
+                   and self.sim.entities[pid]['team'] == team):
+            records = [self.sim.observations.get((pid, target_id)) for pid in behavior.pids]
+            records = [record for record in records if record is not None]
+            if not records:
+                return
+            # Move only to a recorded position after losing contact. The
+            # current hidden entity position cannot supply this movement goal.
+            point = max(records, key=lambda record: record['time'])['position']
+            origin = self.sim.entities[attacker]['position']
+            if math.dist(origin[:2], point[:2]) > 4.0:
+                behavior._attack_approach_targets[attacker] = list(point[:2])
+                previous = getattr(behavior, '_attack_approach_ids', {})
+                if previous.get(attacker) != target_id:
+                    behavior.emit('external_contact_approach', pid=attacker,
+                                  target_id=target_id, pos=list(point[:2]),
+                                  source='last_observation')
+                previous[attacker] = target_id
+                behavior._attack_approach_ids = previous
+            return
+        # Posts retain their occupancy obligation; mobile members can close in.
+        if behavior.kind == 'hold' and attacker in getattr(behavior, 'post_of_pid', {}):
+            return
+        entity = self.sim.entities[attacker]
+        profile = self.sim.profile(entity)
+        reach = profile['weapons'][weapon].get('range_m', profile['range_m'])
+        origin, goal = entity['position'], self.sim.entities[target_id]['position']
+        horizontal = math.dist(origin[:2], goal[:2])
+        vertical = abs(origin[2] - goal[2])
+        if vertical >= reach or horizontal <= 0:
+            return
+        stop = (
+            math.sqrt(reach * reach - vertical * vertical)
+            * ATTACK_STANDOFF_FRACTION)
+        fraction = max(0.0, 1.0 - stop / horizontal)
+        destination = [
+            origin[n] + (goal[n] - origin[n]) * fraction for n in (0, 1)]
+        router = getattr(behavior.nav, 'route_router', None)
+        if router is not None and entity.get('kind') in ('UGV', 'TANK'):
+            kind = entity['kind']
+            stations = getattr(behavior, '_attack_approach_stations', {})
+            previous_station = stations.get(attacker)
+            height = origin[2] + entity.get('visibility_height_m', 0.0)
+            target_height = goal[2] + target.get('visibility_height_m', 0.0)
+            def line_clear(point):
+                return self.sim.visibility_index.blocker((*point, height),
+                    (goal[0], goal[1], target_height), (attacker, target_id)) is None
+            previous_gap = (
+                math.dist((*previous_station[1], origin[2]), goal)
+                if previous_station else None)
+            if (previous_station and previous_station[0] == target_id
+                    and ATTACK_STANDOFF_FRACTION * reach - 1e-6 <= previous_gap
+                    and previous_gap <= 1.02 * reach
+                    and line_clear(previous_station[1])):
+                behavior._attack_approach_targets[attacker] = list(previous_station[1])
+                return
+            child = router.profile_router(kind)
+            blocked = child._scope_grid(False, None)[0]
+            base = math.atan2(origin[1]-goal[1], origin[0]-goal[0])
+            options = []
+            for scale in (1.0, 1.08):
+                for index in range(16):
+                    angle = base + index * math.pi / 8
+                    point = [goal[0]+stop*scale*math.cos(angle), goal[1]+stop*scale*math.sin(angle)]
+                    if not child._free(*child._cell(point), blocked):
+                        continue
+                    if not router.profile_segment_free(point, point, kind) or not line_clear(point):
+                        continue
+                    if router.connected_points(origin[:2], point, router._subject(kind)):
+                        options.append(point)
+            if not options:
+                return
+            destination = min(options, key=lambda point: math.dist(point, origin[:2]))
+            stations[attacker] = (target_id, list(destination))
+            behavior._attack_approach_stations = stations
+        behavior._attack_approach_targets[attacker] = destination
+        previous = getattr(behavior, '_attack_approach_ids', {})
+        if previous.get(attacker) != target_id:
+            behavior.emit('external_contact_approach', pid=attacker,
+                          target_id=target_id, pos=list(goal[:2]),
+                          range_m=round(math.dist(origin, goal), 2),
+                          attack_range_m=reach)
+        previous[attacker] = target_id
+        behavior._attack_approach_ids = previous
+
+    def _fire_policy_action(self, core, job_id, policy, state, item,
+                            attacker, target_id, weapon, action_limit, ammo_limit, now):
+        attempt = 1
+        bh_job = item.get('bh_job') if isinstance(item, dict) else None
+        if isinstance(bh_job, dict):
+            attempt = bh_job.get('attempt') or attempt
+        sequence = state['actions'] + 1
+        action_id = stable_policy_action_id(
+            getattr(core, 'run_id', None), job_id, attempt, sequence)
+        request = dict(
+            id=action_id, attacker=attacker, target=target_id,
+            weapon=weapon, source='task')
+        damage = float(policy.get('damage_per_hit', 0.0) or 0.0)
+        if damage > 0:
+            request['damage'] = damage
+        planned_ammo = self._policy_weapon_cost(attacker, weapon)
+        state['actions'] += 1
+        state['action_ids'].append(action_id)
+        state['action_targets'].append(target_id)
+        self.policy_wait_reasons.pop(job_id, None)
+        self.sim.emit(
+            'attack_policy_action', job_id=job_id,
+            action_id=action_id, attacker=attacker,
+            target=target_id, weapon=weapon,
+            sequence=sequence,
+            max_actions=action_limit,
+            ammo_cost=planned_ammo,
+            ammo_budget=ammo_limit)
+        result = self._submit(request, job_id)
+        state['ammo_used'] = (
+            state.get('ammo_used', 0)
+            + int(result.get('consumed', 0)))
+        if action_limit > 0 and state['actions'] >= action_limit:
+            self._stop_policy(job_id, 'max_actions_reached', now)
+        elif (ammo_limit > 0
+              and state.get('ammo_used', 0) >= ammo_limit):
+            self._stop_policy(job_id, 'ammo_budget_reached', now)
 
     def _sync_ammo(self, fleet):
         for pid in self.managed:

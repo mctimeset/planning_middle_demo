@@ -99,7 +99,7 @@ SOURCES = {'entry': ROOT.parent / 'README.md',
            'readme': ROOT / 'README_v2.md', 'planner': ROOT / 'planner_v2.py',
            'coordinator': ROOT / 'coordinator_v2.py', 'fleet': ROOT / 'mock_fleet.py',
            'contracts': ROOT / 'contracts_v2.py'}
-WORKBENCH_VERSION = '2026-12-19-prepared-map-v120'
+WORKBENCH_VERSION = '2026-12-21-coverage-response-v126'
 RUN_STOP_GRACE_S = 10
 RUN_STOP_SAVE_GRACE_S = 45
 RUN_KILL_WAIT_S = 2
