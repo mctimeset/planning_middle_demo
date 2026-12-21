@@ -100,6 +100,8 @@ class Platform:
 
     @property
     def topic(self):
+        if self.pid.startswith('red:'):
+            return f'scene://{self.pid}/motion'
         return fleet.topic_of(self.robot_no)
 
 

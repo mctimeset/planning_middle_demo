@@ -79,7 +79,7 @@ async function init(){
   renderer.domElement.addEventListener('click',e=>{
     if(pointerStart&&Math.hypot(e.clientX-pointerStart[0],e.clientY-pointerStart[1])>5)return;
     const rect=renderer.domElement.getBoundingClientRect(),ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1),camera);
-    const hit=ray.intersectObjects(dynamicRoot?.children||[],true).find(h=>h.object.userData.selection);
+    const hit=ray.intersectObjects(dynamicRoot?.children||[],true).find(h=>h.object.userData.selection&&h.object.parent.visible);
     if(hit){const s=hit.object.userData.selection;window.Workbench3DSource.select(s.type,s.id);if(s.type==='worker'){focusSelected();setFollow(s.id);}return;}
     if(buildingMesh?.visible){const buildingHit=ray.intersectObject(buildingMesh,false)[0];if(buildingHit)selectBuilding(buildingHit);}
   });
@@ -142,7 +142,7 @@ async function openRun(snapshot){
   for(const job of run.replay.jobs||run.report.jobs||[]){
     const obj=new THREE.Group();
     for(const region of taskRegions(job)){const color=job.color||'#d39b35';obj.add(regionFill(THREE,region,color),stroke([...region,region[0]].map(p=>[p[0],p[1],.3]),color,overlayStyle.boundaryPx,true));qa.taskRegions++;}
-    if(job.pos){const dot=new THREE.Mesh(new THREE.SphereGeometry(Math.max(1,extent*.0015),12,8),new THREE.MeshBasicMaterial({color:job.color||'#d39b35',depthTest:false}));dot.position.copy(point([...job.pos.slice(0,2),.5]));dot.userData.selection={type:'job',id:job.job_id};obj.add(dot);}
+    if(job.pos){const dot=new THREE.Mesh(new THREE.SphereGeometry(Math.max(1,extent*.0015),12,8),new THREE.MeshBasicMaterial({color:job.color||'#d39b35',depthTest:false}));dot.position.copy(point([...job.pos.slice(0,2),.5]));dot.userData.selection={type:'job',id:job.job_id};obj.userData.marker=dot;obj.add(dot);}
     dynamicRoot.add(obj);jobMeshes.set(job.job_id,obj);
   }
   threatRoot=new THREE.Group();mapRoot.add(threatRoot);
@@ -156,7 +156,7 @@ async function openRun(snapshot){
     const authored=manifest.models[w.kind]?.size_m||[1,1,1],dimensions=modelDimensions(run,w,authored);group.userData.dimensions=dimensions;
     if(model){model.scale.set(dimensions[0]/authored[0],dimensions[2]/authored[2],dimensions[1]/authored[1]);model.updateMatrixWorld(true);group.userData.modelBottom=new THREE.Box3().setFromObject(model).min.y;model.traverse(o=>{o.userData.shared=true;o.userData.selection={type:'worker',id:w.pid};});group.add(model);}
     // A separate locator remains readable at city scale; actual models keep metres.
-    const marker=new THREE.Mesh(new THREE.SphereGeometry(1,10,8),new THREE.MeshBasicMaterial({color:w.kind==='QUAV'?'#b65c98':'#257b8f',transparent:true,opacity:.65,depthTest:false}));marker.renderOrder=3;marker.userData.selection={type:'worker',id:w.pid};group.add(marker);group.userData.marker=marker;group.userData.model=model;dynamicRoot.add(group);units.set(w.pid,group);
+    const marker=new THREE.Mesh(new THREE.SphereGeometry(1,10,8),new THREE.MeshBasicMaterial({color:w.team_id?w.color:w.kind==='QUAV'?'#b65c98':'#257b8f',transparent:true,opacity:.65,depthTest:false}));marker.renderOrder=3;marker.userData.selection={type:'worker',id:w.pid};group.add(marker);group.userData.marker=marker;group.userData.model=model;dynamicRoot.add(group);units.set(w.pid,group);
   }
   fit();for(const {worker:w} of snapshot.workers){const obj=units.get(w.pid),tag=label(window.WorkbenchPlatforms.label(w));tag.position.y=Math.max(2,extent*.012);tag.scale.set(extent*.045,extent*.009,1);obj.add(tag);obj.userData.label=tag;}if(token!==generation)return;qa.runId=run.id;qa.ready=true;qa.buildings=buildingIndex.length||buildings.length;qa.sceneBuildCount=(qa.sceneBuildCount||0)+1;qa.buildingSample=buildingIndex.reduce((best,b)=>!best||b.height_m>best.height_m?b:best,null);status.textContent=qa.geometrySource==='original-glb'?'原场景网格 · 米制坐标':'本轮冻结地图 · 米制坐标';
 }
@@ -164,10 +164,10 @@ let routeRoot=null,lastRoutes='',lastTime=-1,lastTrail=0;
 function label(text){const c=document.createElement('canvas');c.width=256;c.height=48;const ctx=c.getContext('2d');ctx.fillStyle='#ffffffdf';ctx.fillRect(0,0,256,48);ctx.fillStyle='#20475b';ctx.font='25px sans-serif';ctx.textAlign='center';ctx.fillText(text,128,33);const material=new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false});const sprite=new THREE.Sprite(material);return sprite;}
 function update(snapshot){
   qa.time=snapshot.time;qa.positions={};qa.transforms={};qa.dimensions={};qa.visualOffsets={};
-  for(const {worker:w,pose:p} of snapshot.workers){const obj=units.get(w.pid);if(!obj)continue;obj.position.copy(point([p.x,p.y,p.z||0]));if(obj.userData.model)obj.userData.model.rotation.y=worldYawToScene(p.yaw||0);
+  for(const {worker:w,pose:p} of snapshot.workers){const obj=units.get(w.pid);if(!obj)continue;obj.visible=!p.disappeared;if(!obj.visible)continue;obj.position.copy(point([p.x,p.y,p.z||0]));if(obj.userData.model)obj.userData.model.rotation.y=worldYawToScene(p.yaw||0);
     if(obj.userData.model){const offset=groundDisplayOffset(p.z||0,obj.userData.modelBottom);obj.userData.model.position.y=offset;qa.visualOffsets[w.pid]=offset;}
     const distance=camera.position.distanceTo(obj.position),size=Math.max(...obj.userData.dimensions);
-    obj.userData.marker.scale.setScalar(Math.max(.15,distance*.002));obj.userData.marker.visible=!obj.userData.model||distance>size*20;obj.userData.marker.material.opacity=p.lost?.2:.65;
+    obj.userData.marker.scale.setScalar(Math.max(.15,distance*.002));obj.userData.marker.visible=Boolean(w.team_id)||!obj.userData.model||distance>size*20;obj.userData.marker.material.opacity=p.lost?.2:.65;
     obj.userData.label.visible=check('show-labels');obj.userData.label.position.y=Math.max(size,distance*.018);obj.userData.label.scale.set(distance*.07,distance*.014,1);qa.positions[w.pid]=[p.x,p.y,p.z||0];qa.transforms[w.pid]=obj.position.toArray();qa.dimensions[w.pid]=obj.userData.dimensions;}
   const nextFocus=JSON.stringify(snapshot.focus);if(nextFocus!==focusKey){focusKey=nextFocus;if(snapshot.focus)focusSelected(snapshot);setFollow(snapshot.focus?.type==='worker'?snapshot.focus.id:null);}
   if(following){const object=units.get(following);if(!object)setFollow(null);else{const delta=object.position.clone().sub(followPosition);camera.position.add(delta);orbit.target.add(delta);followPosition.copy(object.position);}}
@@ -179,7 +179,9 @@ function update(snapshot){
   mapRoot.getObjectByName('coordinate_grid').visible=check('show-grid');
   if(buildingMesh&&buildingMesh.material.vertexColors!==check('height-colors'))heightColors(check('height-colors'));
   qa.layers=Object.fromEntries([...layers].map(([n,m])=>[n,m.visible]));
-  threatRoot.visible=check('show-threats');qa.threatsVisible=threatRoot.visible;qa.jobStatuses={};for(const [id,obj] of jobMeshes){const state=snapshot.jobs[id]?.status||'pending';qa.jobStatuses[id]=state;obj.traverse(n=>{if(n.isMesh)n.material.color.set(state==='succeeded'?'#339773':state==='failed'?'#c45b50':'#d39b35');});}
+  threatRoot.visible=check('show-threats');qa.threatsVisible=threatRoot.visible;qa.jobStatuses={};for(const [id,obj] of jobMeshes){const state=snapshot.jobs[id]?.status||'pending';qa.jobStatuses[id]=state;obj.visible=state==='running';
+    const target=snapshot.taskMarkers?.[id];
+    if(target&&obj.userData.marker)obj.userData.marker.position.copy(point([...target,.5]));}
   const routeKey=JSON.stringify(snapshot.routes);if(routeKey!==lastRoutes){lastRoutes=routeKey;dispose(routeRoot);routeRoot=new THREE.Group();scene.add(routeRoot);for(const route of snapshot.routes||[]){const row=snapshot.workers.find(x=>x.worker.pid===route.pid);const altitude=route.mode==='air_direct'?(row?.pose.z||0):.15;routeRoot.add(line(route.path.map(p=>[p[0],p[1],altitude]),'#bc832e'));}qa.plannedPaths=(snapshot.routes||[]).length;}
   qa.modelKinds=snapshot.workers.filter(x=>units.get(x.worker.pid)?.userData.model).map(x=>x.worker.kind);
 }

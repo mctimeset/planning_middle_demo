@@ -74,6 +74,13 @@ def render_text(scenario, report, audit, include_events=True):
         lines.append("返航：已触地归队 %d 台；高空安全回收 %d 台；返航结算%s" %
                      (returned, recovered,
                       "完成" if report["return_complete"] else "未完成"))
+    if dual := report.get('dual_team'):
+        lines.append('红蓝双边演示')
+        for side, label in ((1, '蓝方'), (2, '红方')):
+            units = [p for p in dual['platforms'] if p['team_id'] == side]
+            lost = sum(p['status'] == 'LOST' for p in units)
+            lines.append(f'  {label} {len(units)} 台，失效 {lost} 台')
+        lines.append(f"  已记录场景事件 {len(dual['events'])} 条")
     lines.append("重规划触发源（各自独立，同一轮可多条）：%s"
                  % {k: v for k, v in report["triggers"].items() if v})
     per = report.get("per_task_energy")

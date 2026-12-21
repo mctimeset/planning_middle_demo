@@ -1129,7 +1129,7 @@ class Traffic:
     def subjects(self,at_s,exclude=()):
         result=[]
         for pid,st in self.fleet.platforms.items():
-            p=st.get('return_profile') or {}
+            p=st.get('return_profile') or st.get('scene_profile') or {}
             if (pid in exclude or st.get('dead')
                     or (st.get('disabled') and not st.get('withdrawing'))
                     or not p.get('enforce_profiles')):
@@ -1146,14 +1146,15 @@ class Traffic:
         return result
 
     def check(self,pid,kind,t,dt,a,b,exclude=()):
-        own_profile=self.fleet.platforms.get(pid,{}).get('return_profile') or {}
+        own = self.fleet.platforms.get(pid, {})
+        own_profile = own.get('return_profile') or own.get('scene_profile') or {}
         subject=self._motion_subject(pid,kind,own_profile)
         own_box=(min(a[0],b[0]), min(a[1],b[1]),
                  max(a[0],b[0]), max(a[1],b[1]))
         # Use the same timestamp interpolation without constructing two full
         # fleets of namespaces/dictionaries for every 0.1 s transition.
         for other_id,st in self.fleet.platforms.items():
-            profile=st.get('return_profile') or {}
+            profile=st.get('return_profile') or st.get('scene_profile') or {}
             if (other_id==pid or other_id in exclude or st.get('dead')
                     or (st.get('disabled') and not st.get('withdrawing'))
                     or not profile.get('enforce_profiles')):

@@ -273,6 +273,21 @@ def _build_archive(out, recorder, scenario, initial_message, initial_formation,
     task_by_id = {row["task_id"]: row for row in tasks}
     slots = _subtasks(scenario)
     slot_versions = [('v1', 'g1', 0, _subtasks((initial_message, initial_formation)))]
+    if (report.get('dual_team') or {}).get('bindings'):
+        known = {slot['subtask_id'] for slot in slots}
+        for version in recorder.planner.plan_history:
+            for item in version['plan']['assignments']:
+                sid = item['subtask_id']
+                if sid in known or not item.get('role', '').startswith('scene:'):
+                    continue
+                # A transferred observer first appears in the receiving task at handover.
+                known.add(sid)
+                jid = item['parent_task_id']
+                row = dict(item, pinned_unit=item['unit_id'], duration_s=item['work_s'],
+                           index=1+sum(s['parent_task_id']==jid for s in slots),
+                           window_start_s=item['window']['start_s'],window_end_s=item['window']['end_s'])
+                slots.append(row)
+                slot_versions.append(('v1','g1',item['start_s'],[row]))
     for index, event in enumerate(recorder.config_events, start=2):
         slot_versions.append(('v%d' % index, event['group_version'], event['sim_s'],
                               _subtasks((event['message'], event['formation']))))
@@ -352,6 +367,19 @@ def _build_archive(out, recorder, scenario, initial_message, initial_formation,
                 return_status=state.get("return_status"),
             ),
         ))
+    for unit in ((initial_formation.get('meta') or {}).get('dual_team') or {}).get('red_units', []):
+        number = unit['car_id']
+        pid = f'red:{number}'
+        if pid not in final_platforms:
+            continue
+        state = final_platforms[pid]
+        platform_rows.append(dict(
+            unit_id=pid, robot_id=number, pid=pid, topic=f'scene://{pid}/motion',
+            platform_class=unit['platform_class'], platform_type=unit.get('platform_type'),
+            position=deepcopy(unit['position']), altitude_m=unit.get('altitude_m', 0),
+            heading_rad=unit.get('heading_rad', 0), status=unit.get('status', 'READY'),
+            final=dict(alive=state.get('alive'), position=state.get('pos'),
+                       battery=state.get('battery'), return_status=state.get('return_status'))))
     platform_snapshot = dict(run_id=report["run_id"], count=len(platform_rows),
                              platforms=platform_rows)
 

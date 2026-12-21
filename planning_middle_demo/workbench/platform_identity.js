@@ -6,14 +6,17 @@
     records=new Map();defaultTeam=Number(team)||1;
     for(const unit of units||[]){
       const n=unit.robot_id??unit.robot_no??unit.no;
-      for(const key of [unit.unit_id,unit.pid,unit.platform_id,'rover_'+String(n).padStart(2,'0'),'robot_'+String(n).padStart(3,'0'),String(n)])if(key!=null)records.set(String(key),unit);
+      const keys = [unit.unit_id, unit.pid, unit.platform_id];
+      if (unit.team_id === 2 && unit.car_id != null) keys.push(unit.car_id);
+      else keys.push('rover_'+String(n).padStart(2,'0'),'robot_'+String(n).padStart(3,'0'),String(n));
+      for (const key of keys) if (key != null) records.set(String(key), unit);
     }
   }
   function registerRun(run) {
     const root=run.scenario?._meta?.interop?.formation?.formation||{};
     const units=root.units||[];
     const byNumber=new Map(units.map(u=>[Number(u.robot_id),u]));
-    register([...(run.replay?.workers||[]).map(w=>({...byNumber.get(Number(w.no)),...w})),...units],root.team_id||1);
+    register([...(run.replay?.workers||[]).map(w=>w.team_id===2?w:({...byNumber.get(Number(w.no)),...w})),...units],root.team_id||1);
   }
   function label(unit) {
     if (!unit) return '未分配';
@@ -25,7 +28,7 @@
     const data=typeof unit==='object'?{...saved,...unit}:saved;
     const serial=Number.isInteger(number)?number:Number(data.robot_id??data.robot_no??data.no);
     const kind=data.platform_class||data.kind||'';
-    const id=(Number(data.team_id)||defaultTeam)*100+serial;
+    const id=data.car_id??((Number(data.team_id)||defaultTeam)*100+serial);
     return Number.isInteger(serial)&&serial>0&&serial<=99
       ? (kind?kind+'-':'')+String(id) : String(raw || '未记录编号');
   }

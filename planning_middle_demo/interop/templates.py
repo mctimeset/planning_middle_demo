@@ -1288,7 +1288,23 @@ def _apply_platform_mix(task: Task, items: List[Subtask],
 def decompose(scenario: Scenario) -> List[Subtask]:
     subtasks = []
     by_task = {}
+    from .scene_tasks import managed_ids
+    managed = managed_ids(scenario.meta)
     for task in scenario.tasks:
+        if task.task_id in managed:
+            link = scenario.meta['dual_team']['bindings'][task.task_id]
+            units = {100+p.robot_id:p.unit_id for p in scenario.platforms}
+            units.update({r['car_id']: f"red:{r['car_id']}" for r in scenario.meta['dual_team']['red_units']})
+            items = []
+            for index, cid in enumerate(link['members'], 1):
+                item = _make_subtask(task,index,task.target,task.params.get('hold_duration_s',task.params.get('duration_s',120)))
+                item.subtask_id = f'{task.task_id}-C{cid}'
+                item.pinned_unit = units[cid]
+                item.role = 'scene:' + str(cid)
+                items.append(item)
+            by_task[task.task_id] = items
+            subtasks.extend(items)
+            continue
         decomposer = _DECOMPOSERS.get(task.task_type)
         if decomposer is None:
             raise PlanningError("未知任务类型: %s" % task.task_type)

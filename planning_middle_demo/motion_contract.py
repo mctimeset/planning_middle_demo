@@ -45,18 +45,25 @@ class MissionBudget:
         self.airborne = after[2]>1e-6
         self.last_end = end_s
 
-    def pause_until(self, end_s):
+    def pause_until(self, end_s, *, commit=True):
         """Advance cooperative waiting; airborne hovering consumes equivalent range."""
         if self.exhausted:
-            self.last_end = (float(end_s) if self.last_end is None
-                             else max(float(self.last_end), float(end_s)))
+            if commit:
+                self.last_end = (float(end_s) if self.last_end is None
+                                 else max(float(self.last_end), float(end_s)))
             return
         if self.last_end is not None and self.airborne and self.hover_rate_mps:
             amount=max(0.,float(end_s)-self.last_end)*self.hover_rate_mps
             if self.used_path+amount>self.path_limit+1e-7:
-                self.exhausted='mission_path_budget_exceeded'
-                raise ConstraintViolation(self.exhausted)
-            self.used_path+=amount;self.hover_path_m+=amount
+                reason = 'mission_path_budget_exceeded'
+                if commit:
+                    self.exhausted = reason
+                raise ConstraintViolation(reason)
+            if commit:
+                self.used_path += amount
+                self.hover_path_m += amount
+        if not commit:
+            return
         if self.last_end is None:
             self.last_end = float(end_s)
         else:

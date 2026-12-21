@@ -67,6 +67,9 @@ class MotionReplay:
         self.participants = {}
 
     def record(self, pid, at_s, duration, phase, before, after, command):
+        # Local opponents are recorded in scene replay, outside the publisher roster.
+        if pid.startswith('red:'):
+            return
         platform = self.platforms[pid]
         self.participants.setdefault(pid, dict(
             robot_id=platform.robot_no, worker_id=pid, unit_id=self.units.get(pid),

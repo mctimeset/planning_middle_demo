@@ -93,6 +93,10 @@ class SessionWorkbench:
             # changes when converted to an offline continuation.
             from workbench_replay_editor import load_seed
             seed = load_seed(original)
+            from interop.dual_team import config_of
+            bundle = seed['scenario'].get('_meta', {}).get('interop', {})
+            if config_of(bundle.get('formation')) is not None:
+                raise ValueError('双边演示须从保存的初始配置另建运行')
             deferred = not seed['config'].get('live') and (original/'trace.jsonl').is_file()
             seed = prepare_branch(original, payload, worker_check=deferred, seed=seed)
             verify_args = ['--verify-edit', payload['snapshot_token']] if deferred else []

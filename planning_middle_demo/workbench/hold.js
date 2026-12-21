@@ -577,6 +577,7 @@
     const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
     const P = (p) => [W / 2 + (p[0] - cx) * scale, H / 2 - (p[1] - cy) * scale];
     const t = C.t;
+    const showTask = taskVisible(C.jobId, frame(t)?.jobs);
     const roles = st.roles || {};
     // 静态底图（楼体/花坛/道路）：只作参照，不参与判定。有点位的运行才有；
     // 没有就跳过，不补示意图。
@@ -625,213 +626,215 @@
       }
     };
 
-    // 威胁扇区（后端算好的顶点）：淡填充 + 细实线，不用虚线。
-    // 标签按"本扇区方位角"直接定在扇区内 0.55 半径处，**不走避让算法**：
-    // 避让会把它推到别的扇区甚至要点上，"威胁 N"标到西边就完全讲错了。
-    for (const sector of (st.threat_sectors || [])) {
-      const poly = (sector.polygon || []).map(P);
-      if (poly.length < 3) continue;
+    if (showTask) {
+      // 威胁扇区（后端算好的顶点）：淡填充 + 细实线，不用虚线。
+      // 标签按"本扇区方位角"直接定在扇区内 0.55 半径处，**不走避让算法**：
+      // 避让会把它推到别的扇区甚至要点上，"威胁 N"标到西边就完全讲错了。
+      for (const sector of (st.threat_sectors || [])) {
+        const poly = (sector.polygon || []).map(P);
+        if (poly.length < 3) continue;
+        ctx.beginPath();
+        poly.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(185,28,28,0.07)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(185,28,28,0.32)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        // 标签放在本扇区内、沿方位角偏 1/3 扇宽的位置（贴着自己扇区的一侧），
+        // 并把它的矩形登记进避让表：后面的阵位标签会让开它。
+        const bearing = (Number(sector.bearing_deg) || 0) * Math.PI / 180;
+        const sectorWidth = Number(sector.width_deg) || 60;
+        const offsetRad = bearing + sectorWidth * 0.33 * Math.PI / 180;
+        const radius = (Number(st.sensor_radius_m) || 40) * 0.45;
+        const labelPoint = [
+          st.key_point[0] + Math.sin(offsetRad) * radius,
+          st.key_point[1] + Math.cos(offsetRad) * radius];
+        const q = P(labelPoint);
+        const halfWidth = Math.round((Number(sector.width_deg) || 0) / 2);
+        const text = '威胁 ' + (sector.id || '') + ' · ' +
+          num(sector.bearing_deg, 0) + '°' +
+          (halfWidth > 0 && halfWidth < 180 ? '±' + halfWidth + '°' : '');
+        ctx.font = '600 11px "Segoe UI","Microsoft YaHei"';
+        const textW = ctx.measureText(text).width + 8;
+        placed.push({ x: q[0] - textW / 2, y: q[1] - 9, w: textW, h: 18 });
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+        ctx.strokeText(text, q[0], q[1]);
+        ctx.fillStyle = COLORS.threat;
+        ctx.fillText(text, q[0], q[1]);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+      }
+
+      // 撤离路线（只有开了"规划路径"才画，默认干净）
+      if (C.showRoutes) {
+        const route = st.withdraw?.allowed === false ? [] : st.withdraw?.route || [];
+        if (route.length > 1) {
+          ctx.beginPath();
+          route.map(P).forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
+          ctx.strokeStyle = COLORS.withdraw + '99';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          placeLabel('撤离路线', ...P(route[route.length - 1]), COLORS.withdraw);
+        }
+        for (const a of planAssignments()) {
+          if (!(a.path || []).length) continue;
+          ctx.beginPath();
+          a.path.map(P).forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
+          ctx.strokeStyle = '#33415555';
+          ctx.lineWidth = a.role && String(a.role).startsWith('reserve') ? 1.6 : 1.2;
+          ctx.stroke();
+        }
+      }
+
+      // 要点
+      const kp = P(st.key_point);
       ctx.beginPath();
-      poly.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
+      ctx.moveTo(kp[0], kp[1] - 9);
+      ctx.lineTo(kp[0] + 9, kp[1]);
+      ctx.lineTo(kp[0], kp[1] + 9);
+      ctx.lineTo(kp[0] - 9, kp[1]);
       ctx.closePath();
-      ctx.fillStyle = 'rgba(185,28,28,0.07)';
+      ctx.fillStyle = COLORS.key;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(185,28,28,0.32)';
-      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
       ctx.stroke();
-      // 标签放在本扇区内、沿方位角偏 1/3 扇宽的位置（贴着自己扇区的一侧），
-      // 并把它的矩形登记进避让表：后面的阵位标签会让开它。
-      const bearing = (Number(sector.bearing_deg) || 0) * Math.PI / 180;
-      const sectorWidth = Number(sector.width_deg) || 60;
-      const offsetRad = bearing + sectorWidth * 0.33 * Math.PI / 180;
-      const radius = (Number(st.sensor_radius_m) || 40) * 0.45;
-      const labelPoint = [
-        st.key_point[0] + Math.sin(offsetRad) * radius,
-        st.key_point[1] + Math.cos(offsetRad) * radius];
-      const q = P(labelPoint);
-      const halfWidth = Math.round((Number(sector.width_deg) || 0) / 2);
-      const text = '威胁 ' + (sector.id || '') + ' · ' +
-        num(sector.bearing_deg, 0) + '°' +
-        (halfWidth > 0 && halfWidth < 180 ? '±' + halfWidth + '°' : '');
-      ctx.font = '600 11px "Segoe UI","Microsoft YaHei"';
-      const textW = ctx.measureText(text).width + 8;
-      placed.push({ x: q[0] - textW / 2, y: q[1] - 9, w: textW, h: 18 });
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-      ctx.strokeText(text, q[0], q[1]);
-      ctx.fillStyle = COLORS.threat;
-      ctx.fillText(text, q[0], q[1]);
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-    }
+      ctx.fillStyle = COLORS.key;
+      ctx.font = '600 12px "Segoe UI","Microsoft YaHei"';
+      ctx.fillText('要点', kp[0] + 12, kp[1] + 4);
 
-    // 撤离路线（只有开了"规划路径"才画，默认干净）
-    if (C.showRoutes) {
-      const route = st.withdraw?.allowed === false ? [] : st.withdraw?.route || [];
-      if (route.length > 1) {
+      // 预备队/支援/中继站位：标签直接带当前在位平台编号，平台自己就不再单独
+      // 标一遍（默认配置里支援位/中继位常常就是预备队点或要点本身）。
+      const rolePid = (kind) => Object.keys(roles).find(
+        (pid) => String(roles[pid]).split(':')[0] === kind);
+      const same = (a, b) => !!a && !!b &&
+        Math.abs(a[0] - b[0]) < 1 && Math.abs(a[1] - b[1]) < 1;
+      const station = (point, text, color) => {
+        if (!point) return;
+        const q = P(point);
         ctx.beginPath();
-        route.map(P).forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
-        ctx.strokeStyle = COLORS.withdraw + '99';
-        ctx.lineWidth = 1.8;
+        ctx.rect(q[0] - 4, q[1] - 4, 8, 8);
+        ctx.fillStyle = color + '33';
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.2;
         ctx.stroke();
-        placeLabel('撤离路线', ...P(route[route.length - 1]), COLORS.withdraw);
+        placeLabel(text, q[0], q[1], color);
+      };
+      const reservePid = rolePid('reserve');
+      station(st.standby, '预备队' + (reservePid ? ' · ' + shortPid(reservePid) : ''),
+              COLORS.reserve);
+      const supportPid = rolePid('support');
+      for (const point of (st.support_points || [])) {
+        if (same(point, st.standby)) continue;
+        station(point, '支援位' + (supportPid ? ' · ' + shortPid(supportPid) : ''),
+                COLORS.support);
       }
-      for (const a of planAssignments()) {
-        if (!(a.path || []).length) continue;
-        ctx.beginPath();
-        a.path.map(P).forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
-        ctx.strokeStyle = '#33415555';
-        ctx.lineWidth = a.role && String(a.role).startsWith('reserve') ? 1.6 : 1.2;
-        ctx.stroke();
+      if (st.relay_point && !same(st.relay_point, st.key_point)) {
+        const relayPid = rolePid('relay');
+        station(st.relay_point,
+                '中继位' + (relayPid ? ' · ' + shortPid(relayPid) : ''),
+                COLORS.relay);
       }
-    }
 
-    // 要点
-    const kp = P(st.key_point);
-    ctx.beginPath();
-    ctx.moveTo(kp[0], kp[1] - 9);
-    ctx.lineTo(kp[0] + 9, kp[1]);
-    ctx.lineTo(kp[0], kp[1] + 9);
-    ctx.lineTo(kp[0] - 9, kp[1]);
-    ctx.closePath();
-    ctx.fillStyle = COLORS.key;
-    ctx.fill();
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.fillStyle = COLORS.key;
-    ctx.font = '600 12px "Segoe UI","Microsoft YaHei"';
-    ctx.fillText('要点', kp[0] + 12, kp[1] + 4);
-
-    // 预备队/支援/中继站位：标签直接带当前在位平台编号，平台自己就不再单独
-    // 标一遍（默认配置里支援位/中继位常常就是预备队点或要点本身）。
-    const rolePid = (kind) => Object.keys(roles).find(
-      (pid) => String(roles[pid]).split(':')[0] === kind);
-    const same = (a, b) => !!a && !!b &&
-      Math.abs(a[0] - b[0]) < 1 && Math.abs(a[1] - b[1]) < 1;
-    const station = (point, text, color) => {
-      if (!point) return;
-      const q = P(point);
-      ctx.beginPath();
-      ctx.rect(q[0] - 4, q[1] - 4, 8, 8);
-      ctx.fillStyle = color + '33';
-      ctx.fill();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-      placeLabel(text, q[0], q[1], color);
-    };
-    const reservePid = rolePid('reserve');
-    station(st.standby, '预备队' + (reservePid ? ' · ' + shortPid(reservePid) : ''),
-            COLORS.reserve);
-    const supportPid = rolePid('support');
-    for (const point of (st.support_points || [])) {
-      if (same(point, st.standby)) continue;
-      station(point, '支援位' + (supportPid ? ' · ' + shortPid(supportPid) : ''),
-              COLORS.support);
-    }
-    if (st.relay_point && !same(st.relay_point, st.key_point)) {
-      const relayPid = rolePid('relay');
-      station(st.relay_point,
-              '中继位' + (relayPid ? ' · ' + shortPid(relayPid) : ''),
-              COLORS.relay);
-    }
-
-    // 探测圈：圆心跟着**在位平台**的实时位置走，不是画在计划阵位点上。
-    // 静态画在阵位上会骗人——T+0 全员还在集结地时图上就已经"有覆盖"了。
-    // 没有人在位的阵位不画圈，缺口因此是看得见的（与覆盖判据同一口径）。
-    // 每个已下发平台都按自己的解析半径画圈；席位空缺不再连带隐藏
-    // 其他平台的感知能力。没有半径的平台在图上给出明确原因。
-    const missingSensor = [];
-    for (const pid of (st.pids || Object.keys(st.sensor_radii || {}))) {
-      const resolved = DisplayFormat.sensorRadiusFor(st, pid);
-      const a = agentAt(pid, t);
-      if (!resolved.radius_m || !a || !Number.isFinite(a.x)) {
-        missingSensor.push(no(pid) + '：' + (resolved.reason || '平台未出动'));
-        continue;
-      }
-      const q = P([a.x, a.y]);
-      ctx.beginPath();
-      ctx.arc(q[0], q[1], resolved.radius_m * scale, 0, Math.PI * 2);
-      ctx.strokeStyle = COLORS.post + '48';
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
-    }
-    if (missingSensor.length) {
-      placeLabel('无探测圈 · ' + missingSensor.slice(0, 2).join('；') +
-                 (missingSensor.length > 2 ? ' 等' : ''),
-                 P(st.key_point)[0], P(st.key_point)[1] - 26,
-                 COLORS.postOff);
-    }
-    // 空中观察席的盘旋航线（这是固定航线，画在要点为圆心的位置才是对的）
-    if ((st.air_units || []).length) {
-      if (st.sensor_radius_by_class_m) for (const pid of st.air_units) {
+      // 探测圈：圆心跟着**在位平台**的实时位置走，不是画在计划阵位点上。
+      // 静态画在阵位上会骗人——T+0 全员还在集结地时图上就已经"有覆盖"了。
+      // 没有人在位的阵位不画圈，缺口因此是看得见的（与覆盖判据同一口径）。
+      // 每个已下发平台都按自己的解析半径画圈；席位空缺不再连带隐藏
+      // 其他平台的感知能力。没有半径的平台在图上给出明确原因。
+      const missingSensor = [];
+      for (const pid of (st.pids || Object.keys(st.sensor_radii || {}))) {
+        const resolved = DisplayFormat.sensorRadiusFor(st, pid);
         const a = agentAt(pid, t);
-        const radius = Number(st.sensor_radii?.[pid]) * scale;
-        if (!a || !(radius > 0) || a.lost) continue;
+        if (!resolved.radius_m || !a || !Number.isFinite(a.x)) {
+          missingSensor.push(no(pid) + '：' + (resolved.reason || '平台未出动'));
+          continue;
+        }
+        const q = P([a.x, a.y]);
         ctx.beginPath();
-        ctx.arc(...P([a.x, a.y]), radius, 0, Math.PI * 2);
-        ctx.strokeStyle = COLORS.air + '48';
+        ctx.arc(q[0], q[1], resolved.radius_m * scale, 0, Math.PI * 2);
+        ctx.strokeStyle = COLORS.post + '48';
         ctx.lineWidth = 1.1;
         ctx.stroke();
       }
-      const orbit = (Number(st.air_orbit_radius_m) || 45) * scale;
-      const kp0 = P(st.key_point);
-      if (orbit > 4) {
-        ctx.beginPath();
-        ctx.arc(kp0[0], kp0[1], orbit, 0, Math.PI * 2);
-        ctx.strokeStyle = COLORS.air + '55';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
+      if (missingSensor.length) {
+        placeLabel('无探测圈 · ' + missingSensor.slice(0, 2).join('；') +
+                   (missingSensor.length > 2 ? ' 等' : ''),
+                   P(st.key_point)[0], P(st.key_point)[1] - 26,
+                   COLORS.postOff);
       }
-    }
+      // 空中观察席的盘旋航线（这是固定航线，画在要点为圆心的位置才是对的）
+      if ((st.air_units || []).length) {
+        if (st.sensor_radius_by_class_m) for (const pid of st.air_units) {
+          const a = agentAt(pid, t);
+          const radius = Number(st.sensor_radii?.[pid]) * scale;
+          if (!a || !(radius > 0) || a.lost) continue;
+          ctx.beginPath();
+          ctx.arc(...P([a.x, a.y]), radius, 0, Math.PI * 2);
+          ctx.strokeStyle = COLORS.air + '48';
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        }
+        const orbit = (Number(st.air_orbit_radius_m) || 45) * scale;
+        const kp0 = P(st.key_point);
+        if (orbit > 4) {
+          ctx.beginPath();
+          ctx.arc(kp0[0], kp0[1], orbit, 0, Math.PI * 2);
+          ctx.strokeStyle = COLORS.air + '55';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+      }
 
-    // 阵位：环 + 朝向刻线；在位=实心，空缺=空心
-    for (const position of (st.positions || [])) {
-      const q = P(position.point);
-      const {pid, label} = postStatus(C.data, position.id, t);
-      const color = pid ? COLORS.post : COLORS.postOff;
-      const rad = Math.max(4.5, 6);
-      ctx.beginPath();
-      ctx.arc(q[0], q[1], rad, 0, Math.PI * 2);
-      ctx.fillStyle = pid ? color : '#ffffff';
-      ctx.fill();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      // 朝向：0°=北，顺时针
-      const facing = (Number(position.facing_deg) || 0) * Math.PI / 180;
-      const fx = Math.sin(facing), fy = -Math.cos(facing);
-      ctx.beginPath();
-      ctx.moveTo(q[0] + fx * (rad + 1), q[1] + fy * (rad + 1));
-      ctx.lineTo(q[0] + fx * (rad + 9), q[1] + fy * (rad + 9));
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2.4;
-      ctx.stroke();
-      placeLabel(position.id + ' · ' + label,
-                 q[0], q[1], color);
-    }
+      // 阵位：环 + 朝向刻线；在位=实心，空缺=空心
+      for (const position of (st.positions || [])) {
+        const q = P(position.point);
+        const {pid, label} = postStatus(C.data, position.id, t);
+        const color = pid ? COLORS.post : COLORS.postOff;
+        const rad = Math.max(4.5, 6);
+        ctx.beginPath();
+        ctx.arc(q[0], q[1], rad, 0, Math.PI * 2);
+        ctx.fillStyle = pid ? color : '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        // 朝向：0°=北，顺时针
+        const facing = (Number(position.facing_deg) || 0) * Math.PI / 180;
+        const fx = Math.sin(facing), fy = -Math.cos(facing);
+        ctx.beginPath();
+        ctx.moveTo(q[0] + fx * (rad + 1), q[1] + fy * (rad + 1));
+        ctx.lineTo(q[0] + fx * (rad + 9), q[1] + fy * (rad + 9));
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        placeLabel(position.id + ' · ' + label,
+                   q[0], q[1], color);
+      }
 
-    // 增援路线：触发后到到位前，画一条实线（说明"谁去哪"）
-    for (const r of (result().reinforcements || [])) {
-      if (t < (r.triggered_s || 0)) continue;
-      const a = agentAt(r.pid, Math.min(t, r.arrived_s || t));
-      const post = (st.positions || []).find((p) => p.id === r.post_id);
-      if (!a || !post) continue;
-      const p1 = P([a.x, a.y]), p2 = P(post.point);
-      ctx.beginPath();
-      ctx.moveTo(...p1);
-      ctx.lineTo(...p2);
-      ctx.strokeStyle = COLORS.reinforce + 'cc';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.fillStyle = COLORS.reinforce;
-      ctx.font = '10px "Segoe UI","Microsoft YaHei"';
-      ctx.fillText('增援', (p1[0] + p2[0]) / 2 + 4, (p1[1] + p2[1]) / 2 - 4);
-    }
+      // 增援路线：触发后到到位前，画一条实线（说明"谁去哪"）
+      for (const r of (result().reinforcements || [])) {
+        if (t < (r.triggered_s || 0)) continue;
+        const a = agentAt(r.pid, Math.min(t, r.arrived_s || t));
+        const post = (st.positions || []).find((p) => p.id === r.post_id);
+        if (!a || !post) continue;
+        const p1 = P([a.x, a.y]), p2 = P(post.point);
+        ctx.beginPath();
+        ctx.moveTo(...p1);
+        ctx.lineTo(...p2);
+        ctx.strokeStyle = COLORS.reinforce + 'cc';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = COLORS.reinforce;
+        ctx.font = '10px "Segoe UI","Microsoft YaHei"';
+        ctx.fillText('增援', (p1[0] + p2[0]) / 2 + 4, (p1[1] + p2[1]) / 2 - 4);
+      }
 
+    }
     // 我方平台
     for (const pid of ((window.MarlDesktopLayers || {}).units === false ? [] : workers().map(w => w.pid))) {
       const a = agentAt(pid, t);
@@ -866,7 +869,7 @@
     // 敌方进攻与"阵内反击/击退"的过程画面。
     // 全部取值来自记录的事件（方向、目标阵位、判定结论），不模拟弹道与命中；
     // 反击/击退一律标"桩判定"，避免把抽象效果看成战果。
-    const eventsAll = C.data.events || [];
+    const eventsAll = showTask ? (C.data.events || []) : [];
     const bearingOf = (ev) => {
       if (typeof ev.bearing_deg === 'number') return ev.bearing_deg;
       const th = (st.threats || []).find(

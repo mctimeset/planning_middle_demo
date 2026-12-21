@@ -1774,6 +1774,8 @@ class InteropPlanner(object):
         tasks = []
         wave_book = self.wave_book
         for task in self.scenario.tasks:
+            if task.task_id in getattr(getattr(coord, 'scene_schedule', None), 'links', {}):
+                continue
             job = coord.jobs.get(task.task_id)
             if job is None or job.status != "pending":
                 continue   # 已在途/已完成/已失败的作业不在本层重排
@@ -2075,6 +2077,12 @@ class InteropPlanner(object):
             if task.task_id not in by_task and not any(
                     r["job_id"] == task.task_id for r in rejected):
                 rejected.append(dict(job_id=task.task_id, reason="融合层未分配"))
+        schedule = getattr(coord, 'scene_schedule', None)
+        if schedule:
+            plan = schedule.merge(assignments, now, plan, snapshot.platforms)
+            if not self.plan_history:
+                self.initial_plan = plan
+            self.last_plan = plan
         base_plan = planner_v2.Plan(
             plan_id=coord.plan_id, created_at=now, horizon=coord.H,
             objective=coord.objective, rule_version="interop-1.0",

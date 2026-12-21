@@ -49,10 +49,10 @@ class ProfileContractTests(unittest.TestCase):
     def test_quad_range_contract(self):
         from interop.platform_profiles import motion_spec_for
         spec=motion_spec_for('QUAV')
-        self.assertEqual(spec['mission_path_budget_m'],30000)
+        self.assertEqual(spec['mission_path_budget_m'],50000)
         self.assertGreater(spec['mission_time_budget_s'],1e20)
         self.assertAlmostEqual(spec['max_speed_mps'],71.6/3.6)
-        ledger=MissionBudget(1e30,30000,last_end=0,hover_rate_mps=spec['hover_range_factor']*spec['max_speed_mps'])
+        ledger=MissionBudget(1e30,spec['mission_path_budget_m'],last_end=0,hover_rate_mps=spec['hover_range_factor']*spec['max_speed_mps'])
         ledger.charge(60,(0,0,10,0),(0,0,10,0))
         self.assertAlmostEqual(ledger.used_path,1074)
         self.assertAlmostEqual(ledger.actual_path_m,0)
@@ -79,9 +79,9 @@ class ProfileContractTests(unittest.TestCase):
         self.assertEqual(fleet.kind_of(31), 'PLANE')
         with self.assertRaises(ValueError):
             fleet.kind_of(51)
-        self.assertEqual(platform.motion_spec['mission_path_budget_m'], 30000)
+        self.assertEqual(platform.motion_spec['mission_path_budget_m'], 50000)
         for key, value in [
-                ('remaining_path_m', 30001), ('altitude_m', -1)]:
+                ('remaining_path_m', 50001), ('altitude_m', -1)]:
             message, formation = inputs()
             formation['formation']['units'][0][key] = value
             with self.assertRaises(ValueError):
@@ -387,6 +387,58 @@ class ProfileContractTests(unittest.TestCase):
             'mission_path_budget_exceeded')
         self.assertLessEqual(ledger.used_path, 1)
         self.assertLessEqual(runner.agents['g'].x, 1)
+
+    def test_yielding_quad_exceeds_range_without_committing_partial_tick(self):
+        from behavior_runtime import BehaviorRunner
+        from behaviors import Behavior
+        from interop.runtime import nav_from_scenario
+        from traffic_contract import TrafficConflict
+
+        class Move(Behavior):
+            def step(self, poses, t, dt):
+                return dict(targets={'a': [120, 0], 'b': [120, 120]}, phase='move')
+
+        message, formation = inputs('QUAV')
+        nav = nav_from_scenario(parse_message(message, formation))
+        starts = {'a': (0, 0, 0), 'b': (0, 120, 0)}
+        behavior = Move(dict(job_id='PTL', pos=[120, 0]), nav, list(starts))
+        runner = BehaviorRunner(nav, behavior, starts, speeds=dict(a=8, b=8),
+            caps={pid: dict(kind='QUAV', can_climb=True, start_z=60) for pid in starts})
+        budget = MissionBudget(60, .01, last_end=0, hover_rate_mps=1, airborne=True)
+        commits = []
+
+        def guard(pid, offset, dt, before, after, commit):
+            if commit:
+                commits.append(pid)
+            elif pid == 'b':
+                raise TrafficConflict('peer')
+
+        def check(pid, offset, dt, before, after):
+            if pid == 'b':
+                self.assertEqual(before, after)
+                budget.charge(offset + dt, before, after, commit=False)
+
+        runner.transition_guard = guard
+        runner.transition_budget_check = check
+        with patch('traffic_contract.recover_traffic', return_value=False):
+            self.assertTrue(runner.step())
+        self.assertEqual(behavior.result['termination'], 'mission_path_budget_exceeded')
+        self.assertEqual(behavior.result['pid'], 'b')
+        self.assertFalse(commits)
+        self.assertFalse(runner.samples)
+        self.assertEqual({p: (a.x, a.y) for p, a in runner.agents.items()},
+                         {p: pose[:2] for p, pose in starts.items()})
+
+    def test_cooperative_hover_budget_can_be_checked_without_charging(self):
+        budget = MissionBudget(60, 2, last_end=0, hover_rate_mps=1, airborne=True)
+        budget.pause_until(1, commit=False)
+        self.assertEqual((budget.used_path, budget.last_end), (0, 0))
+        budget.pause_until(1)
+        self.assertEqual((budget.used_path, budget.last_end), (1, 1))
+        with self.assertRaisesRegex(ConstraintViolation, 'path_budget'):
+            budget.pause_until(3, commit=False)
+        self.assertIsNone(budget.exhausted)
+        self.assertEqual((budget.used_path, budget.last_end), (1, 1))
 
     def test_participating_tanks_follow_without_overlapping_bodies(self):
         from behavior_runtime import BehaviorRunner

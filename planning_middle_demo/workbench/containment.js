@@ -637,6 +637,8 @@
     const st = structure();
     const [P, scale] = projectFactory(canvas);
     const t = C.t;
+    const showTask = taskVisible(C.jobId, frame(t)?.jobs);
+    const roles = st.roles || {};
     const labelBoxes = [];
     // 静态底图（楼体/花坛/道路）：只作参照，不参与判定；没有底图就跳过，
     // 不补示意图——否则"这栋楼在不在封控区里"会被一张假底图带偏。
@@ -709,186 +711,187 @@
       placeLabel('集结待机区', c[0] + 11, c[1] + 4, '#334155');
     }
     if (DESKTOP_MODE && window.SceneNavigation) window.SceneNavigation.drawRecordedTrails(ctx,currentRun()||{},P,t,C.layers.trails);
-    if (C.showRoutes) {
-      for (const route of planAssignments()) {
-        const path = route.path || [];
-        if (path.length < 2) continue;
-        const w = workerOf(route);
-        const color = (w && w.color) || '#64748b';
-        poly(path, false);
-        ctx.strokeStyle = color;
-        ctx.globalAlpha = 0.5;
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-        const a = P(path[path.length - 2]), b = P(path[path.length - 1]);
-        const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.moveTo(b[0], b[1]);
-        ctx.lineTo(b[0] - 7 * Math.cos(ang - 0.4), b[1] - 7 * Math.sin(ang - 0.4));
-        ctx.lineTo(b[0] - 7 * Math.cos(ang + 0.4), b[1] - 7 * Math.sin(ang + 0.4));
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-
-    // 封控区
-    if (C.layers.boundary && st.area && st.area.length) {
-      poly(st.area);
-      ctx.fillStyle = 'rgba(194,65,12,0.06)';
-      ctx.fill();
-      ctx.strokeStyle = COLORS.area;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      const c = P(st.center || st.area[0]);
-      ctx.fillStyle = 'rgba(194,65,12,0.85)';
-      ctx.font = '11px "Segoe UI","Microsoft YaHei"';
-      ctx.textAlign = 'center';
-      ctx.fillText('封控区 · ' + Math.round(st.perimeter_m || 0) + ' m 边界', c[0], c[1] - 6);
-      ctx.textAlign = 'left';
-    }
-
-    // 每段边界：按平台着色，段中点写占位平台
-    // 每段边界：按段号着色，段中点写占位平台
-    (C.layers.boundary ? st.sectors || [] : []).forEach((sector, i) => {
-      const color = SECTOR_COLORS[i % SECTOR_COLORS.length];
-      poly(sector.boundary, false);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 4;
-      ctx.stroke();
-      const post = (st.post_plan || []).find((p) => p.pid === sector.pid);
-      if (post) {
-        const a = P(post.point), b = P(post.mid || post.point);
-        ctx.strokeStyle = color + '88';
-        ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
-      }
-    });
-
-    // 通道口
-    (C.layers.boundary ? st.gates || [] : []).forEach((gate) => {
-      const dir = gate.direction || [0, 1];
-      const ang = Math.atan2(dir[1], dir[0]);
-      const nx = -Math.sin(ang), ny = Math.cos(ang);
-      const half = (gate.width || 12) / 2;
-      const p1 = [gate.point[0] - nx * half, gate.point[1] - ny * half];
-      const p2 = [gate.point[0] + nx * half, gate.point[1] + ny * half];
-      const a = P(p1), b = P(p2);
-      ctx.strokeStyle = COLORS.gate;
-      ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
-      const mid = P(gate.point);
-      ctx.fillStyle = COLORS.gate;
-      ctx.font = '10px "Segoe UI","Microsoft YaHei"';
-      const W = canvas.getBoundingClientRect().width;
-      const right = mid[0] > W / 2;
-      ctx.textAlign = right ? 'right' : 'left';
-      ctx.fillText((gate.gate_id || '通道') + ' 通道口', mid[0] + (right ? -7 : 7),
-        mid[1] - 9);
-      ctx.textAlign = 'left';
-    });
-
-    // 在位平台的监视范围与站位
-    const roles = st.roles || {};
-    const missingSensor = [];
-    (C.layers.units ? st.post_plan || [] : []).forEach((post) => {
-      const agent = agentAt(post.pid, t);
-      const onPost = agent ? onStation(st, post.pid, [agent.x, agent.y]) : false;
-      const roleKind = String(post.role || '').split(':')[0];
-      if (agent) {
-        const resolved = DisplayFormat.sensorRadiusFor(st, post.pid);
-        if (!resolved.radius_m) {
-          missingSensor.push(post.pid + '：' + (resolved.reason || '未解析半径'));
-        } else {
-        const c = P([agent.x, agent.y]);
-        const r = resolved.radius_m * scale;
-        ctx.beginPath();
-        ctx.arc(c[0], c[1], r, 0, Math.PI * 2);
-        ctx.fillStyle = DESKTOP_MODE
-          ? (roleKind === 'air' ? 'rgba(31,111,195,0.05)' : 'rgba(79,134,184,0.05)')
-          : (roleKind === 'air' ? 'rgba(37,99,235,0.06)' : (onPost ? 'rgba(13,148,136,0.07)' : 'rgba(13,148,136,0.035)'));
-        ctx.fill();
-        ctx.strokeStyle = DESKTOP_MODE
-          ? (roleKind === 'air' ? 'rgba(31,111,195,0.26)' : 'rgba(79,134,184,0.22)')
-          : (roleKind === 'air' ? 'rgba(37,99,235,0.32)' : (onPost ? 'rgba(13,148,136,0.26)' : 'rgba(13,148,136,0.14)'));
-        ctx.lineWidth = 1;
-        ctx.stroke();
+    if (showTask) {
+      if (C.showRoutes) {
+        for (const route of planAssignments()) {
+          const path = route.path || [];
+          if (path.length < 2) continue;
+          const w = workerOf(route);
+          const color = (w && w.color) || '#64748b';
+          poly(path, false);
+          ctx.strokeStyle = color;
+          ctx.globalAlpha = 0.5;
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          const a = P(path[path.length - 2]), b = P(path[path.length - 1]);
+          const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.moveTo(b[0], b[1]);
+          ctx.lineTo(b[0] - 7 * Math.cos(ang - 0.4), b[1] - 7 * Math.sin(ang - 0.4));
+          ctx.lineTo(b[0] - 7 * Math.cos(ang + 0.4), b[1] - 7 * Math.sin(ang + 0.4));
+          ctx.closePath();
+          ctx.fill();
         }
       }
-      const q = P(post.point);
-      ctx.beginPath();
-      ctx.arc(q[0], q[1], 3.2, 0, Math.PI * 2);
-      ctx.fillStyle = onPost ? COLORS.post : '#94a3b8';
-      ctx.fill();
-    });
-    if (missingSensor.length) {
-      const kp = P(st.center || st.posts?.[0] || [0, 0]);
-      ctx.fillStyle = '#a8442f';
-      ctx.font = '10px "Segoe UI","Microsoft YaHei"';
-      ctx.fillText('无监视范围 · ' + missingSensor.slice(0, 2).join('；'), kp[0] + 8, kp[1] + 18);
-    }
 
-    // 目标轨迹与当前位姿：只留最近 12 s 的一小段尾迹，不画长直线
-    const events = (C.data.events || []);
-    for (const tgt of (C.layers.targets ? trackedTargets() : [])) {
-      const track = (tgt.track || []).filter((p) => p[0] <= t);
-      const tail = track.filter((p) => p[0] >= t - 12);
-      if (tail.length > 1) {
-        poly(tail.map((p) => [p[1], p[2]]), false);
-        ctx.strokeStyle = tgt.authorized ? COLORS.passed : COLORS.unauthorized;
-        ctx.globalAlpha = 0.45;
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-      const pos = targetAt(tgt, t);
-      if (!pos) continue;
-      const q = P(pos);
-      const state = targetStateAt(tgt, t);
-      const color = stateColor(state);
-      ctx.beginPath();
-      ctx.arc(q[0], q[1], 7, 0, Math.PI * 2);
-      ctx.fillStyle = state === '待出场' ? '#fff' : color;
-      ctx.fill();
-      ctx.strokeStyle = state === '待出场' ? color : '#fff';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.fillStyle = '#0f172a';
-      ctx.font = '11px "Segoe UI","Microsoft YaHei"';
-      const label = tgt.target_id + (tgt.authorized ? ' · 已授权' : '');
-      placeLabel(label, q[0] + 11, q[1] - 4, '#0f172a');
-      placeLabel(state, q[0] + 11, q[1] + 9, color);
-      // 警告圈：只在警告之后的一小段时间显示
-      const warnedAt = events.find((e) => e.kind === 'warning_issued' && e.target_id === tgt.target_id);
-      if (warnedAt && t >= warnedAt.t && t <= warnedAt.t + 6) {
-        const r = 10 + (t - warnedAt.t) * 9;
-        ctx.beginPath();
-        ctx.arc(q[0], q[1], r, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(217,119,6,' + Math.max(0, 1 - (t - warnedAt.t) / 6) + ')';
+      // 封控区
+      if (C.layers.boundary && st.area && st.area.length) {
+        poly(st.area);
+        ctx.fillStyle = 'rgba(194,65,12,0.06)';
+        ctx.fill();
+        ctx.strokeStyle = COLORS.area;
         ctx.lineWidth = 2;
         ctx.stroke();
+        const c = P(st.center || st.area[0]);
+        ctx.fillStyle = 'rgba(194,65,12,0.85)';
+        ctx.font = '11px "Segoe UI","Microsoft YaHei"';
+        ctx.textAlign = 'center';
+        ctx.fillText('封控区 · ' + Math.round(st.perimeter_m || 0) + ' m 边界', c[0], c[1] - 6);
+        ctx.textAlign = 'left';
       }
-    }
 
-    // 拦阻连线
-    for (const tgt of (C.layers.targets ? trackedTargets() : [])) {
-      if (!tgt.interceptor) continue;
-      const assigned = events.find((e) => e.kind === 'intercept_assigned' && e.target_id === tgt.target_id);
-      const done = events.find((e) => e.kind === 'intercepted' && e.target_id === tgt.target_id);
-      if (!assigned || t < assigned.t || (done && t > done.t + 2)) continue;
-      const a = agentAt(tgt.interceptor, t);
-      if (!a) continue;
-      const p1 = P([a.x, a.y]), p2 = P(targetAt(tgt, t));
-      ctx.strokeStyle = 'rgba(124,58,237,0.85)';
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(...p1); ctx.lineTo(...p2); ctx.stroke();
-      const mid = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
-      ctx.fillStyle = '#7c3aed';
-      ctx.font = '10px "Segoe UI","Microsoft YaHei"';
-      ctx.fillText('拦阻', mid[0] + 4, mid[1] - 4);
-    }
+      // 每段边界：按平台着色，段中点写占位平台
+      // 每段边界：按段号着色，段中点写占位平台
+      (C.layers.boundary ? st.sectors || [] : []).forEach((sector, i) => {
+        const color = SECTOR_COLORS[i % SECTOR_COLORS.length];
+        poly(sector.boundary, false);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        const post = (st.post_plan || []).find((p) => p.pid === sector.pid);
+        if (post) {
+          const a = P(post.point), b = P(post.mid || post.point);
+          ctx.strokeStyle = color + '88';
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
+        }
+      });
 
+      // 通道口
+      (C.layers.boundary ? st.gates || [] : []).forEach((gate) => {
+        const dir = gate.direction || [0, 1];
+        const ang = Math.atan2(dir[1], dir[0]);
+        const nx = -Math.sin(ang), ny = Math.cos(ang);
+        const half = (gate.width || 12) / 2;
+        const p1 = [gate.point[0] - nx * half, gate.point[1] - ny * half];
+        const p2 = [gate.point[0] + nx * half, gate.point[1] + ny * half];
+        const a = P(p1), b = P(p2);
+        ctx.strokeStyle = COLORS.gate;
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
+        const mid = P(gate.point);
+        ctx.fillStyle = COLORS.gate;
+        ctx.font = '10px "Segoe UI","Microsoft YaHei"';
+        const W = canvas.getBoundingClientRect().width;
+        const right = mid[0] > W / 2;
+        ctx.textAlign = right ? 'right' : 'left';
+        ctx.fillText((gate.gate_id || '通道') + ' 通道口', mid[0] + (right ? -7 : 7),
+          mid[1] - 9);
+        ctx.textAlign = 'left';
+      });
+
+      // 在位平台的监视范围与站位
+      const missingSensor = [];
+      (C.layers.units ? st.post_plan || [] : []).forEach((post) => {
+        const agent = agentAt(post.pid, t);
+        const onPost = agent ? onStation(st, post.pid, [agent.x, agent.y]) : false;
+        const roleKind = String(post.role || '').split(':')[0];
+        if (agent) {
+          const resolved = DisplayFormat.sensorRadiusFor(st, post.pid);
+          if (!resolved.radius_m) {
+            missingSensor.push(post.pid + '：' + (resolved.reason || '未解析半径'));
+          } else {
+          const c = P([agent.x, agent.y]);
+          const r = resolved.radius_m * scale;
+          ctx.beginPath();
+          ctx.arc(c[0], c[1], r, 0, Math.PI * 2);
+          ctx.fillStyle = DESKTOP_MODE
+            ? (roleKind === 'air' ? 'rgba(31,111,195,0.05)' : 'rgba(79,134,184,0.05)')
+            : (roleKind === 'air' ? 'rgba(37,99,235,0.06)' : (onPost ? 'rgba(13,148,136,0.07)' : 'rgba(13,148,136,0.035)'));
+          ctx.fill();
+          ctx.strokeStyle = DESKTOP_MODE
+            ? (roleKind === 'air' ? 'rgba(31,111,195,0.26)' : 'rgba(79,134,184,0.22)')
+            : (roleKind === 'air' ? 'rgba(37,99,235,0.32)' : (onPost ? 'rgba(13,148,136,0.26)' : 'rgba(13,148,136,0.14)'));
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          }
+        }
+        const q = P(post.point);
+        ctx.beginPath();
+        ctx.arc(q[0], q[1], 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = onPost ? COLORS.post : '#94a3b8';
+        ctx.fill();
+      });
+      if (missingSensor.length) {
+        const kp = P(st.center || st.posts?.[0] || [0, 0]);
+        ctx.fillStyle = '#a8442f';
+        ctx.font = '10px "Segoe UI","Microsoft YaHei"';
+        ctx.fillText('无监视范围 · ' + missingSensor.slice(0, 2).join('；'), kp[0] + 8, kp[1] + 18);
+      }
+
+      // 目标轨迹与当前位姿：只留最近 12 s 的一小段尾迹，不画长直线
+      const events = (C.data.events || []);
+      for (const tgt of (C.layers.targets ? trackedTargets() : [])) {
+        const track = (tgt.track || []).filter((p) => p[0] <= t);
+        const tail = track.filter((p) => p[0] >= t - 12);
+        if (tail.length > 1) {
+          poly(tail.map((p) => [p[1], p[2]]), false);
+          ctx.strokeStyle = tgt.authorized ? COLORS.passed : COLORS.unauthorized;
+          ctx.globalAlpha = 0.45;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+        const pos = targetAt(tgt, t);
+        if (!pos) continue;
+        const q = P(pos);
+        const state = targetStateAt(tgt, t);
+        const color = stateColor(state);
+        ctx.beginPath();
+        ctx.arc(q[0], q[1], 7, 0, Math.PI * 2);
+        ctx.fillStyle = state === '待出场' ? '#fff' : color;
+        ctx.fill();
+        ctx.strokeStyle = state === '待出场' ? color : '#fff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '11px "Segoe UI","Microsoft YaHei"';
+        const label = tgt.target_id + (tgt.authorized ? ' · 已授权' : '');
+        placeLabel(label, q[0] + 11, q[1] - 4, '#0f172a');
+        placeLabel(state, q[0] + 11, q[1] + 9, color);
+        // 警告圈：只在警告之后的一小段时间显示
+        const warnedAt = events.find((e) => e.kind === 'warning_issued' && e.target_id === tgt.target_id);
+        if (warnedAt && t >= warnedAt.t && t <= warnedAt.t + 6) {
+          const r = 10 + (t - warnedAt.t) * 9;
+          ctx.beginPath();
+          ctx.arc(q[0], q[1], r, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(217,119,6,' + Math.max(0, 1 - (t - warnedAt.t) / 6) + ')';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+      }
+
+      // 拦阻连线
+      for (const tgt of (C.layers.targets ? trackedTargets() : [])) {
+        if (!tgt.interceptor) continue;
+        const assigned = events.find((e) => e.kind === 'intercept_assigned' && e.target_id === tgt.target_id);
+        const done = events.find((e) => e.kind === 'intercepted' && e.target_id === tgt.target_id);
+        if (!assigned || t < assigned.t || (done && t > done.t + 2)) continue;
+        const a = agentAt(tgt.interceptor, t);
+        if (!a) continue;
+        const p1 = P([a.x, a.y]), p2 = P(targetAt(tgt, t));
+        ctx.strokeStyle = 'rgba(124,58,237,0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(...p1); ctx.lineTo(...p2); ctx.stroke();
+        const mid = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
+        ctx.fillStyle = '#7c3aed';
+        ctx.font = '10px "Segoe UI","Microsoft YaHei"';
+        ctx.fillText('拦阻', mid[0] + 4, mid[1] - 4);
+      }
+
+    }
     // 平台
     for (const pid of (C.layers.units ? workers().map(w => w.pid) : [])) {
       const a = agentAt(pid, t);

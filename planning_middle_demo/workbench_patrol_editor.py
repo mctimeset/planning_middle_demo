@@ -534,7 +534,12 @@ def preview_task(data):
         raise ValueError('请选择需要试算的任务')
     if task.window_end_s <= now:
         raise ValueError('任务时间窗已结束，请调整结束时间')
-    _check_settings(task)
+    from interop.scene_tasks import managed_ids
+    from interop.dual_team import placement_scene
+    managed = task.task_id in managed_ids(scenario.meta)
+    if not managed or task.task_type in ('T-PTL', 'T-RCN'):
+        _check_settings(task)
+    scenario = placement_scene(task, scenario)
     occupied = data.get('occupied', [])
     if not isinstance(occupied, list) or any(
             not isinstance(row, dict) or not isinstance(row.get('task_id'), str)
@@ -605,6 +610,11 @@ def preview_task(data):
                                     prepared_obstacles=prepared_obstacles)
         if error:
             return _preview_result(candidate, changed, overlap, [], error)
+        if managed:
+            # Task cards supply the complete crew. Preview geometry without
+            # running the independent automatic seat allocator on both teams.
+            return dict(_preview_result(candidate, changed, overlap, [], ''),
+                        validation_note='任务位置检查通过，执行平台以任务卡为准。')
         preview_scenario = replace(pending,
                                    tasks=[candidate if item.task_id == task.task_id else item
                                           for item in pending.tasks])
@@ -722,8 +732,11 @@ def check_task_drafts(scenario, task_ids=None, objective='timeliness', *,
     if not drafts:
         return
     obstacles = _obstacles(scenario)
+    from interop.scene_tasks import managed_ids
+    managed = managed_ids(scenario.meta)
     for task in drafts:
-        _check_settings(task)
+        if task.task_id not in managed or task.task_type in ('T-PTL', 'T-RCN'):
+            _check_settings(task)
         if task.task_type == 'T-RCN' and (
                 'search_points' in task.params or 'search_starts' in task.params):
             from workbench_recon_starts import ReconStartSpace
@@ -735,7 +748,11 @@ def check_task_drafts(scenario, task_ids=None, objective='timeliness', *,
         unavailable = set(task.depends_on).intersection(excluded)
         if unavailable:
             raise ValueError('%s · 前置任务未纳入本轮：%s' % (task.task_id, '、'.join(sorted(unavailable))))
-    relevant = replace(scenario, tasks=[task for task in scenario.tasks if task.task_id not in excluded])
+    drafts = [task for task in drafts if task.task_id not in managed]
+    if not drafts:
+        return
+    relevant = replace(scenario, tasks=[replace(task,depends_on=[d for d in task.depends_on if d not in managed])
+                       for task in scenario.tasks if task.task_id not in excluded and task.task_id not in managed])
     pending = _pending_scenario(relevant, now, occupied, completed)
     planner = Planner(pending, objective=objective)
     plan = planner.plan()

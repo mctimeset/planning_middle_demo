@@ -149,6 +149,8 @@ def validate_draft(backend, payload, *, materialize_inputs=True, place_template=
         previous_road_mode=(formation.get('meta') or {}).get('ground_road_mode','free')
         if materialize_inputs:
             formation=dict(formation,meta=dict(formation.get('meta') or {}))
+            if formation['meta'].get('dual_team') is not None:
+                formation['meta'].update(enforce_platform_profiles=True, enforce_air_turns=True)
             formation['meta']['ground_road_mode']=request['ground_road_mode']
             if request['scenario'] in ('interop_recon','interop_patrol','interop_containment','interop_hold','interop_asl'):
                 formation['meta']['air_recovery_mode']='air_hold'
@@ -267,6 +269,19 @@ def validate_draft(backend, payload, *, materialize_inputs=True, place_template=
                 constraints=formation['constraints']))
         else:
             scenario = parse_message(message, formation)
+        from interop.dual_team import config_of
+        dual = config_of(formation)
+        if dual is not None:
+            from interop.dual_team import check_deployment, prepare
+            if (request['motion'] != 'real' or not request['avoid']
+                    or not request['behavior'] or request['live'] or request['mode'] != 'normal'):
+                raise ValueError('双边演示须使用真实运动、避障、到位行为和离线运行')
+            if request['randomize_tasks']:
+                raise ValueError('双边演示须使用已配置的任务位置')
+            _, red, _ = prepare(dual, scenario.platforms, scenario.meta,
+                                scenario.task_map, request['max_ticks'])
+            if materialize_inputs:
+                check_deployment(scenario.platforms, red, scenario.meta, scenario.constraints)
         if materialize_inputs:
             from interop.mesh_maps import validate_positions
             if prepared:

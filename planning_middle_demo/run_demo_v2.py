@@ -103,7 +103,10 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
     scenario=normalize_robot_document(scenario)
     check_scenario_v2(scenario)
     initial_moves = []
-    if motion == "real":
+    from interop.dual_team import Scene, config_of
+    bundle = (scenario.get('_meta') or {}).get('interop') or {}
+    dual_config = config_of(bundle.get('formation'))
+    if motion == "real" and dual_config is None:
         interop_meta = (scenario.get('_meta') or {}).get('interop') or {}
         formation_meta = ((interop_meta.get('formation') or {}).get('meta')
                           or {})
@@ -220,6 +223,15 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
             if getattr(nav,'enforce_platform_profiles',False):
                 # A roster entry has not started a mission until first acceptance.
                 fleet.platforms[pid].pop('return_profile',None)
+    dual = None
+    if dual_config is not None:
+        from interop.message import parse_message
+        if not behavior or nav is None:
+            raise ValueError('双边演示需要真实运动及可用地图')
+        parsed = getattr(planner, 'scenario', None)
+        if parsed is None:
+            parsed = parse_message(bundle['message'], bundle['formation'])
+        dual = Scene(dual_config, parsed.platforms, parsed.meta, core, fleet, max_ticks, parsed.task_map)
     observe_event = getattr(planner, "observe_behavior_event", None)
     reserve_unplanned = getattr(planner, "reserve_unplanned", None)
 
@@ -273,6 +285,9 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
         relay_sample = fleet.relay_sample(now)
         if relay_sample:
             core.audit.append(dict(kind="behavior_event", sim_s=now, event=relay_sample))
+        if dual is not None and dual.schedule.links:
+            dual.advance(now)
+            dual.schedule.update(now)
         commands = []
         if core.settled():
             core.advance(now)
@@ -285,9 +300,13 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
                        if a.job_id in pending} if core.plan else {}
         reserved = set().union(*assignments.values())
         unplanned = pending - assignments.keys()
+        if dual is not None:
+            unplanned -= dual.schedule.links.keys()
         if unplanned:
             reserved.update(reserve_unplanned(unplanned) if reserve_unplanned else core.platforms)
         fleet.step_returns(now, reserved)
+        if dual is not None and not dual.schedule.links:
+            dual.advance(now)
         for pid,st in fleet.platforms.items():
             from interop.fused_parameters import sync_range_status
             sync_range_status(st)
@@ -318,9 +337,12 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
                 termination_override = 'user_stopped'
                 core.record('run_stopped', reason='user_requested', partial=True)
                 break
-        if core.settled() and not fleet.returns_pending():
+        if (core.settled() and not fleet.returns_pending()
+                and (dual is None or not dual.events_pending)):
             break
     report = core.report()
+    if dual is not None:
+        report['dual_team'] = dual.report()
     report['formation'] = fleet.formation_returns.summary()
     report['mission_budgets']={pid:st['_mission_budget'].snapshot()
         for pid,st in fleet.platforms.items() if st.get('_mission_budget') is not None}
@@ -363,7 +385,8 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
                   termination_reason=(termination_override
                       if termination_override else
                       'user_stopped' if manual_stopped
-                      else 'tick_limit' if not report['settled'] or fleet.returns_pending()
+                      else 'tick_limit' if (not report['settled'] or fleet.returns_pending()
+                                            or dual is not None and dual.events_pending)
                       else 'return_failed' if report['all_succeeded'] and not report['return_complete']
                       else 'tasks_succeeded' if report['all_succeeded']
                       else 'tasks_failed'),
@@ -375,7 +398,8 @@ def simulate(scenario, mode="normal", max_ticks=60, max_attempts=2,
                                        for e in core.audit),
                   timeline=[dict(e) for e in timeline],
                   rules=dict(rules),
-                  limit_reached=not manual_stopped and (not report["settled"] or fleet.returns_pending()),
+                  limit_reached=not manual_stopped and bool(
+                      not report["settled"] or fleet.returns_pending() or dual is not None and dual.events_pending),
                   scope="规则规划 × 消息闭环演示（含成员损失/失败/超时/偏差）")
     return report, core.audit
 

@@ -95,6 +95,10 @@ class QuadSlots:
             return False
         behavior = self.runner.behavior
         area = getattr(behavior, 'area', None) or behavior.params.get('area') or behavior.params.get('patrol_area') or behavior.params.get('defense_area')
+        # A detached observer has left the search group. The scene boundary,
+        # airspace checks and pair spacing still apply to its separate subtask.
+        if agent.pid in getattr(behavior, 'tracking_pids', ()):
+            area = None
         if (behavior.kind == 'blockade'
                 and agent.pid in getattr(behavior, 'air_pids', ())):
             # The containment polygon defines the ground control core. Its

@@ -90,10 +90,12 @@ class GazeboPublisher:
         if not (directory / 'motion_commands.json').is_file():
             raise ValueError('本轮尚无完整运动指令，请等待导出完成')
         report_path = directory / 'report.json'
-        if report_path.exists() and json.loads(report_path.read_text(encoding='utf-8')).get('exports_pending'):
+        report = json.loads(report_path.read_text(encoding='utf-8')) if report_path.exists() else {}
+        if report.get('dual_team'):
+            raise ValueError('双边演示仅在本地仿真中运行')
+        if report.get('exports_pending'):
             raise ValueError('运动指令仍在导出，请稍后发布')
         if automatic:
-            report = json.loads(report_path.read_text(encoding='utf-8'))
             if (report.get('motion_commands') or {}).get('status') != 'complete':
                 raise ValueError('本轮运动导出未完整完成，保留手动发布入口')
         with self.lock:

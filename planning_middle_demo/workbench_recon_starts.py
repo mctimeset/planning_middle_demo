@@ -34,6 +34,8 @@ def selected_map_scenario(scenario, map_id):
 
 class ReconStartSpace:
     def __init__(self, task, scenario, *, check_routes=True):
+        from interop.dual_team import placement_scene
+        scenario = placement_scene(task, scenario)
         self.task, self.scenario, self.check_routes = task, scenario, check_routes
         self.starts = [list(point) for _, point in recon_start_points(task)]
         self.area = task_polygon(task, ('area',))

@@ -259,7 +259,7 @@
         "max_acceleration_mps2": 6,
         "max_deceleration_mps2": 6,
         "mission_time_budget_s": 1e+30,
-        "mission_path_budget_m": 30000,
+        "mission_path_budget_m": 50000,
         "min_turn_radius_ref_m": 5,
         "can_stop_on_route": true,
         "min_altitude_agl_m": 0,
@@ -314,7 +314,7 @@
         "mass_kg": 1.38
       },
       "range": {
-        "max_range_m": 30000,
+        "max_range_m": 50000,
         "hover_range_factor": 0.9
       },
       "task_function": {

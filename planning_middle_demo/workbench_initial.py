@@ -265,6 +265,49 @@ def _validate(config, units, overrides):
         if pt in seen:
             raise ValueError('平台位置重复，请调整坐标')
         seen.add(pt)
+    return scene.platforms
+
+
+def _red_config(config, units, overrides, validate=False):
+    from interop.profile_configuration import apply_configuration
+    from interop.platform_profiles import editor_profiles
+    if not isinstance(units, list) or not isinstance(overrides, dict):
+        raise ValueError('红方配置格式无效')
+    if not units and not overrides:
+        return []
+    f = config['formation']
+    meta = dict(f['meta'], platform_parameter_overrides=overrides)
+    meta.pop('recovery_positions',None)
+    meta['enforce_platform_profiles'] = True
+    red = dict(formation=dict(team_id=2, units=deepcopy(units)), meta=meta,
+               constraints=f.get('constraints', []))
+    draft = dict(formation=red, message=config['message'])
+    platforms = []
+    if validate and units:
+        platforms = _validate(draft,red['formation']['units'],overrides)
+    elif overrides:
+        draft['formation'] = apply_configuration(red,overrides)
+    config['red_units'] = draft['formation']['formation']['units']
+    config['red_overrides'] = overrides
+    if overrides:
+        config['red_profiles'] = draft.get('platform_profiles') or editor_profiles(overrides)
+    return platforms
+
+
+def _normalize_red(rows):
+    from interop.message import CLASS_RANGES
+    result = []
+    if not isinstance(rows,list):
+        raise ValueError('红方平台列表格式无效')
+    for row in rows:
+        if not isinstance(row,dict) or row.get('platform_class') not in CLASS_RANGES:
+            raise ValueError('红方平台类型无效')
+        n = row.get('robot_id')
+        lo,hi = CLASS_RANGES[row['platform_class']]
+        if type(n) is not int or not lo<=n<=hi:
+            raise ValueError(f'红方该类型的平台序号须为 {lo} 至 {hi}')
+        result.append(dict(row,team_id=2,car_id=200+n,unit_id=f'red:{200+n}'))
+    return result
 
 
 @lru_cache(maxsize=64)
@@ -274,6 +317,8 @@ def _profile(path, stamp):
         raise ValueError('配置标识缺失')
     if not isinstance(doc.get('units'),list) or not isinstance(doc.get('overrides'),dict):
         raise ValueError('配置内容缺失')
+    if not isinstance(doc.get('red_units',[]),list) or not isinstance(doc.get('red_overrides',{}),dict):
+        raise ValueError('红方配置格式无效')
     return doc
 
 
@@ -366,12 +411,31 @@ def _state(backend, data):
             labels[i] = '实景城市全图' if i == DEFAULT else maps.load_map(i).get('label',i)
         except (OSError, ValueError, TypeError, KeyError):
             warning = '已跳过格式无效的地图 ' + i
+    names_path = root / 'map_names.json'
+    aliases = _read(names_path) if names_path.is_file() else {}
+    if not isinstance(aliases,dict) or any(not isinstance(v,str) for v in aliases.values()):
+        raise ValueError('地图显示名称文件格式无效')
+    for mid in labels:
+        labels[mid] = aliases.get(mid,labels[mid])
     if map_id not in labels and 'map_id' not in data:
         map_id = DEFAULT
         warning = '默认地图缺失，已载入实景城市全图。'
     digest = version(map_id)
     if data.get('map_sha256',digest) != digest:
         raise ValueError('地图版本发生变化，请重新加载')
+    if action == 'rename_map':
+        if 'map_id' not in data or map_id not in labels:
+            raise ValueError('请先选择地图')
+        name = data.get('name')
+        if not isinstance(name,str) or not 1<=len(name.strip())<=60 or not name.strip().isprintable():
+            raise ValueError('地图名称须为 1 至 60 个可显示字符')
+        name = name.strip()
+        if any(mid!=map_id and label.casefold()==name.casefold() for mid,label in labels.items()):
+            raise ValueError('此地图名称已被使用')
+        if data.get('previous_name') != labels[map_id]:
+            raise RuntimeError('地图名称已更新，请刷新后重新修改')
+        _save(names_path, {**aliases, map_id: name})
+        return dict(map_id=map_id,name=name)
     if action == 'open_map':
         return _open_location(maps.map_resource(map_id))
     folder = root / 'profiles'
@@ -426,11 +490,19 @@ def _state(backend, data):
             path = folder / (pid + '.json')
         else:
             name = profiles[pid]
-        _validate(config, units, overrides)
+        red_units = _normalize_red(data.get('red_units',current.get('red_units',[])))
+        red_overrides = data.get('red_overrides',current.get('red_overrides',{}))
+        blue = _validate(config, units, overrides)
+        if any(u.team_id!=1 or u.car_id not in (None,100+u.robot_id) for u in blue) and red_units:
+            raise ValueError('双边配置的蓝方平台编号须以 1 开头')
+        red = _red_config(config,red_units,red_overrides,validate=True)
+        if red:
+            from interop.dual_team import check_spacing
+            check_spacing(blue,red)
         if pid == BUILTIN:
-            name = '标准配置 · %d 台' % len(units)
+            name = '标准配置 · %d 台' % (len(units)+len(red_units))
         current = dict(name=name, map_id=map_id, map_sha256=digest,
-                       units=units, overrides=overrides)
+                       units=units, overrides=overrides, red_units=red_units, red_overrides=red_overrides)
         _save(path, current)
         _profile.cache_clear()
         profiles[pid] = name
@@ -444,10 +516,12 @@ def _state(backend, data):
                 from interop.profile_configuration import apply_configuration
                 config['formation'] = apply_configuration(config['formation'],saved['overrides'])
                 config['platform_profiles'] = editor_profiles(saved['overrides'])
+            _red_config(config,saved.get('red_units',[]),saved.get('red_overrides',{}))
         if action == 'default':
             default = dict(map_id=map_id, profile=pid)
             _save(pref,default)
     else:
         raise ValueError('初始配置操作无效')
+    config['map_display_name'] = labels[map_id]
     return dict(maps=labels, profiles=profiles, profile=pid, map_id=map_id,
                 default=default, config=config, warning=warning, revision=_revision(current))

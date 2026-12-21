@@ -20,6 +20,8 @@ def automatic_patrol(task):
 class PatrolStartSpace(ReconStartSpace):
     """Use the same footprint, local repair and reachability checks as recon."""
     def __init__(self, task, scenario, *, check_routes=True):
+        from interop.dual_team import placement_scene
+        scenario = placement_scene(task, scenario)
         self.task, self.scenario, self.check_routes = task, scenario, check_routes
         self.area, points, _ = patrol_loop(task)
         self.starts = [list(point) for point in points]

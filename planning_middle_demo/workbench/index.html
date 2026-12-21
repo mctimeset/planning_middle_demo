@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MARL · 规划演示工作台</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/styles.css"><script src="/display_format.js" defer></script><script src="/platform_identity.js" defer></script><script src="/replay_pose.js" defer></script><script src="/task_details.js" defer></script><script src="/containment.js" defer></script><script src="/hold.js" defer></script><script src="/app.js" defer></script><script src="/gazebo_publish.js" defer></script><script src="/ue5_publish.js" defer></script><script src="/live_map_adapter.js" defer></script><script src="/browser_integration.js" defer></script><script src="/platform_execution.js" defer></script><script src="/initial_state.js" defer></script><script src="/config_editor.js" defer></script><link rel="stylesheet" href="/workbench_ui.css"><script src="/workbench_ui.js" defer></script><script src="/scene_navigation.js" defer></script><script src="/map_import.js" defer></script><script src="/desktop_bridge.js" defer></script><script type="module" src="/scene3d/entry.mjs"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MARL · 规划演示工作台</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/styles.css"><script src="/display_format.js" defer></script><script src="/platform_identity.js" defer></script><script src="/replay_pose.js" defer></script><script src="/task_details.js" defer></script><script src="/containment.js" defer></script><script src="/hold.js" defer></script><script src="/app.js" defer></script><script src="/gazebo_publish.js" defer></script><script src="/ue5_publish.js" defer></script><script src="/live_map_adapter.js" defer></script><script src="/browser_integration.js" defer></script><script src="/platform_execution.js" defer></script><script src="/initial_state.js" defer></script><script src="/dual_team_editor.js" defer></script><script src="/config_editor.js" defer></script><link rel="stylesheet" href="/workbench_ui.css"><script src="/workbench_ui.js" defer></script><script src="/scene_navigation.js" defer></script><script src="/map_import.js" defer></script><script src="/desktop_bridge.js" defer></script><script type="module" src="/scene3d/entry.mjs"></script></head>
 <body>
 <aside class="sidebar">
   <a class="brand" href="/"><img src="/favicon.svg" alt=""><span>MARL<span class="brand-sub">规划演示工作台</span></span></a>
@@ -26,6 +26,7 @@
       <div class="initial-toolbar">
         <div class="initial-choice">
           <label class="field">城市地图<select id="initial-map"></select></label>
+          <button class="button" type="button" id="initial-rename">改名</button>
           <button class="button initial-location" type="button" id="initial-map-folder" title="打开城市地图文件所在位置" aria-label="打开城市地图文件所在位置"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 18V5a1 1 0 0 1 1-1h6l2 3h7a1 1 0 0 1 1 1v3M3 19l3-8h16l-3 8H3Z"/></svg>文件位置</button>
         </div>
         <div class="initial-choice">
@@ -37,7 +38,7 @@
         <button type="button" class="button danger-button" id="initial-delete" disabled>删除配置</button>
       </div>
       <div class="initial-view"><canvas id="initial-canvas" aria-label="初始部署地图"></canvas>
-        <div class="initial-zoom"><button id="initial-fit" class="button small">全图</button><button id="initial-focus" class="button small">查看部署</button></div>
+        <div class="initial-zoom"><button id="initial-fit" class="button small">全图</button><button id="initial-focus" class="button small">查看部署</button><button id="initial-blue" class="button small">蓝方</button><button id="initial-red" class="button small">红方</button></div>
         <div id="initial-pose"></div>
       </div>
       <div id="initial-legend"></div>
@@ -63,6 +64,16 @@
   <footer><span>MARL / 任务规划中间层</span><span>本地逐步运动模拟 ≠ 物理执行验证 · 工作量达标 ≠ 五类任务行为验收</span><span>自有数据 · 可追溯结果</span></footer>
 </main>
 <dialog id="task-theater" aria-labelledby="theater-title"><div class="theater-header"><div><div class="eyebrow">TASK EXECUTION REPLAY</div><h2 id="theater-title">任务执行</h2></div><div class="theater-actions"><select id="theater-task" aria-label="切换观看任务"></select><button class="button" id="task-restart">从任务下发看起</button><button class="button primary" id="action-start">从执行开始</button><button class="button" id="close-theater">返回总览 ×</button></div></div><div class="theater-layout"><div id="theater-main"></div><aside class="theater-aside"><section><div class="eyebrow">CURRENT DETAILS</div><h3>执行细节</h3><div id="theater-details"></div></section><section id="workbench-hold-card" hidden><div class="eyebrow">HANDOVER RECORD</div><h3>谁在岗 · 谁接班</h3><div id="workbench-hold-status"></div></section><section id="workbench-route-card"><div class="eyebrow">PATH EVIDENCE</div><h3>当前路径 · 避障证据</h3><div id="workbench-route-status"></div></section><section id="workbench-team-card"><div class="eyebrow">TEAM FEEDBACK</div><h3>参与成员</h3><div id="theater-members"></div></section><section><div class="eyebrow">RECORDED EVENTS</div><h3>任务事件 <span id="theater-event-count"></span></h3><div id="theater-events"></div></section></aside></div></dialog>
+<dialog id="map-name-dialog" aria-labelledby="map-name-title">
+  <form method="dialog">
+    <div class="dialog-heading"><h2 id="map-name-title">修改地图名称</h2></div>
+    <label class="field">显示名称<input id="map-name-input" maxlength="60" required></label>
+    <div class="dialog-footer">
+      <button class="button" type="button" id="map-name-cancel">取消</button>
+      <button class="button primary" value="save">保存名称</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="profile-delete-dialog" aria-labelledby="profile-delete-title" aria-describedby="profile-delete-message">
   <form method="dialog">
     <div class="dialog-heading"><h2 id="profile-delete-title">删除平台配置</h2></div>
@@ -76,51 +87,48 @@
 <dialog id="editor-dialog" aria-labelledby="editor-title">
   <form id="editor-form">
     <div class="dialog-heading">
-      <div><h2 id="editor-title">任务、平台与红方目标配置</h2><p>选择任务并配置执行条件。</p></div>
+      <div><h2 id="editor-title">任务与平台配置</h2><p>选择任务并配置执行条件。</p></div>
       <button type="button" class="icon-button" id="editor-close" aria-label="关闭">×</button>
     </div>
     <label class="field">起始状态
       <select id="editor-source">
 
         <option value="run">当前回放暂停时刻</option>
+        <option value="initial" hidden>本轮初始状态</option>
         <option value="live" hidden>当前实时演示（已暂停）</option>
       </select>
     </label>
     <label class="field" hidden>任务默认优化目标<select id="config-objective" name="objective"><option value="makespan">时效优先</option><option value="energy">能耗优先</option><option value="exposure">暴露度优先</option></select></label>
     <p class="form-note" id="editor-source-note" aria-live="polite"></p>
     <div class="editor-sections">
+      <section id="dual-team-editor" hidden>
+        <label class="checkbox-field"><input type="checkbox" data-enabled> 启用红蓝双边演示</label>
+        <div data-body hidden>
+          <p class="editor-hint"><span data-count></span>。双方全部平台参演，在各自的任务卡中选择执行平台。</p>
+          <div class="task-sides" role="group" aria-label="任务阵营">
+            <button type="button" class="button" data-team="1">蓝方任务</button>
+            <button type="button" class="button" data-team="2">红方任务</button>
+          </div>
+        </div>
+      </section>
       <div class="editor-grid">
-        <section><h3>任务配置</h3><p class="editor-hint">按任务类型编辑位置、参数和席位；平台分配沿用当前工程的能力等级、载荷模型、传感器和续航约束。回放或实时起点会保留暂停时刻的运行状态。</p><div id="editor-tasks"></div>
+        <section><h3 id="editor-task-heading">任务配置</h3><p class="editor-hint" id="editor-task-hint">按任务类型编辑位置、参数和席位；平台分配沿用当前工程的能力等级、载荷模型、传感器和续航约束。回放或实时起点会保留暂停时刻的运行状态。</p><div id="editor-tasks"></div>
           <div class="editor-add-task">
             <label class="param-field">新增任务类型<select id="editor-new-type"></select></label>
             <button type="button" class="button" id="editor-add-task">＋ 新增任务</button>
           </div>
         </section>
-        <section><h3>平台配置</h3><p class="editor-hint">展开类别后，勾选平台右侧的「可用」可快速切换状态，也可按类别批量切换。</p><div id="editor-units"></div>
+        <section><h3>平台配置</h3>
+          <div id="fleet-sides" role="group" aria-label="编辑阵营" hidden>
+            <button class="button" type="button" data-side="1" aria-pressed="true">蓝方</button>
+            <button class="button" type="button" data-side="2" aria-pressed="false">红方</button>
+          </div><p class="editor-hint">展开类别后，勾选平台右侧的「可用」可快速切换状态，也可按类别批量切换。</p><div id="editor-units"></div>
           <div class="editor-add-task">
             <label class="param-field">新增平台类别<select id="editor-new-unit-class"></select></label>
             <button type="button" class="button" id="editor-add-unit">＋ 新增平台</button>
           </div>
         </section>
       </div>
-      <section class="editor-targets-section">
-        <h3>红方目标配置</h3>
-        <p class="editor-hint">按所属任务编辑跟踪、观察、封控闯入和突击目标；初始配置会另建运行，暂停时刻修改会续算当前运行。</p>
-        <button type="button" class="button" id="editor-add-observation">＋ 新增观察目标</button>
-        <div id="editor-observation-library"></div>
-        <div class="editor-target-tools">
-          <label class="field">目标用途<select id="editor-library-slot"></select></label>
-          <button type="button" class="button" id="editor-add-library-target">＋ 新增目标</button>
-        </div>
-        <div id="editor-target-library"></div>
-        <h4>模板及接力目标</h4>
-        <div class="editor-target-tools">
-          <label class="field">所属任务<select id="editor-target-task"></select></label>
-          <label class="field">目标用途<select id="editor-target-slot"></select></label>
-          <button type="button" class="button" id="editor-add-target">＋ 新增红方目标</button>
-        </div>
-        <div id="editor-targets"></div>
-      </section>
     </div>
     <label hidden><input id="editor-ticks" type="hidden" value="3600"></label>
     <p class="form-note" id="editor-timing">按所选起点决定另建运行或续算当前运行；时间窗和平台改动会重新校验。</p>

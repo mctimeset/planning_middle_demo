@@ -49,7 +49,7 @@ def edited_draft(backend, edit, request, *, prepare=True):
     from interop.message import parse_message
     from workbench_patrol_editor import check_task_drafts
     from interop.runtime import OBJECTIVE_MAP
-    if not isinstance(edit, dict) or set(edit) - {'source_run', 'tasks', 'units', 'targets', 'threats', 'formation', 'message', 'platform_parameter_overrides'}:
+    if not isinstance(edit, dict) or set(edit) - {'source_run', 'tasks', 'units', 'targets', 'threats', 'formation', 'message', 'platform_parameter_overrides', 'dual_team'}:
         raise ValueError('仅支持初始配置编辑；不支持暂停续算参数')
     if not {'tasks', 'units'} <= set(edit):
         raise ValueError('配置缺少任务或平台')
@@ -70,6 +70,11 @@ def edited_draft(backend, edit, request, *, prepare=True):
         formation=deepcopy(base['formation'])
     message['tasks'] = deepcopy(edit['tasks'])
     formation['formation']['units'] = deepcopy(edit['units'])
+    if 'dual_team' in edit:
+        if edit['dual_team'] is None:
+            formation.get('meta', {}).pop('dual_team', None)
+        else:
+            formation.setdefault('meta', {})['dual_team'] = deepcopy(edit['dual_team'])
     if 'threats' in edit:
         from workbench_constraints import replace_threats
         formation=replace_threats(formation,edit['threats'])

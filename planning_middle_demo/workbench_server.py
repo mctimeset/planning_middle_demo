@@ -97,7 +97,7 @@ SOURCES = {'entry': ROOT.parent / 'README.md',
            'readme': ROOT / 'README_v2.md', 'planner': ROOT / 'planner_v2.py',
            'coordinator': ROOT / 'coordinator_v2.py', 'fleet': ROOT / 'mock_fleet.py',
            'contracts': ROOT / 'contracts_v2.py'}
-WORKBENCH_VERSION = '2026-12-19-prepared-map-v120'
+WORKBENCH_VERSION = '2026-12-21-quad-range-v131'
 RUN_STOP_GRACE_S = 10
 RUN_STOP_SAVE_GRACE_S = 45
 RUN_KILL_WAIT_S = 2
@@ -1689,7 +1689,7 @@ def make_handler(app):
                 elif path in ('/', '/index.html', '/app.js', '/containment.js',
                               '/hold.js', '/task_details.js', '/styles.css', '/display_format.js',
                               '/workbench_ui.js', '/workbench_ui.css', '/map_import.js', '/initial_state.js',
-                              '/desktop_bridge.js', '/scene_navigation.js', '/replay_pose.js', '/config_editor.js', '/live_map_adapter.js', '/browser_integration.js', '/platform_identity.js', '/platform_execution.js', '/gazebo_publish.js', '/ue5_publish.js', '/favicon.svg'):
+                              '/desktop_bridge.js', '/scene_navigation.js', '/replay_pose.js', '/config_editor.js', '/dual_team_editor.js', '/live_map_adapter.js', '/browser_integration.js', '/platform_identity.js', '/platform_execution.js', '/gazebo_publish.js', '/ue5_publish.js', '/favicon.svg'):
                     file = STATIC / ('index.html' if path == '/' else path[1:])
                 else:
                     raise FileNotFoundError()

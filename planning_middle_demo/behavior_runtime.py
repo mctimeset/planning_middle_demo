@@ -70,6 +70,7 @@ class BehaviorRunner:
                                      getattr(nav,'enforce_platform_profiles',False))
         self.strict_flight = self.strict_flight or self.enforce_profiles
         self.transition_guard = None
+        self.transition_budget_check = None
         self.traffic_peers = lambda: []
         self.dt = dt
         self.ticks_per_step = ticks_per_step
@@ -1894,6 +1895,9 @@ class BehaviorRunner:
             if (radius is None and agent.kind=='QUAV' and pid in getattr(self.behavior,'air_pids',())
                     and self.behavior.kind=='hold' and phase in ('坚守在位','接替','增援')):
                 radius=float(self.behavior.params.get('air_orbit_radius_m') or 20)
+            activity = getattr(self.behavior,'activity',None)
+            if activity and activity.orbit(self,agent):
+                continue
             if agent.kind=='QUAV':
                 from task_station_motion import quad_station,finish_station
                 radius = None
@@ -2054,6 +2058,14 @@ class BehaviorRunner:
                 if getattr(agent,'_waiting_loop',None):
                     from waiting_motion import update_wait_motion
                     update_wait_motion(agent)
+                activity = getattr(self.behavior,'activity',None)
+                if activity and activity.advance_orbit(self,agent,self.dt):
+                    continue
+                if agent.pid in getattr(self.behavior,'turning',()):
+                    limits = limits_for(agent,agent.speed)
+                    agent.yaw = clamp_angle(agent.yaw+min(.35,limits.max_yaw_rate)*self.dt)
+                    agent.ground_v = 0.
+                    continue
                 if self.task_motion.advance(agent,self.dt):continue
                 if self.enforce_profiles and agent.kind == 'QUAV':
                     from motion_contract import ConstraintViolation
@@ -2079,7 +2091,14 @@ class BehaviorRunner:
                     else:
                         # 空中平台同样按完整规划折线飞行；普通直飞路径只有
                         # 起点和终点，效果与原有空中直飞一致。
-                        self._advance_air(agent)
+                        from motion_contract import ConstraintViolation
+                        try:
+                            self._advance_air(agent)
+                        except ConstraintViolation as exc:
+                            if not self.enforce_profiles or self.behavior.kind != 'scene':
+                                raise
+                            return self._fail_motion_tick(
+                                before_states, agent.pid, exc, k * self.dt)
                         capture_radius = max(
                             0.8, min(12.0, agent.speed * 0.45))
                         if self.strict_flight:
@@ -2189,6 +2208,7 @@ class BehaviorRunner:
                                               diagnose_deadlock,
                                               traffic_wait_expired)
                 accepted = {}
+                held = {}
                 for pid in sorted(self.agents):
                     agent = self.agents[pid]
                     before = before_poses[pid]
@@ -2335,10 +2355,7 @@ class BehaviorRunner:
                     if conflict is not None:
                         # A held platform still contributes a stationary swept
                         # segment, including mission elapsed time.
-                        if self.transition_guard:
-                            self.transition_guard(
-                                pid, k * self.dt, self.dt,
-                                before, before, commit=True)
+                        held[pid] = (before, before, agent)
                         agent._traffic_last_blocker = conflict.other_pid
                         wait_mark = int(
                             getattr(agent, '_traffic_wait', 0.0) * 10)
@@ -2371,11 +2388,22 @@ class BehaviorRunner:
                                 k * self.dt)
                     else:
                         accepted[pid] = (before, after, agent)
-                if self.transition_guard:
-                    for pid, (before, after, _kind) in accepted.items():
-                        self.transition_guard(
-                            pid, k * self.dt, self.dt,
-                            before, after, commit=True)
+                # Account for the final movement, including hovering while
+                # yielding. Check the whole tick before committing any member.
+                transitions = held | accepted if held else accepted
+                try:
+                    if self.transition_budget_check:
+                        for pid, (before, after, _) in transitions.items():
+                            self.transition_budget_check(
+                                pid, k * self.dt, self.dt, before, after)
+                    if self.transition_guard:
+                        for pid, (before, after, _) in transitions.items():
+                            self.transition_guard(
+                                pid, k * self.dt, self.dt,
+                                before, after, commit=True)
+                except ConstraintViolation as exc:
+                    return self._fail_motion_tick(
+                        before_states, pid, exc, k * self.dt)
             if record_motion:
                 for pid,a in self.agents.items():
                     action = "loiter" if a.loiter and a.z>0 else phase

@@ -28,5 +28,23 @@ ctx.frame=()=>({lost:[w.pid]});assert.equal(ctx.platformCardState(w,ctx.workerAt
 ctx.frame=()=>({lost:[]});ctx.state.run.live={sim_s:3,assignments:[]};ctx.state.livePositions=new Map([[w.pid,{pos:[1,1],battery:null}]]);assert.equal(ctx.workerAt(w).battery,76);
 const index=fs.readFileSync(path.join(root,'index.html'),'utf8');assert(!index.includes('id="runs-new"'));assert(!index.includes('id="show-report"'));
 assert(index.includes('id="download-report"')&&index.includes('id="download-trace"')&&index.includes('id="show-execution"'));
-const editor=fs.readFileSync(path.join(root,'config_editor.js'),'utf8');assert(!editor.includes('open-threat-editor'));assert(editor.includes("editPreset.id='edit-before-run'"));assert(editor.includes('threats:window.ThreatEditor.get()'));
+const editor=fs.readFileSync(path.join(root,'config_editor.js'),'utf8');assert(!editor.includes('open-threat-editor'));assert(editor.includes('window.openInitialEditor=openEditor'));
+assert(index.includes('id="dual-team-editor"') && index.includes('src="/dual_team_editor.js"'));
+assert(editor.includes('window.DualTeamEditor.collect(selectedUnits, configs)'));assert(editor.includes('threats:window.ThreatEditor.get()'));
+vm.runInContext(app.slice(app.indexOf('function scenePosition('),app.indexOf('function workerAt(')),ctx);
+ctx.state.run.replay.jobs=[{job_id:'J1',type:'assault'}];
+ctx.state.run.report.dual_team={bindings:{J1:{members:[101],targets:[201]}},events:[
+  {kind:'virtual_waiting',job_id:'J1',sim_s:2,available:1,required:2},
+  {kind:'virtual_regroup',job_id:'J1',sim_s:5}],
+  tracking_subtasks:[{job_id:'J2',source_car_id:141,target_car_id:201,start_s:3,end_s:6}]};
+workers.push({pid:'red:201',car_id:201,start:[0,0],samples:[{t:3,x:4,y:9},{t:6,x:8,y:10}]});
+ctx.state.t=3;
+assert.deepEqual([...ctx.scenePosition('J1')],[4,9]);
+assert(ctx.sceneDetails('J1','pending').includes('等待平台'));
+ctx.state.run.report.dual_team.bindings.J2={members:[141],targets:[201]};
+assert(ctx.sceneDetails('J2','running').includes('141 → 201'));
+ctx.state.t=6;
+assert.deepEqual([...ctx.scenePosition('J1')],[8,10]);
+assert(!ctx.sceneDetails('J2','running').includes('正在跟踪'));
+assert(!ctx.sceneDetails('J1','running').includes('等待平台'));
 console.log('All 50 initial cards, live task/return/loss states, retained observations and requested UI removals passed.');

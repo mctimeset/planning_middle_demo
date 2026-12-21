@@ -5,20 +5,12 @@
   const error = $('#editor-error');
   const submit = $('#editor-submit');
   const tasks = $('#editor-tasks');
+  const targetCards = () => [...tasks.querySelectorAll('.editor-target-row')];
   const units = $('#editor-units');
-  const targets = $('#editor-targets');
-  const observationLibrary = $('#editor-observation-library');
-  const addObservation = $('#editor-add-observation');
-  const targetLibrary = $('#editor-target-library');
-  const librarySlot = $('#editor-library-slot');
-  const addLibraryTarget = $('#editor-add-library-target');
   const addTask = $('#editor-add-task');
   const newType = $('#editor-new-type');
   const addUnit = $('#editor-add-unit');
   const newUnitClass = $('#editor-new-unit-class');
-  const addTarget = $('#editor-add-target');
-  const targetTask = $('#editor-target-task');
-  const targetSlot = $('#editor-target-slot');
   const objectiveInput=document.querySelector('[name=objective]');
   const taskObjectiveValue=value=>({makespan:'timeliness',task_auto:'timeliness',auto:'timeliness',
     dispersion:'exposure',risk:'exposure',balanced:'timeliness'}[value]||value||'timeliness');
@@ -38,7 +30,46 @@
   const classNames = {UGV: '无人履带战车（UGV）', TANK: '重型主战坦克（MBT / TANK）', PLANE: '固定翼无人机（FWUAV / PLANE）', QUAV: '四旋翼无人机（QUAV）'};
   const classRanges = {UGV: [1, 20], TANK: [21, 30], PLANE: [31, 40], QUAV: [41, 50]};
   for (const [value, name] of Object.entries(classNames)) newUnitClass.add(new Option(name, value));
-  const platformGroups = new Map();
+  let platformGroups = new Map();
+  const sidePicker = $('#fleet-sides');
+  const drafts = new Map();
+  let side = 1;
+
+  function updateSides(){
+    if(mode!=='fleet')return;
+    for(const button of sidePicker.children){
+      const team=Number(button.dataset.side);
+      const draft=drafts.get(team);
+      const count=draft ? draft.rows.filter(r=>!r.pendingDelete && r.included.checked).length :
+        (team===1 ? config.formation.formation.units : config.red_units||[]).length;
+      button.textContent=(team===1?'蓝方':'红方')+' · '+count+' 台';
+      button.setAttribute('aria-pressed',String(side===team));
+    }
+  }
+  function showSide(team){
+    side=team;
+    let draft=drafts.get(team);
+    if(!draft){
+      platformGroups=new Map();
+      loadPlatformGroups(team===1 ? config.formation.formation.units : config.red_units||[]);
+      draft={groups:platformGroups,rows:unitRows,profiles:classProfiles};
+      drafts.set(team,draft);
+    }else{
+      platformGroups=draft.groups;
+      unitRows=draft.rows;
+      classProfiles=draft.profiles;
+      units.replaceChildren(...Array.from(platformGroups.values(),g=>g.details));
+    }
+    updateSides();
+  }
+  for(const button of sidePicker.children)button.onclick=()=>showSide(Number(button.dataset.side));
+
+  function readSide(team){
+    const draft=drafts.get(team);
+    if(!draft)return config.red_units||[];
+    try{return draft.rows.map(row=>row.getConfig()).filter(Boolean);}
+    catch(err){showSide(team);throw err;}
+  }
   let unitRows = [];
   const geometryNames = {
     point: '单点', key_point: '关键点', target_list: '点列表',
@@ -491,42 +522,6 @@
     return Boolean(spec && spec.task_types.includes(taskType));
   }
 
-  function refreshTargetTools() {
-    if (!config) return;
-    const rows = allTaskRows().filter(row => !row.pendingDelete &&
-      !(isLiveSource() && row.completed));
-    const previous = targetTask.value;
-    targetTask.replaceChildren(...rows.map(row =>
-      new Option((row.taskId.value.trim() || '未命名任务') + ' · ' + (config.task_types[row.typeNode.get()]?.label || row.typeNode.get()), row.ref)));
-    if (rows.some(row => row.ref === previous)) targetTask.value = previous;
-    updateTargetSlots();
-    refreshObservationLinks();
-  }
-
-  function updateTargetSlots() {
-    const row = taskRowByRef(targetTask.value);
-    if (!row) {
-      targetSlot.replaceChildren();
-      addTarget.disabled = true;
-      return;
-    }
-    const type = row.typeNode.get();
-    const used = new Set([...targets.children].map(item => item.slot + '|' + item.taskRef));
-    const options = Object.entries(config.target_slots || {}).filter(([name, spec]) =>
-      name !== 'hold' && spec.task_types.includes(type) &&
-      (spec.multi || !used.has(name + '|' + row.ref)));
-    targetSlot.replaceChildren(...options.map(([name, spec]) => new Option(spec.label, name)));
-    addTarget.disabled = !config.editable || options.length === 0;
-  }
-
-  function observationRows() {
-    return [...observationLibrary.children];
-  }
-
-  const librarySlotByTask = {'T-PTL': 'observation', 'T-RCN': 'tracking',
-    'T-SEC': 'intruder', 'T-ASL': 'assault'};
-  const targetRows = () => [...observationLibrary.children, ...targetLibrary.children];
-  const associationLocked = row => !config.editable || row.relayTracking || (isLiveSource() && row.completed);
   const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
   function reconGridPoints(polygon, count) {
@@ -549,13 +544,6 @@
     throw Error('区域内无法生成足够起点，请调整区域形状');
   }
 
-  function pointSegmentDistance(p, a, b) {
-    const dx = b[0] - a[0], dy = b[1] - a[1];
-    const length2 = dx * dx + dy * dy;
-    const t = length2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length2)) : 0;
-    return distance(p, [a[0] + t * dx, a[1] + t * dy]);
-  }
-
   function inside(point, polygon) {
     let result = false;
     for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
@@ -564,222 +552,6 @@
       if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) result = !result;
     }
     return result;
-  }
-
-  function pathDistance(start, goal, points, closed) {
-    if (closed && (inside(start, points) || inside(goal, points))) return 0;
-    if (!points.length) return Infinity;
-    if (points.length === 1) return pointSegmentDistance(points[0], start, goal);
-    const orientation = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
-    let best = Infinity;
-    for (let i = 0; i < points.length - (closed ? 0 : 1); i++) {
-      const a = points[i], b = points[(i + 1) % points.length];
-      if (orientation(start, goal, a) * orientation(start, goal, b) < 0 &&
-          orientation(a, b, start) * orientation(a, b, goal) < 0) return 0;
-      best = Math.min(best, pointSegmentDistance(a, start, goal), pointSegmentDistance(b, start, goal),
-        pointSegmentDistance(start, a, b), pointSegmentDistance(goal, a, b));
-    }
-    return best;
-  }
-
-  function targetMatch(task, spec, slot) {
-    const shape = task.associationShape();
-    if (!shape?.points.length) return Infinity;
-    const {points, kind} = shape;
-    const closed = ['area', 'sector', 'patrol_area', 'defense_area'].includes(kind);
-    const aim = task.aimPoint();
-    if (slot === 'hold' || slot === 'assault') return distance(spec.point, aim);
-    if (slot === 'tracking') {
-      if (kind !== 'area' || !(task.paramsNode.has('search_points') || task.paramsNode.has('search_starts'))
-          || !inside(spec.start, points) || inside(spec.goal, points)) return Infinity;
-      return distance(spec.start, aim);
-    }
-    if (slot === 'intruder') {
-      return closed && pathDistance(spec.start, spec.goal, points, closed) < 1e-6
-        ? pointSegmentDistance(aim, spec.start, spec.goal) : Infinity;
-    }
-    const window = task.associationWindow();
-    const anchor = spec.start_task_id && findTaskRow(spec.start_task_id);
-    const release = (anchor ? anchor.associationWindow().start : 0) + spec.start_s;
-    if (release >= window.end) return Infinity;
-    const scale = config.formation.meta?.cell_size_m || 1;
-    const duration = distance(spec.start, spec.goal) * scale / spec.speed_mps;
-    const at = t => {
-      const progress = duration > 0 ? Math.max(0, Math.min(1, (t - release) / duration)) : 0;
-      return spec.start.map((coordinate, index) => coordinate + progress * (spec.goal[index] - coordinate));
-    };
-    const separation = pathDistance(at(window.start), at(window.end), points, closed);
-    return separation * scale <= task.associationRadius() ? separation : Infinity;
-  }
-
-  function updateAutomaticLinks(rows, definitions) {
-    const occupied = new Set();
-    const pending = rows.filter(row => !associationLocked(row) && row.targetLinkMode.get() === 'auto');
-    for (const row of rows) {
-      if (!pending.includes(row)) for (const key of row.targetKeys) occupied.add(key);
-    }
-    const matches = [];
-    for (const row of pending) {
-      if (!row.included.checked) continue;
-      for (const target of definitions) {
-        const slot = target.librarySlot;
-        if (slot !== row.targetSlot || (slot !== 'observation' && occupied.has(target.libraryKey))) continue;
-        try {
-          const score = targetMatch(row, target.getConfig(), slot);
-          if (Number.isFinite(score)) matches.push({row, target, score});
-        } catch {
-          // Incomplete form values are checked when previewing or saving.
-        }
-      }
-    }
-    const before = new Map(pending.map(row => [row, row.targetKeys]));
-    for (const row of pending) row.targetKeys = new Set();
-    matches.sort((a, b) => a.score - b.score);
-    for (const {row, target} of matches) {
-      const slot = target.librarySlot;
-      if (slot !== 'observation' && occupied.has(target.libraryKey)) continue;
-      if (!['observation', 'intruder'].includes(slot) && row.targetKeys.size) continue;
-      row.targetKeys.add(target.libraryKey);
-      if (slot !== 'observation') occupied.add(target.libraryKey);
-    }
-    for (const row of pending) {
-      const previous = before.get(row);
-      if (row.targetKeys.size !== previous.size || [...row.targetKeys].some(key => !previous.has(key))) row.markDirty();
-    }
-  }
-
-  function refreshObservationLinks() {
-    if (!config) return;
-    const rows = allTaskRows().filter(row => !row.pendingDelete && row.targetBox);
-    const definitions = targetRows();
-    updateAutomaticLinks(rows, definitions);
-    for (const row of rows) {
-      const options = definitions.filter(target => target.librarySlot === row.targetSlot);
-      const inputs = options.map(target => {
-        const label = document.createElement('label');
-        const input = document.createElement('input');
-        input.type = 'checkbox';
-        input.checked = row.targetKeys.has(target.libraryKey);
-        const owner = ['tracking', 'intruder'].includes(row.targetSlot)
-          && rows.find(task => task !== row && task.targetKeys.has(target.libraryKey));
-        input.disabled = associationLocked(row) || Boolean(owner);
-        if (owner) label.title = '当前由 ' + owner.taskId.value.trim() + ' 驱动';
-        input.addEventListener('change', () => {
-          row.targetLinkMode.input.value = 'manual';
-          if (input.checked) {
-            if (!['observation', 'intruder'].includes(row.targetSlot)) row.targetKeys.clear();
-            row.targetKeys.add(target.libraryKey);
-          } else row.targetKeys.delete(target.libraryKey);
-          row.markDirty();
-          refreshObservationLinks();
-        });
-        label.append(input, ' ' + target.displayName() + (owner ? '（' + owner.taskId.value.trim() + '）' : ''));
-        return label;
-      });
-      row.targetBox.replaceChildren(...inputs);
-      if (row.relayTracking) row.targetBox.textContent = '本任务的跟踪目标已由接力演示配置。';
-      else if (!inputs.length) row.targetBox.textContent = '可在红方目标配置中先添加此用途的目标。';
-    }
-    for (const target of definitions) target.refresh(rows);
-    addObservation.disabled = !config.editable || observationRows().length >= 100;
-    addLibraryTarget.disabled = !config.editable || targetLibrary.children.length >= 100;
-  }
-
-  function observationCard(spec, open = false) {
-    const {row, fields, details} = plainCard(observationLibrary, spec.target_id);
-    row.classList.add('editor-target-row');
-    row.libraryKey = 'observation-' + (++rowSeq);
-    row.librarySlot = 'observation';
-    const id = textRow('目标编号', spec.target_id);
-    id.input.readOnly = !open;
-    const start = paramRow('start', spec.start, {kind: 'point', label: '起点坐标'});
-    const goal = paramRow('goal', spec.goal, {kind: 'point', label: '终点坐标'});
-    const speed = numberRow('移动速度（米/秒）', spec.speed_mps);
-    const release = numberRow('出场时间或延时（秒）', spec.start_s ?? 0);
-    const clock = selectRow('出场计时', '', {'': '从仿真开始计时'});
-    const summary = details.querySelector('summary');
-    const usedBy = document.createElement('p');
-    usedBy.className = 'editor-target-note';
-    const remove = button('删除观察目标', 'text-button');
-    let initialAnchor = spec.start_task_id;
-    fields.append(id.el, start.el, goal.el, speed.el, clock.el, release.el, usedBy, remove);
-    row.displayName = () => id.get().trim() || '未命名目标';
-    row.refresh = rows => {
-      const patrols = rows.filter(task => task.targetSlot === 'observation');
-      const linked = patrols.filter(task => task.targetKeys.has(row.libraryKey));
-      const names = linked.map(task => task.taskId.value.trim()).filter(Boolean);
-      const previous = clock.input.value;
-      const previousLabel = clock.input.selectedOptions[0]?.textContent;
-      const anchor = patrols.find(task => initialAnchor && task.taskId.value.trim() === initialAnchor);
-      clock.input.replaceChildren(new Option('从仿真开始计时', ''),
-        ...patrols.map(task => new Option(task.taskId.value.trim() + ' 开始执行后', task.ref)));
-      if (previous && !patrols.some(task => task.ref === previous)) {
-        clock.input.add(new Option(previousLabel?.replace(/（不可用）$/, '') + '（不可用）', previous));
-      }
-      clock.input.value = anchor?.ref || previous;
-      if (anchor) initialAnchor = undefined;
-      summary.textContent = row.displayName() + ' · ' + (names.length ? names.join('、') : '未关联任务');
-      usedBy.textContent = names.length
-        ? '改动会应用到关联任务 ' + names.join('、') + '。解除全部关联后可删除。'
-        : '该目标可随本轮演示保存，之后再关联到巡逻任务。';
-      remove.disabled = !config.editable || linked.length > 0;
-    };
-    fields.addEventListener('change', refreshObservationLinks);
-    remove.onclick = () => {
-      if (remove.disabled) return;
-      row.remove();
-      refreshObservationLinks();
-    };
-    row.getConfig = () => {
-      const target = {target_id: id.get().trim(), start: start.get(), goal: goal.get(),
-        speed_mps: speed.get(), start_s: release.get()};
-      const anchor = taskRowByRef(clock.get()) || (initialAnchor && findTaskRow(initialAnchor));
-      if (clock.get() && (!anchor || anchor.pendingDelete || anchor.typeNode.get() !== 'T-PTL')) {
-        throw Error(row.displayName() + ' 的出场触发任务已不可用，请重新选择出场计时。');
-      }
-      if (anchor) target.start_task_id = anchor.taskId.value.trim();
-      return target;
-    };
-    if (!config.editable) {
-      for (const input of fields.querySelectorAll('input, select, button')) input.disabled = true;
-    }
-    details.open = open;
-    return row;
-  }
-
-  function libraryTargetCard(entry, open = false) {
-    const {row, fields, details} = plainCard(targetLibrary, entry.target_id);
-    const spec = slotSpec(entry.slot);
-    row.classList.add('editor-target-row');
-    row.libraryKey = 'target-' + (++rowSeq);
-    row.librarySlot = entry.slot;
-    const nodes = new Map(spec.fields.map(field => [field.key,
-      paramRow(field.key, entry[field.key] ?? spec.defaults[field.key], {kind: field.kind, label: field.label})]));
-    const id = nodes.get('target_id');
-    id.el.querySelector('input').readOnly = !open;
-    row.displayName = () => id.get().trim() || '未命名目标';
-    const note = document.createElement('p');
-    note.className = 'editor-target-note';
-    const remove = button('删除目标', 'text-button');
-    const summary = details.querySelector('summary');
-    fields.append(...[...nodes.values()].map(node => node.el), note, remove);
-    row.getConfig = () => ({...entry, ...Object.fromEntries([...nodes].map(([key, node]) => [key, node.get()])),
-      target_id: id.get().trim()});
-    row.refresh = rows => {
-      const linked = rows.filter(task => task.targetKeys.has(row.libraryKey));
-      const names = linked.map(task => task.taskId.value.trim()).join('、');
-      summary.textContent = row.displayName() + ' · ' + spec.label + ' · ' + (names || '未关联任务');
-      note.textContent = names ? '关联任务 ' + names + '。解除关联后可删除。' : spec.help;
-      remove.disabled = !config.editable || linked.length > 0;
-    };
-    remove.onclick = () => {
-      row.remove();
-      refreshObservationLinks();
-    };
-    fields.addEventListener('change', refreshObservationLinks);
-    if (!config.editable) for (const input of fields.querySelectorAll('input, select, button')) input.disabled = true;
-    details.open = open;
-    return row;
   }
 
   function loadTaskTargets(data) {
@@ -793,8 +565,8 @@
     const base = {tracking: 'RCN-TGT', observation: 'PTL-TGT', relay: 'RELAY-TGT',
       intruder: 'IN', assault: 'ASL-TGT', hold: 'HLD-PT'}[slot] || 'TGT';
     let n = index + 1;
-    const ids = new Set([...targetRows().map(row => row.displayName()),
-      ...[...targets.children].map(row => row.targetId?.value.trim())]);
+    const ids = new Set([
+      ...targetCards().map(row => row.targetId?.value.trim())]);
     while (ids.has(base + '-' + n)) n++;
     return base + '-' + n;
   }
@@ -804,7 +576,7 @@
     if (!spec) return null;
     const locked = !config.editable || (isLiveSource() && taskRow?.completed);
     const titleId = entry.target_id || '新目标';
-    const {row, fields, details} = plainCard(targets,
+    const {row, fields, details} = plainCard(taskRow.legacy,
       titleId + ' · ' + spec.label + ' · ' + (entry.task_id || taskRow?.taskId.value.trim() || ''));
     row.className += ' editor-target-row';
     row.targetRef = taskRow?.ref || entry.taskRef;
@@ -862,7 +634,7 @@
         } else {
           updateTitle();
         }
-        updateTargetSlots();
+
       };
       actions.append(remove);
       row.append(actions);
@@ -889,32 +661,8 @@
     return row;
   }
 
-  function addTargetFor(taskRow) {
-    const slot = targetSlot.value;
-    const spec = slotSpec(slot);
-    if (!spec || !taskRow) return;
-    const base = taskRow.aimPoint();
-    const entry = {slot, task_id: taskRow.taskId.value.trim(), ...clone(spec.defaults || {})};
-    for (const field of spec.fields) {
-      if (field.kind === 'point') {
-        entry[field.key] = field.key === 'goal' ? [base[0] + 20, base[1]] : base;
-      }
-    }
-    entry.target_id = nextTargetId(slot, targets.children.length);
-    if (slot === 'assault') {
-      entry.kind = taskRow.geometryKind();
-      entry.point = base;
-    }
-    const row = targetCard(entry, taskRow);
-    if (row) {
-      row.open = true;
-      row.scrollIntoView({block: 'nearest'});
-    }
-    updateTargetSlots();
-  }
-
   function syncTargets() {
-    for (const row of [...targets.children]) {
+    for (const row of targetCards()) {
       const taskRow = taskRowByRef(row.targetRef);
       if (!taskRow || taskRow.pendingDelete || !slotAllowed(row.slot, taskRow.typeNode.get())) {
         row.remove();
@@ -922,13 +670,13 @@
     }
     for (const taskRow of allTaskRows()) {
       if (taskRow.typeNode.get() !== 'T-ASL' || taskRow.pendingDelete) continue;
-      if (![...targets.children].some(row => row.slot === 'assault' && row.targetRef === taskRow.ref)) {
+      if (!targetCards().some(row => row.slot === 'assault' && row.targetRef === taskRow.ref)) {
         const base = taskRow.aimPoint();
         targetCard({slot: 'assault', task_id: taskRow.taskId.value.trim(), kind: taskRow.geometryKind(),
           target_id: '', object_label: '', point: base}, taskRow);
       }
     }
-    refreshTargetTools();
+    window.DualTeamEditor.refresh();
   }
 
   function sensorRadius(value, initialMode) {
@@ -1042,7 +790,7 @@
     const areas = new Set(['area', 'patrol_area', 'defense_area', 'sector']);
     const obstacles = (formation.constraints || []).filter(zone => zone.type === 'no_go')
       .map(zone => zone.area?.polygon || zone.area).filter(points => points?.length);
-    const shapes = allTaskRows().filter(other => other === row ||
+    const shapes = allTaskRows().filter(other => other.sceneSide!==2 || other.sceneActive).filter(other => other === row ||
       (other.included.checked && !other.pendingDelete && !other.completed))
       .map(other => ({...other.mapShape?.(), current: other === row}))
       .filter(shape => shape.points?.length);
@@ -1052,7 +800,8 @@
         return unit?.status === 'READY' ? [[unit.position.x, unit.position.y]] : [];
       } catch { return []; }
     });
-    const points = shapes.flatMap(shape => shape.points).concat(poses);
+    const opponents = window.DualTeamEditor?.locations() || [];
+    const points = shapes.flatMap(shape => shape.points).concat(poses, opponents.map(r=>r.point));
     if (!points.length) return;
     const xs = points.map(([x]) => x), ys = points.map(([, y]) => y);
     const extent = editorMap?.bounds || formation.meta?.map_scene_bounds || formation.meta?.scene_bounds ||
@@ -1114,14 +863,11 @@
     } catch { /* Incomplete radii are validated when previewing or saving. */ }
     try{for(const zone of window.ThreatEditor?.get()||[])draw(zone.area?.polygon||zone.area,true,'#b43b50','#b43b5024');}catch{}
     for (const pose of poses) draw([pose], false, '#527bb0', '#dbe9fd');
-    for (const target of targetRows().filter(item => row.targetKeys?.has(item.libraryKey))) {
-      try {
-        const spec = target.getConfig();
-        if (spec.start) draw([spec.start, spec.goal], false, '#a8442f', null);
-        draw([spec.start || spec.point], false, '#a8442f', '#fff');
-      } catch {
-        // The editor validates partially entered coordinates on preview/save.
-      }
+    for (const {id,point} of opponents) {
+      draw([point], false, '#ae3f48', '#f8d7dc');
+      const [x,y] = project(point);
+      context.fillStyle='#953641';
+      context.fillText(String(id), x+5, y-5);
     }
     for (const shape of [...shapes.filter(shape => !shape.current), ...shapes.filter(shape => shape.current)]) {
       context.lineWidth = shape.current ? 2.5 : 1.5;
@@ -1160,7 +906,7 @@
     const hint = document.createElement('p');
     hint.className = 'editor-hint';
     hint.textContent = (fresh ? '已载入' + template.label + '演示模板。' : '') +
-      '滚轮缩放、拖动平移；绿色为当前任务，棕色为已有任务，灰色为障碍，蓝点为可纳入的平台。感知圈以任务首个点为中心示意半径，编辑数值后同步更新；运行时圆心跟随平台。';
+      '滚轮缩放、拖动平移；绿色为当前任务，棕色为已有任务，灰色为障碍，蓝点为蓝方平台，红点为红方平台。感知圈以任务首个点为中心示意半径，编辑数值后同步更新；运行时圆心跟随平台。';
     const actions = document.createElement('div');
     actions.className = 'patrol-actions';
     const recommend = button('推荐任务位置', 'button');
@@ -1173,6 +919,8 @@
     const reset = button('还原席位默认分配', 'button');
     const cancel = button('取消等待', 'button');
     cancel.hidden = true;
+    trial.classList.add('slot-action');
+    reset.classList.add('slot-action');
     actions.append(recommend, place, trial, repairStarts, reset, cancel);
     const status = document.createElement('p');
     status.className = 'patrol-status';
@@ -1256,7 +1004,12 @@
       }, 30000);
       show('正在试算，可继续编辑或取消等待；全图试算可能耗时较长。');
       try {
-        const {selectedTasks, selectedUnits, selectedTargets, observationTargets, libraryTargets} = collectDraft();
+        const {selectedTasks, selectedUnits, selectedTargets, configs} = collectDraft();
+        const meta = {...config.formation.meta};
+        if(row.sceneActive){
+          const ownCard = configs.filter(item=>item.row===row);
+          meta.dual_team = window.DualTeamEditor.collect(selectedUnits, ownCard).spec;
+        }else delete meta.dual_team;
         const selectedIds = new Set(allTaskRows().filter(item => item.included.checked || item.completed)
           .filter(item => !item.pendingDelete).map(item => item.taskId.value.trim()));
         const taskId = row.taskId.value.trim();
@@ -1277,7 +1030,7 @@
               repair_recon_starts: repairReconStarts} : {}),
             max_ticks: Number($('#editor-ticks').value) || config.max_ticks,
             message: {...config.message, tasks: included},
-            formation: {...config.formation, constraints:currentConstraints(), formation: {...config.formation.formation, units: selectedUnits}},
+            formation: {...config.formation, meta, constraints:currentConstraints(), formation: {...config.formation.formation, units: selectedUnits}},
             targets: selectedTargets.filter(target => selectedIds.has(target.task_id))})
         });
         if (id !== requestId || !row.isConnected) return;
@@ -1337,7 +1090,7 @@
     }};
   }
 
-  function taskCard(task, completed = false, fresh = false) {
+  function taskCard(task, completed = false, fresh = false, side) {
     const types = Object.fromEntries(Object.entries(config.task_types)
       .map(([key, template]) => [key, template.label]));
     const template = config.task_types[task.task_type] || {};
@@ -1473,16 +1226,35 @@
       geometryBox.hidden = true;
       fields.append(Object.assign(document.createElement('p'), {
         className: 'editor-target-note wide',
-        textContent: '突击目标点在“红方目标配置”中设定；任务仍按该点规划与执行。'
+        textContent: '双边模式随关联平台更新目标，单边模式沿用任务目标点。'
       }));
     } else {
       fields.append(geometryType.el);
       advancedFields.append(geometryBox);
     }
-    fields.append(advanced);
+    row.legacy = document.createElement('div');
+    row.legacy.className = 'wide task-legacy';
+    fields.append(row.legacy,advanced);
+    window.DualTeamEditor.attach(row, fields, task, side);
+    const areaScene = ['T-SEC','T-HLD'].includes(task.task_type);
+    row.toggleBinding = active => {
+      row.legacy.hidden = active;
+      row.sceneActive = active;
+      if (isAssault() || areaScene) {
+        duration.el.hidden = active && isAssault();
+        for (const [key,node] of rendered) node.el.hidden = active && key!=='sensor_radius_by_class_m';
+        if (active) optional.hidden = true;
+        else renderOptional();
+      }
+      for (const node of [min.el,max.el,...fields.querySelectorAll('fieldset.editor-fields')]) node.hidden=active;
+      if (tools) {
+        for (const el of tools.box.querySelectorAll('.patrol-slots,.slot-action')) el.hidden=active;
+        tools.box.hidden = active && isAssault();
+      }
+    };
 
     const excluded = new Set(['sensor_radius_m', 'tracking_target', 'observation_target', 'observation_target_ids', 'target_library_ids', 'relay_target',
-      'intruders', 'duration_s', 'hold_duration_s','objective_weights','objective']);
+      'intruders', 'post_radius_m','air_offset_m','ground_inset_m','duration_s', 'hold_duration_s','objective_weights','objective']);
     const inheritedPins = ['start_units', 'air_unit', 'scout_unit', 'assessor_unit'];
     const isExcluded = key => excluded.has(key) || key.startsWith('_') || inheritedPins.includes(key) ||
       (patrol && geometryType.get() === 'route' && ['follow_boundary', 'checkpoints'].includes(key)) ||
@@ -1563,7 +1335,7 @@
     }
     function syncSearchPoints(force = false) {
       if (task.task_type !== 'T-RCN' || !rendered.has('search_points') || geometryType.get() !== 'area') return;
-      const count = min.get();
+      const count = row.sceneActive ? row.getScene().members.length : min.get();
       if (!Number.isInteger(count) || count < 1 || count > 50) return;
       if (!automaticSearchPoints) {
         // Saved generated runs can predate the auto marker. Resize their
@@ -1601,13 +1373,13 @@
     };
     row.mapShape = () => {
       try {
-        if (['assault', 'hold'].includes(row.targetSlot)) {
-          const linked = targetRows().find(target => row.targetKeys.has(target.libraryKey));
-          if (linked) return {id: id.get(), kind: 'point', points: [linked.getConfig().point]};
-        }
         const kind = geometryType.get();
+        if (isAssault() && row.sceneActive) {
+          const target = window.DualTeamEditor.locations(3-row.sceneSide).find(r=>r.id===row.getScene().targets[0]);
+          return target ? {id:id.get(),kind:'point',points:[target.point]} : null;
+        }
         if (isAssault()) {
-          const targetRow = [...targets.children].find(item => item.targetRef === row.ref && item.slot === 'assault');
+          const targetRow = targetCards().find(item => item.targetRef === row.ref && item.slot === 'assault');
           const point = targetRow?.getConfig()?.point;
           if (point) return {id: id.get(), kind: 'point', points: [point]};
         }
@@ -1621,13 +1393,13 @@
         (types[type.get()] || type.get()) + (completed ? ' · 已完成' : '');
     }
     id.input.addEventListener('input', () => {
-      updateTitle();
-      refreshObservationLinks();
+      updateTitle(); window.DualTeamEditor.refresh();
     });
     updateTitle();
     type.input.addEventListener('change', () => {
-      const nextCard = createTaskDraft(id.get(), type.get(), deps.get(),taskObjective.get());
+      const nextCard = createTaskDraft(id.get(), type.get(), deps.get(),taskObjective.get(),row.sceneSide);
       const nextRow = nextCard.parentElement;
+      if(row.sceneActive)nextRow.copyMembers(row.getScene());
       nextRow.originalTaskId = row.originalTaskId;
       nextRow.included.checked = enabled.checked;
       row.replaceWith(nextRow);
@@ -1666,7 +1438,7 @@
     if (config.editable && !completed) {
       tools = taskTools(row, pins, result => {
         const [kind, points] = Object.entries(result.target).find(([key]) => key in geometryNames);
-        if (!(['hold', 'assault'].includes(row.targetSlot) && row.targetKeys.size)) setGeometry(kind, points);
+        setGeometry(kind, points);
         for (const [key, value] of Object.entries(result.geometry_params)) {
           const node = rendered.get(key);
           if (!node) continue;
@@ -1686,11 +1458,10 @@
           dirty = true;
         }
         for (const moved of result.targets) {
-          const targetRow = [...targets.children].find(item => item.targetRef === row.ref &&
+          const targetRow = targetCards().find(item => item.targetRef === row.ref &&
             item.slot === moved.slot && item.targetId?.value.trim() === moved.target_id);
           targetRow?.applyMapPoints(moved);
         }
-        refreshObservationLinks();
       }, fresh, template);
       fields.insertBefore(tools.box, advanced);
       row.refreshPlatformPreview = () => {
@@ -1720,7 +1491,6 @@
       tools?.invalidate();
       if (e.target === min.input) tools?.renderSlots();
       tools?.repaint();
-      if (event === 'change' && !e.target.closest('.editor-observation-links')) refreshObservationLinks();
     });
     row.getConfig = () => {
       if (row.pendingDelete || (!isLive && !enabled.checked)) return null;
@@ -1732,7 +1502,11 @@
           .filter(([key]) => redKeys.includes(key) ||
             ['sensor_radius_m', 'enforce_platform_profiles', 'enforce_flight_envelope','wait_for_all_arrivals','air_search_orbit_radius_m','air_search_speed_mps'].includes(key) ||
             (key.startsWith('_') && key !== '_slot_units')));
-        for (const [key, node] of rendered) params[key] = node.get();
+        for (const [key, node] of rendered) {
+          if (key==='sensor_radius_by_class_m' || !row.sceneActive || (!isAssault() && !areaScene)) {
+            params[key] = node.get();
+          }
+        }
         params.sensor_radius_mode = rendered.get('sensor_radius_by_class_m').mode();
         if (params.sensor_radius_mode === 'inherit') {
           delete params.sensor_radius_by_class_m;
@@ -1752,7 +1526,7 @@
           }
         }
         params.objective=taskObjective.get();
-        if(mixControls.size){
+        if(!row.sceneActive && mixControls.size){
           const values=[...mixControls].map(([k,c])=>[k,c.get()]);
           if(values.some(([,n])=>!Number.isInteger(n)||n<0))throw Error('各类平台数量须为非负整数');
           const counts=Object.fromEntries(values.filter(([,n])=>n>0));
@@ -1770,7 +1544,7 @@
             }
           }
         }
-        params[durationKey] = duration.get();
+        if (!row.sceneActive || !isAssault()) params[durationKey] = duration.get();
         if (hasHoldDuration && 'duration_s' in task.params && 'hold_duration_s' in task.params) {
           params.duration_s = params.hold_duration_s;
         }
@@ -1814,8 +1588,8 @@
   };
 
   function loadPlatformGroups(platforms) {
-    window.WorkbenchPlatforms.register(platforms,config.formation.formation.team_id||1);
-    classProfiles=config.platform_profiles || state.catalog?.platform_profiles || classProfiles;
+    if(mode!=='fleet')window.WorkbenchPlatforms.register(platforms,config.formation.formation.team_id||1);
+    classProfiles=(side===2 ? config.red_profiles : config.platform_profiles) || state.catalog?.platform_profiles || config.platform_profiles;
     if (!classProfiles.UGV) throw Error('缺少统一平台参数，请重新启动工作台服务');
     const groups = [];
     unitRows = [];
@@ -1861,7 +1635,7 @@
       const entries=classProfiles[cls].parameters||[];
       const linked=new Map();
       config.formation.meta||={};config.formation.meta.platform_parameter_overrides||={};
-      const overrides=config.formation.meta.platform_parameter_overrides;
+      const overrides=side===2 ? (config.red_overrides||={}) : config.formation.meta.platform_parameter_overrides;
       let parameterGroup='';
       for(const entry of entries){
         if(entry.group&&entry.group!==parameterGroup){const row=document.createElement('tr'),cell=document.createElement('th');cell.colSpan=3;cell.textContent=entry.group;row.append(cell);table.append(row);parameterGroup=entry.group;}
@@ -1906,6 +1680,7 @@
   }
 
   function updatePlatformGroup(cls) {
+    updateSides();
     const {details, rows, count, empty, enable, disable} = platformGroups.get(cls);
     const active = [...rows.children].filter(row => !row.pendingDelete);
     const editable = active.filter(row => !row.statusNode.disabled);
@@ -1928,6 +1703,10 @@
   }
 
   function refreshPlatformPreviews() {
+    if(mode==='fleet'){updateSides();return;}
+    try {
+      window.DualTeamEditor.syncUnits(unitRows.map(r=>r.getConfig()).filter(Boolean));
+    } catch { /* 修改中的坐标在提交时统一校验 */ }
     for (const row of allTaskRows()) row.refreshPlatformPreview?.();
   }
   window.addEventListener('workbench-editor-map', () => {
@@ -1947,6 +1726,7 @@
   function unitCard(unit, fresh = false, batch = false) {
     const isLive = isLiveSource();
     const cls = unit.platform_class;
+    const team = mode==='fleet' ? side : (unit.team_id??config.formation.formation.team_id??1);
     const {row, enabled, fields, details} = card(platformGroups.get(cls).rows, '', true);
     const availability = document.createElement('label');
     availability.className = 'editor-platform-availability';
@@ -1969,6 +1749,7 @@
     const ue5Id = numberRow('UE5 CarID', unit._ue5_car_id ?? null);
     Object.assign(ue5Id.input, {min:'1', max:'2147483647', step:'1',
       placeholder:'沿用 UE5 发布映射', title:'仅用于 UE5。此处填写的编号优先，清空后恢复发布映射。'});
+    ue5Id.el.hidden=team===2;
     fields.append(displayId.el, ue5Id.el);
     const platform = selectRow('平台类别', unit.platform_class, classNames);
     const type = textRow('平台类型字段（platform_type）', unit.platform_type ?? '');
@@ -2027,7 +1808,8 @@
     let dirty = false;
     const updateTitle = () => {
       const unitId = window.WorkbenchPlatforms.label({unit_id: id.input.value.trim(),
-        robot_id: robot.input.value, platform_class: platform.get(),team_id:unit.team_id??config.formation.formation.team_id??1});
+        robot_id:robot.input.value, platform_class:platform.get(),team_id:team,
+        car_id:team*100+Number(robot.input.value)});
       displayId.input.value = unitId;
       details.querySelector('summary').textContent =
         unitId + ' · ' + (row.pendingDelete ? '待删除' : statuses[status.get()]);
@@ -2147,7 +1929,9 @@
             max_accel_mps2: maxAccel.get(),
             max_yaw_rate_rad_s: maxYaw.get(), min_turn_radius_m: turnRadius.get(),
             max_climb_rate_mps: climbRate.get(), max_altitude_m: ceiling.get()}};
-        delete value.motion; delete value.payload_kg;
+        delete value.motion;
+        if(team===2 || unit.car_id!=null) value.car_id=team*100+value.robot_id;
+        if(team===2)Object.assign(value,{team_id:2,unit_id:'red:'+value.car_id});
         if (ue5Id.input.validity.badInput || !ue5Id.input.validity.valid)
           throw Error('UE5 CarID 须为 1 至 2147483647 的整数');
         if (ue5Id.input.value === '') delete value._ue5_car_id;
@@ -2155,7 +1939,10 @@
         if (type.input.value.trim()) value.platform_type = type.input.value.trim();
         else delete value.platform_type;
         for (const [key, node] of extras) value[key] = node.get();
-        if (platform.get() !== unit.platform_class) delete value.capabilities;
+        if (platform.get() !== unit.platform_class) {
+          delete value.capabilities;
+          delete value.payload_kg;
+        }
         return value;
       } catch (err) {
         if (revealError) {
@@ -2205,16 +1992,16 @@
     const token = ++loadToken;
     const id = mode==='edit' && ['run','initial'].includes(source.value) ? state.run?.id : null;
     config = null;
+    drafts.clear();
+    side=1;
+    platformGroups=new Map();
     cancelPreviewWaits();
     tasks.replaceChildren();
     units.replaceChildren();
     platformGroups.clear();
     unitRows = [];
-    targets.replaceChildren();
-    observationLibrary.replaceChildren();
-    targetLibrary.replaceChildren();
     submit.disabled = addTask.disabled = addUnit.disabled = newUnitClass.disabled =
-      addTarget.disabled = addObservation.disabled = addLibraryTarget.disabled = newType.disabled = true;
+      newType.disabled = true;
     note.textContent = '正在读取配置…';
     showError('');
     try {
@@ -2224,11 +2011,16 @@
         : clone(window.InitialState.current().config);
       if (token !== loadToken) return;
       config = data;
+      window.DualTeamEditor.load(config, mode !== 'fleet' && source.value !== 'run' && config.editable, active => {
+        liveCheckbox.disabled = active;
+        if (active) liveCheckbox.checked = false;
+        compareButton.hidden = active || mode === 'fleet';
+      });
       syncObjectiveFromConfig();
       if(mode==='fleet'){
-        loadPlatformGroups(data.formation.formation.units);
+        showSide(1);
         submit.disabled=addUnit.disabled=newUnitClass.disabled=false;
-        note.textContent='保存修改会更新当前配置。要保留原配置，请选择“另存为”。';
+        note.textContent='切换阵营保留当前编辑。保存时同时更新红蓝双方，要保留原配置可选择“另存为”。';
         return;
       }
       window.ThreatEditor?.load(data,data.editable);
@@ -2243,7 +2035,7 @@
         classProfiles=data.platform_profiles||state.catalog?.platform_profiles||classProfiles;
         unitRows=fleet.units.map(unit=>({getConfig:()=>unit}));
       }else loadPlatformGroups(data.formation.formation.units);
-      refreshTargetTools();
+      window.DualTeamEditor.refresh();
       submit.disabled = addTask.disabled = addUnit.disabled = newUnitClass.disabled = !data.editable;
       const defaultTicks = {interop_asl: 900, interop_containment: 1200, interop_hold: 900};
       $('#editor-ticks').value = data.max_ticks || defaultTicks[data.preset] || 600;
@@ -2290,17 +2082,23 @@
     dialog.dataset.mode=mode;
     $('#editor-title').textContent=fleet?'初始平台配置':fresh?'新建运行':'编辑配置';
     $('#editor-title + p').textContent=fresh?window.InitialState.description():'选择起始状态，调整任务和平台。';
-    source.disabled=false;
-    source.value=fresh?'':'run';
+    const dualHistory = !fresh && Boolean(state.run?.report?.dual_team);
+    source.querySelector('option[value="initial"]').hidden = !dualHistory;
+    source.querySelector('option[value="run"]').disabled = dualHistory;
+    source.disabled=dualHistory;
+    source.value=fresh?'':dualHistory?'initial':'run';
+    window.DualTeamEditor.load(null, false);
+    liveCheckbox.disabled=false;
     dialog.scrollTop=0;
     source.closest('label').hidden=fresh;
     liveSetting.hidden=mode!=='new';
     saveAs.hidden=!fleet;
+    sidePicker.hidden=!fleet;
     profileName.value='';
     setSaveAs(false);
     units.closest('section').hidden=mode==='new';
     tasks.closest('section').hidden=fleet;
-    $('.editor-targets-section').hidden=fleet;
+
     $('#threat-editor').hidden=fleet;
     if(fleet)$('#threat-editor').querySelectorAll('input,select').forEach(el=>el.disabled=true);
     $('#editor-timing').hidden=fleet;
@@ -2334,10 +2132,9 @@
         submit.textContent = config.editable ? '应用并继续规划' : '继续演示';
         showError('');
         tasks.replaceChildren();
-        targets.replaceChildren();
         loadTaskTargets(config);
         loadPlatformGroups(config.formation.formation.units);
-        refreshTargetTools();
+        window.DualTeamEditor.refresh();
         submit.disabled = false;
         addTask.disabled = addUnit.disabled = newUnitClass.disabled = !config.editable;
         dialog.showModal();
@@ -2365,7 +2162,7 @@
     pausedId = null;
     liveCommand(id, {action: 'resume'}).catch(err => toast(err.message));
   });
-  function createTaskDraft(taskId, type, dependsOn = [], objective = taskObjectiveValue(config.objective)) {
+  function createTaskDraft(taskId, type, dependsOn = [], objective = taskObjectiveValue(config.objective), side = window.DualTeamEditor.team()) {
     const template = config.task_types[type];
     const isLive = isLiveSource();
     const start = isLive ? config.sim_s + 1 : 0;
@@ -2383,7 +2180,7 @@
       delete draft.params.observation_target;
     }
     draft.window = {start_s: start, end_s: end};
-    const card = taskCard(draft, false, true);
+    const card = taskCard(draft, false, true, side);
     for (const target of template.demo_targets) {
       if (target.slot === 'observation') continue;
       targetCard({...clone(target), task_id: taskId,
@@ -2418,80 +2215,17 @@
     updatePlatformGroup(cls);
     refreshPlatformPreviews();
   };
-  targetTask.addEventListener('change', updateTargetSlots);
-  addTarget.onclick = () => addTargetFor(taskRowByRef(targetTask.value));
-  addObservation.onclick = () => {
-    const ids = [...targetRows().map(row => row.displayName()),
-      ...[...targets.children].map(row => row.targetId?.value.trim())];
-    let index = 1n;
-    for (const id of ids) {
-      const match = id?.match(/^OBS-([0-9]+)$/);
-      if (!match) continue;
-      const number = BigInt(match[1]);
-      if (number >= index) index = number + 1n;
-    }
-    const patrol = allTaskRows().find(row => row.targetSlot === 'observation' &&
-      !row.completed && !row.pendingDelete && row.included.checked);
-    const base = config.message.tasks.find(task => task.task_type === 'T-PTL')?.target.patrol_area;
-    const points = base?.polygon || base;
-    const start = patrol?.aimPoint() || (points?.length ? [0, 1].map(axis =>
-      points.reduce((sum, point) => sum + point[axis], 0) / points.length) : [0, 0]);
-    const goal = [start[0] + 20, start[1]];
-    observationCard({target_id: 'OBS-' + index, start, goal, speed_mps: 2,
-      start_s: isLiveSource() ? config.sim_s + 1 : 0}, true);
-    refreshObservationLinks();
-  };
-  addLibraryTarget.onclick = () => {
-    const slot = librarySlot.value;
-    const spec = slotSpec(slot);
-    const task = allTaskRows().find(row => row.targetSlot === slot &&
-      !row.completed && !row.pendingDelete && row.included.checked);
-    const template = config.task_types[spec.task_types[0]];
-    const example = template.demo_targets.find(target => target.slot === slot);
-    const entry = {slot, ...clone(spec.defaults), target_id: nextTargetId(slot, 0)};
-    for (const field of spec.fields) {
-      if (field.key !== 'target_id' && example?.[field.key] != null) entry[field.key] = clone(example[field.key]);
-    }
-    const raw = Object.values(template.demo.target)[0];
-    const sample = raw?.polygon || (Array.isArray(raw?.[0]) ? raw : [raw]);
-    const shape = task?.associationShape()?.points || sample;
-    const base = task?.aimPoint() || shape[0];
-    if (slot === 'hold' || slot === 'assault') {
-      entry.point = task ? base : entry.point || base;
-    } else if (task || !entry.start || !entry.goal) {
-      const outerX = Math.max(base[0], ...shape.map(point => point[0])) + 15;
-      const outer = [outerX, base[1]];
-      entry.start = slot === 'tracking' ? base : outer;
-      entry.goal = slot === 'tracking' ? outer : base;
-    }
-    libraryTargetCard(entry, true);
-    refreshObservationLinks();
-  };
   function currentConstraints(){return [...(config.formation.constraints||[]).filter(zone=>zone.type!=='threat'),...window.ThreatEditor.get()];}
   function collectDraft() {
     const rows = [...tasks.children];
-    const definitions = observationRows();
-    const observationTargets = definitions.map(row => row.getConfig());
-    const libraryRows = [...targetLibrary.children];
-    const libraryTargets = libraryRows.map(row => row.getConfig());
-    const idsByKey = new Map([...definitions, ...libraryRows].map(row => [row.libraryKey, row.displayName()]));
-    const configs = rows.map(row => {
+    const configs = rows.filter(row => row.sceneSide !== 2 || row.sceneActive).map(row => {
       let task = row.getConfig();
-      if (task && row.targetKeys) {
-        const params = {...task.params};
-        const field = row.targetSlot === 'observation' ? 'observation_target_ids' : 'target_library_ids';
-        delete params[field];
-        if (row.targetKeys.size) params[field] = [...row.targetKeys].map(key => idsByKey.get(key));
-        if (row.targetKeys.size || row.targetLinkMode.get() === 'manual' || '_target_link_mode' in params) {
-          params._target_link_mode = row.targetLinkMode.get();
-        }
-        task = {...task, params};
-      }
+      if(task) task=window.DualTeamEditor.prepareTask(row,task);
       return {row, task};
     }).filter(item => item.task);
     const selectedTasks = configs.map(item => item.task);
     const idByRef = new Map(configs.map(({row, task}) => [row.ref, task.task_id]));
-    const selectedTargets = [...targets.children]
+    const selectedTargets = targetCards().filter(row => !row.closest(".task-legacy[hidden]"))
       .map(row => row.getConfig()).filter(Boolean)
       .map(target => ({...target, task_id: idByRef.get(target.taskRef) ?? target.taskRef}))
       .filter(target => selectedTasks.some(task => task.task_id === target.task_id))
@@ -2505,7 +2239,7 @@
         assignedIds.get(id) + ' 和 ' + window.WorkbenchPlatforms.label(unit));
       assignedIds.set(id, window.WorkbenchPlatforms.label(unit));
     }
-    return {rows, configs, selectedTasks, selectedTargets, selectedUnits, observationTargets, libraryTargets};
+    return {rows, configs, selectedTasks, selectedTargets, selectedUnits};
   }
   function syncObjectiveFromConfig(){
     const raw=config.request?.objective||config.objective||'makespan';
@@ -2546,10 +2280,10 @@
     try {
       cancelPreviewWaits();
       if(mode==='fleet'){
-        const selected=unitRows.map(row=>row.getConfig()).filter(Boolean);
+        const selected=readSide(1),red=readSide(2);
         const name=profileName.required?profileName.value.trim():null;
         if(name==='')throw Error('请输入新配置名称');
-        await window.InitialState.save(name,selected,config.formation.meta?.platform_parameter_overrides||{});
+        await window.InitialState.save(name,selected,config.formation.meta?.platform_parameter_overrides||{},red,config.red_overrides||{});
         dialog.close();
         toast(name===null?'已保存当前平台配置':'已另存并使用新配置');
         return;
@@ -2572,13 +2306,19 @@
       if(source.value==='run'){
         payload={replay_edit:{source_run:config.run_id,sim_s:config.sim_s,snapshot_token:config.snapshot_token,...changes}};
       } else {
+        const dual = window.DualTeamEditor.collect(selectedUnits, configs);
+        if (dual.spec) {
+          for (let i=selectedTargets.length-1; i>=0; --i) {
+            if (dual.spec.bindings[selectedTargets[i].task_id]?.members.length) selectedTargets.splice(i,1);
+          }
+        }
         const request=window.BrowserIntegration.request({scenario:config.preset,planner:'interop',mode:'normal',
           map_id:config.request.map_id,live:mode==='new'&&liveCheckbox.checked,
           objective:$('#config-objective').value||config.objective||'makespan',
           max_ticks:Math.min(7200, Math.max(Number($('#editor-ticks').value),
             ...selectedTasks.map(task=>Math.ceil(task.window?.end_s||0)))),motion:'real',avoid:true,behavior:true});
         payload={...request,randomize_tasks:false,reseed_on_run:false,
-          edit:{platform_parameter_overrides:config.formation.meta?.platform_parameter_overrides||{},source_run:source.value==='initial'?config.run_id:null,message:config.message,formation:config.formation,tasks:selectedTasks,units:selectedUnits,targets:selectedTargets,threats:window.ThreatEditor.get()}};
+          edit:{platform_parameter_overrides:config.formation.meta?.platform_parameter_overrides||{},source_run:source.value==='initial'?config.run_id:null,message:config.message,formation:config.formation,tasks:selectedTasks,units:dual.units,targets:selectedTargets,threats:window.ThreatEditor.get(),dual_team:dual.spec}};
       }
       const response=await api('/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       dialog.close();watchProcess(response.id);
@@ -2633,6 +2373,3 @@ setInterval(async()=>{
 },1000);
 
 })();
-
-for(const id of ['editor-observation-library','editor-target-library','editor-add-observation','editor-add-library-target','editor-library-slot']) { const node=document.getElementById(id); if(node)node.hidden=true; }
-document.getElementById('editor-library-slot')?.closest('.editor-target-tools')?.setAttribute('hidden','');

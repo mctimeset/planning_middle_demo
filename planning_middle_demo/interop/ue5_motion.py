@@ -87,6 +87,9 @@ class UE5Publisher:
         if type(allow_pose_mismatch) is not bool:
             raise ValueError("位姿差异选项必须是布尔值")
         directory = Path(directory)
+        report = directory / 'report.json'
+        if report.is_file() and json.loads(report.read_text(encoding='utf-8')).get('dual_team'):
+            raise ValueError('双边演示仅在本地仿真中运行')
         if not (directory / FILENAME).is_file():
             raise ValueError("UE5运动指令文件尚未生成，请先用最新代码生成运行")
         with self.lock:

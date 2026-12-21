@@ -5,7 +5,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const modes = {recording:'专项串行回放',normal:'正常执行',failure:'失败重试',timeout:'超时恢复',kill:'成员失联'};
 const DESKTOP_MODE=new URLSearchParams(location.search).get('desktop')==='1';
 const objectives={timeliness:'时效优先',task_auto:'时效优先（按任务加权）',makespan:'时效优先',energy:'能耗优先',exposure:'暴露度优先',balanced:'均衡目标（旧）',dispersion:'空间分散度'};
-const statuses = {excluded:'未纳入本轮',pending:'待确认 / 待分配',reassigning:'重新分配中',running:'执行中',cancelling:'取消中',succeeded:'已完成',failed:'已失败'};
+const statuses = {excluded:'未纳入本轮',pending:'待确认 / 待分配',reassigning:'重新分配中',running:'执行中',cancelling:'取消中',succeeded:'已完成',failed:'已失败',cancelled:'已取消',terminated:'已终止'};
 function objectiveScore(value){if(value==null)return '未记录';const n=Number(value);return n!==0&&Math.abs(n)<.01?n.toExponential(2):num(n,2);}
 function statusLabel(s){
   const attempts=Number(s?.attempts||0);
@@ -14,12 +14,17 @@ function statusLabel(s){
   return statuses[s?.status]||s?.status||'未知状态';
 }
 const types = {patrol:'巡逻警戒',blockade:'区域封控',recon:'协同侦察',assault:'机动突击',hold:'要点坚守'};
-function taskLabel(j){const source=state.run?.scenario?.jobs?.find(x=>x.job_id===j.job_id);const wire=source?._task_type;if(state.run?.manifest?.workbench_config?.scenario==='interop_overture_navigation'&&source?._target?.point)return '到点巡检';return types[j.jtype||j.type]||({'T-PTL':'巡逻警戒','T-RCN':'协同侦察','T-SEC':'区域封控','T-HLD':'要点坚守'}[wire])||wire||j.jtype||j.type||'未标注任务';}
+function taskLabel(j){const source=state.run?.scenario?.jobs?.find(x=>x.job_id===j.job_id);const wire=source?._task_type;if(state.run?.manifest?.workbench_config?.scenario==='interop_overture_navigation'&&source?._target?.point)return '到点巡检';const team=state.run?.report?.dual_team?.bindings?.[j.job_id]?.team_id;return (team===2?'红方 · ':team===1?'蓝方 · ':'')+(types[j.jtype||j.type]||({'T-PTL':'巡逻警戒','T-RCN':'协同侦察','T-SEC':'区域封控','T-HLD':'要点坚守'}[wire])||wire||j.jtype||j.type||'未标注任务');}
 const icons = {patrol:'↻',blockade:'◇',recon:'⌕',assault:'↗',hold:'⌂'};
 const kindNames = {UGV:'履带无人车',TANK:'主战坦克',PLANE:'固定翼',QUAV:'四旋翼'};
 function buildingName(id){const k=String(id||'').replace(/^env[ _]city[ _]/,'').replace(/#\d+$/,'').replace(/_/g,' ').trim();const h=k.match(/^house\s*(\d+)/i);if(h)return '民居 '+Number(h[1]);const o=k.match(/^office\s*(\d+)/i);if(o)return '办公楼 '+Number(o[1]);return k;}
 const taskPalette=['#288d79','#bd8534','#7264cb','#c27158','#478cac','#9a6b99'];
 const events = {run_stopped:'手动结束并保存',config_updated:'配置已更新',recording_start:'专项片段开始',recording_end:'专项片段结束',plan_emitted:'生成规划方案',job_dispatched:'下发作业',job_succeeded:'作业完成',job_requeued:'作业重新排队',job_reassignment_pending:'等待重新分配',job_failed:'作业失败',member_lost:'平台失联',timeout:'作业超时',deviation:'进度偏差',cancel_sent:'发出取消请求',command_abandoned:'终止失联成员指令',feedback_ignored:'反馈未采纳',subtask_deviation:'子任务偏差',subtask_timeout:'子任务超时',subtask_failed:'子任务失败',subtask_reassigned:'子任务改派',subtask_abandoned:'子任务放弃',behavior_event:'到位行为'};
+Object.assign(events,{virtual_discovered:'发现平台',virtual_fire:'虚拟开火',virtual_miss:'未命中',
+  virtual_hit:'虚拟命中',virtual_damaged:'平台受损',virtual_disabled:'平台失效',virtual_route_started:'路径启动',
+  virtual_tracking:'开始跟踪',virtual_track_end:'解除跟踪',virtual_regroup:'更新编组',
+  virtual_interaction_start:'开始交互',virtual_interaction_active:'交互中',virtual_interaction_end:'交互结束',
+  virtual_replaced:'平台接替',virtual_replacement_unavailable:'平台接替未完成',virtual_resume:'恢复任务',virtual_restored:'已恢复原位',virtual_disappeared:'平台消失',virtual_waiting:'等待可用平台',virtual_skipped:'事件未执行',virtual_motion_blocked:'平台运动受阻'});
 const behaviorEvents = {recon_sweep_planned:'分区扫描航线生成',recon_localization_requested:'请求旋翼协同定位',recon_localization_unavailable:'感知与转弯空间无法满足定位',target_localized:'目标定位完成',task_station_started:'任务区观察巡行',task_station_hold:'任务区定点观察',target_stopped:'目标已停止 · 坐标交接',phase:'行为阶段切换',checkpoint_visited:'到达检查点',cycle_completed:'完成一圈巡逻',posts_occupied:'封控占位就绪',intrusion_detected:'发现入侵',interceptor_assigned:'指派拦截',intercepted:'拦截成功',breach:'越界',map_initialised:'地图初始化',frontier_mapped:'可侦察网格更新',coverage_reached:'可侦察网格覆盖达标',recon_tracking_phase_started:'覆盖达标·进入目标跟踪',recon_track_handoff:'目标跟踪转交',report_sent:'成果回传',recon_target_report:'侦察目标位置上报',recon_track_started:'开始跟踪目标',recon_track_report:'跟踪位置上报',recon_track_completed:'完成区外跟踪',relay_handoff:'任务接力',air_recovery_selected:'分配空中回收区',return_started:'开始返航',return_completed:'返航/安全回收完成',return_failed:'返航失败',return_interrupted:'返航中接到新任务',patrol_position_report:'模拟上报目标位置',patrol_target_started:'移动目标进入场景',patrol_target_lost:'目标离开感知范围',map_shared:'共享地图更新',cross_area_trigger:'跨区域事件触发',area_state_shared:'共享区域状态',all_staged:'全员到位',assault_started:'突击开始',effect_started:'效果施加开始',effect_applied:'动作结束',confirmed:'结果确认',salvo_fired:'齐射',ammo_depleted:'平台弹药耗尽',ammo_exhausted:'弹药耗尽终止',restrike_needed:'需要二次打击',control_established:'控制建立',control_lost:'控制丢失',suppression_gap:'压制中断',handover:'移交',assessment_requested:'评估发起',assessment_received:'评估回传',effect_achieved:'效果达成',deadline_exceeded:'执行超时',terminate:'任务终止',behavior_result:'效果判定结果',result_failed:'结果未达成',result_pending:'结果待评估',on_post:'上岗',handover_start:'接替开始',handover_complete:'接替完成',relief:'换班',behavior_complete:'行为完成',arrived_area:'进入作业区',route_failed:'路径失败',command_received:'受领任务',target_designated:'目标指示',all_in_position:'全员到位执行位',withdraw_started:'撤离开始',withdrawn:'撤离完成',withdraw_timeout:'撤离超时',confirmation_timeout:'确认超时',attack_window_missed:'错过攻击窗口',task_timeout:'任务超时',arrived:'到达点位',energy_depleted:'电量耗尽',start_snapped:'出发点吸附',target_appeared:'目标出现',target_detected:'发现目标',target_authorized:'识别为已授权',target_unauthorized:'识别为未授权',warning_issued:'发出警告',warning_effective:'警告有效·目标撤离',intercept_assigned:'指派拦阻',intercept_denied:'授权不足未拦阻',intercepted:'拦阻到位',breach:'未授权进入',authorized_pass:'授权放行',control_established:'控制建立',control_interrupted:'控制中断',control_restored:'控制恢复',containment_result:'封控结果'};
 const triggerNames = {init:'首次规划',periodic:'周期更新',member_change:'成员变化',exec_fail:'执行失败',timeout:'超时',deviation:'进度偏差',subtask_fail:'子任务改派',timing:'时序冲突修复'};
 const titles = {overview:'演示总览',tasks:'任务与分配',platforms:'平台状态',runs:'实验与报告',files:'项目文件'};
@@ -113,8 +118,8 @@ function updateCkHint(){
     '<button class="button small primary" data-ck-run="'+esc(candidate.id)+'">打开最近一次区域封控演示 →</button>';
 }
 Object.assign(behaviorEvents,{formation_assembly_started:'开始编队集结',formation_assembled:'编队集结完成',formation_started:'编队开始移动',formation_shape_changed:'编队构型切换',formation_released:'编队路径交接',formation_member_released:'成员交接返航',formation_wait_started:'开始局部机动等待',formation_wait_finished:'结束局部机动等待'});
-function eventCategory(e){if(e.kind==='plan_emitted')return 'planning';if(e.kind==='behavior_event')return 'behavior';if(['member_lost','timeout','deviation','job_requeued','job_reassignment_pending','job_failed','cancel_sent','command_abandoned','feedback_ignored','subtask_deviation','subtask_timeout','subtask_failed','subtask_abandoned','subtask_reassigned'].includes(e.kind))return 'exception';return 'task';}
-function eventDetail(e){if(e.kind==='run_stopped')return '已保存当前进度，未完成任务保留原状态';if(String(e.kind||'').startsWith('subtask_'))return (e.subtask_id||'')+(e.old_pid?' · '+e.old_pid+'→'+e.new_pid:'')+(e.reason?' · '+e.reason:'');if(e.kind==='config_updated')return '配置 '+(e.revision??'更新')+' · 修改 '+(e.jobs||e.tasks||[]).length+' 项任务'+(e.deleted?.length?' · 删除 '+e.deleted.join('、'):'');if(e.kind==='plan_emitted')return (e.triggers||[]).map(x=>x.split(':')[0]).join(' / ')+' · '+e.n_assignments+' 项指派';if(e.kind==='behavior_event'){const ev=e.event||{},sub=ev.kind;let d=behaviorEvents[sub]||sub||'';if(ev.phase)d+=' · '+ev.phase;if(sub==='formation_shape_changed')d+=' · '+({column:'纵列',wedge:'楔形',line:'横队',echelon:'右梯队',echelon_left:'左梯队',fingertip:'指尖式'}[ev.from_shape]||ev.from_shape)+' → '+({column:'纵列',wedge:'楔形',line:'横队',echelon:'右梯队',echelon_left:'左梯队',fingertip:'指尖式'}[ev.to_shape]||ev.to_shape);if(ev.pid)d+=' · '+ev.pid;if(ev.cycle!=null)d+=' · 第'+ev.cycle+'圈';if(ev.coverage!=null)d+=' · 覆盖'+Math.round(ev.coverage*100)+'%';
+function eventCategory(e){if(e.kind.startsWith('virtual_'))return 'behavior';if(e.kind==='plan_emitted')return 'planning';if(e.kind==='behavior_event')return 'behavior';if(['member_lost','timeout','deviation','job_requeued','job_reassignment_pending','job_failed','cancel_sent','command_abandoned','feedback_ignored','subtask_deviation','subtask_timeout','subtask_failed','subtask_abandoned','subtask_reassigned'].includes(e.kind))return 'exception';return 'task';}
+function eventDetail(e){if(e.kind.startsWith('virtual_'))return [e.job_id,e.event_id,e.members?.join('、'),e.required?'可用 '+e.available+' / 至少 '+e.required:null,e.source_car_id&&(e.target_car_id?e.source_car_id+' → '+e.target_car_id:e.source_car_id),e.health!=null?'状态值 '+e.health:null,e.slot?'编组位置 '+e.slot:null,e.reason==='no_available_reserve'?'无同阵营同类型的可用候补':e.reason].filter(Boolean).join(' · ');if(e.kind==='run_stopped')return '已保存当前进度，未完成任务保留原状态';if(String(e.kind||'').startsWith('subtask_'))return (e.subtask_id||'')+(e.old_pid?' · '+e.old_pid+'→'+e.new_pid:'')+(e.reason?' · '+e.reason:'');if(e.kind==='config_updated')return '配置 '+(e.revision??'更新')+' · 修改 '+(e.jobs||e.tasks||[]).length+' 项任务'+(e.deleted?.length?' · 删除 '+e.deleted.join('、'):'');if(e.kind==='plan_emitted')return (e.triggers||[]).map(x=>x.split(':')[0]).join(' / ')+' · '+e.n_assignments+' 项指派';if(e.kind==='behavior_event'){const ev=e.event||{},sub=ev.kind;let d=behaviorEvents[sub]||sub||'';if(ev.phase)d+=' · '+ev.phase;if(sub==='formation_shape_changed')d+=' · '+({column:'纵列',wedge:'楔形',line:'横队',echelon:'右梯队',echelon_left:'左梯队',fingertip:'指尖式'}[ev.from_shape]||ev.from_shape)+' → '+({column:'纵列',wedge:'楔形',line:'横队',echelon:'右梯队',echelon_left:'左梯队',fingertip:'指尖式'}[ev.to_shape]||ev.to_shape);if(ev.pid)d+=' · '+ev.pid;if(ev.cycle!=null)d+=' · 第'+ev.cycle+'圈';if(ev.coverage!=null)d+=' · 覆盖'+Math.round(ev.coverage*100)+'%';
   if(sub.startsWith('formation_')&&ev.stage)d+=' · '+({outbound:'出发',return:'返程',arrival_wait:'到达等待'}[ev.stage]||ev.stage);
   if(sub==='formation_released'&&['task_handoff','task_phase_started'].includes(ev.reason))d+=' · 任务区独立执行';
   // T-ASL 效果判定事件的摘要字段
@@ -147,10 +152,10 @@ const resultStatusNames={achieved:'达成',failed:'未达成',pending:'待确认
 const terminationNames={ammo_exhausted:'弹药耗尽',deadline_exceeded:'执行超时',confirmation_timeout:'确认超时',timeout:'任务超时',attack_window_missed:'错过攻击窗口',result_failed:'评估未达成',withdrawn:'撤离完成',result_confirmed:'结果已确认',arrival_deadline:'进场未完成，任务窗口已到期',task_deadline:'任务窗口已到期',search_deadline:'搜索预算已用尽',track_timeout:'目标跟踪超时',coverage_reached:'侦察与跟踪目标已达成'};
 terminationNames.air_orbit_infeasible='没有满足飞行约束的安全盘旋区域';
 Object.assign(terminationNames,{mission_time_budget_exceeded:'平台任务时间预算不足',mission_path_budget_exceeded:'平台累计路程预算不足',platform_envelope_blocked:'平台包络净空不足',return_platform_envelope_blocked:'返航路径包络净空不足',return_no_progress_timeout:'返航持续停滞，已结束等待',return_failed:'任务已完成，返航未完成'});
-function eventTitle(e){if(e.kind==='behavior_event'){const ev=e.event||{};return behaviorEvents[ev.kind]||ev.kind||'到位行为';}return events[e.kind]||e.kind;}
+function eventTitle(e){if(e.kind.startsWith('virtual_'))return events[e.kind]||e.label||e.kind;if(e.kind==='behavior_event'){const ev=e.event||{};return behaviorEvents[ev.kind]||ev.kind||'到位行为';}return events[e.kind]||e.kind;}
 function makeFrames(data){
   const jobs={};data.report.jobs.forEach(j=>jobs[j.job_id]={status:'pending',progress:0,attempts:0,pids:[],start:null,end:null,phase:null,behavior:{}});
-  const lost=new Set(),sorted=data.trace.map((e,i)=>({...e,seq:i})).sort((a,b)=>a.sim_s-b.sim_s||a.seq-b.seq);
+  const lost=new Set(), disappeared=new Set(), health={}, sorted=data.trace.map((e,i)=>({...e,seq:i})).sort((a,b)=>a.sim_s-b.sim_s||a.seq-b.seq);
   const frames=[];let cursor=0,plans=0,retries=0,timeouts=0,subtaskReassignments=0,subtaskTimeouts=0;
   for(let t=0;t<=Math.ceil(data.replay.end);t++){
     while(cursor<sorted.length&&sorted[cursor].sim_s<=t){
@@ -160,11 +165,26 @@ function makeFrames(data){
         for(const jid of e.deleted||[]){if(jobs[jid])jobs[jid].status='deleted';}
       }
       if(e.kind==='plan_emitted')plans++;
-      if(e.kind==='member_lost')lost.add(e.pid);
+      if(e.kind==='member_lost'||e.kind==='virtual_disabled')lost.add(e.pid);
+      if(e.kind==='virtual_disappeared')disappeared.add(e.pid);
+      if(e.kind==='virtual_damaged'){
+        health[e.target_car_id]=e.health;
+        const link=data.report.dual_team?.bindings?.[e.job_id];
+        if(j && link?.targets?.[0]===e.target_car_id){
+          const task=data.report.jobs.find(item=>item.job_id===e.job_id);
+          if(task?.jtype==='assault'){
+            const max=data.report.dual_team.platforms?.find(p=>p.car_id===e.target_car_id)?.max_health;
+            if(max>0)j.progress=task.work*(1-e.health/max);
+            j.phase=e.health>0?'独立交互':'目标失效';
+          }
+        }
+      }
+      if(j&&e.kind.startsWith('virtual_'))j.sceneEvent=e.kind;
+      if(j&&e.kind==='virtual_replaced')j.replacementAt=e.sim_s;
       if(e.kind==='subtask_reassigned'){subtaskReassignments++;if(j){j.pids=j.pids.map(pid=>pid===e.old_pid?e.new_pid:pid);if(e.new_pid&&!j.pids.includes(e.new_pid))j.pids.push(e.new_pid);}}
       if(e.kind==='subtask_timeout'||(e.kind==='subtask_deviation'&&['arrival_timeout','not_started','feedback_stalled'].includes(e.reason)))subtaskTimeouts++;
-      if(['job_dispatched','recording_start'].includes(e.kind)&&j){if(e.attempt>j.attempts){j.progress=0;j.phase=null;j.behavior={};}j.status='running';j.assignedAt=e.sim_s;j.attempts=e.attempt;j.pids=e.pids;j.start=e.planned_start;j.end=e.planned_end;if(e.attempt>1)retries++;}
-      if(e.kind==='feedback_applied'){const ev=e.event,k=jobs[ev.job_id];if(k){k.progress=Math.max(k.progress,ev.progress||0);k.phase=ev.phase;if(!['succeeded','failed','cancelling'].includes(k.status))k.status='running';}}
+      if(['job_dispatched','recording_start'].includes(e.kind)&&j){if(e.attempt>j.attempts){if(j.replacementAt!==e.sim_s)j.progress=0;j.phase=null;j.behavior={};}j.status='running';j.assignedAt=e.sim_s;j.attempts=e.attempt;j.pids=e.pids;j.start=e.planned_start;j.end=e.planned_end;if(e.attempt>1)retries++;}
+      if(e.kind==='feedback_applied'){const ev=e.event,k=jobs[ev.job_id];if(k){k.progress=Math.max(k.progress,ev.progress||0);k.phase=ev.phase;if(!['succeeded','failed','excluded','deleted','cancelled','cancelling','terminated'].includes(k.status))k.status='running';}}
       if(e.kind==='behavior_event'){
         const ev=e.event||{},k=jobs[ev.job_id];
         if(['relay_target_sample','recon_target_sample'].includes(ev.kind))continue;
@@ -205,6 +225,8 @@ function makeFrames(data){
           if(ev.kind==='behavior_complete')b.complete=true;
         }
       }
+      if(e.kind==='run_stopped')for(const job of Object.values(jobs)){if(job.status==='running'||job.status==='cancelling')job.status='terminated';}
+      if(j&&['job_cancelled','job_terminated','job_excluded'].includes(e.kind))j.status=e.kind.slice(4);
       if(e.kind==='job_succeeded'&&j)j.status='succeeded';
       if(e.kind==='recording_end'&&j){j.status=e.succeeded?'succeeded':'failed';j.progress=e.succeeded?data.report.jobs.find(x=>x.job_id===e.job_id).work:0;}
       if(e.kind==='job_failed'&&j)j.status='failed';
@@ -212,11 +234,49 @@ function makeFrames(data){
       if(e.kind==='job_reassignment_pending'&&j)j.status='reassigning';
       if(e.kind==='timeout'&&j){j.status='cancelling';timeouts++;}
     }
-    frames.push({jobs:JSON.parse(JSON.stringify(jobs)),lost:[...lost],plans,retries,timeouts,subtaskReassignments,subtaskTimeouts});
+    if(t>=data.replay.end&&data.report.termination_reason==='tick_limit'){
+      for(const job of Object.values(jobs))if(job.status==='running'||job.status==='cancelling')job.status='terminated';
+    }
+    frames.push({jobs:JSON.parse(JSON.stringify(jobs)),lost:[...lost],disappeared:[...disappeared],plans,retries,timeouts,subtaskReassignments,subtaskTimeouts,health:{...health}});
   }
   return frames;
 }
-function frame(){if(state.run?.live)return state.liveFrame;return state.frames[Math.min(state.frames.length-1,Math.floor(state.t))];}
+function taskVisible(jid, jobs=frame()?.jobs){return jobs?.[jid]?.status==='running';}
+function frame(at=state.t){if(state.run?.live)return state.liveFrame;return state.frames[Math.min(state.frames.length-1,Math.floor(at))];}
+function scenePosition(jid){
+  const link=state.run.report.dual_team?.bindings?.[jid];
+  if(!link?.members?.length||state.run.replay.jobs.find(j=>j.job_id===jid)?.type!=='assault')return null;
+  const worker=state.run.replay.workers.find(w=>w.car_id===link.targets[0]);
+  if(!worker)return null;
+  const pose=workerAt(worker);
+  return [pose.x,pose.y];
+}
+function taskMarkerPoint(job, structure, fallback=job.pos){
+  return structure?.scene_layout?.center||structure?.key_point||
+    (job.type==='hold'?job._target?.key_point:null)||
+    (job.type==='assault'?scenePosition(job.job_id):null)||fallback;
+}
+function sceneDetails(jid,status){
+  const scene=state.run.report.dual_team,link=scene?.bindings?.[jid];
+  if(!link)return '';
+  const lines=[];
+  if(link.targets.length)lines.push([link.team_id===2?'关联蓝方':'关联红方',link.targets.join(' · ')]);
+  const last=scene.events.findLast(e=>e.job_id===jid&&e.sim_s<=state.t&&
+    ['virtual_regroup','virtual_waiting'].includes(e.kind));
+  if(last?.kind==='virtual_waiting'&&status==='pending'){
+    lines.push(['等待平台',last.available+' 台可用，至少需要 '+last.required+' 台']);
+  }
+  const reserve=scene.events.findLast(e=>e.job_id===jid&&e.sim_s<=state.t&&
+    ['virtual_replaced','virtual_replacement_unavailable'].includes(e.kind));
+  if(reserve)lines.push([events[reserve.kind],reserve.target_car_id
+    ?reserve.source_car_id+' → '+reserve.target_car_id
+    :reserve.source_car_id+' · 无符合条件的候补']);
+  for(const row of scene.tracking_subtasks||[]){
+    if(row.job_id===jid&&row.start_s<=state.t&&(row.end_s==null||row.end_s>state.t))
+      lines.push(['正在跟踪',row.source_car_id+' → '+row.target_car_id]);
+  }
+  return lines.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+esc(v)+'</dd></div>').join('');
+}
 function workerAt(w,at=state.t){
   const samples=w.samples;let lo=0,hi=samples.length;
   while(lo<hi){let mid=(lo+hi)>>1;if(samples[mid].t<=at)lo=mid+1;else hi=mid;}
@@ -234,7 +294,12 @@ function workerAt(w,at=state.t){
     result = {...result, x:live.pos[0], y:live.pos[1], z:live.z ?? result.z,
       yaw:live.yaw ?? result.yaw, battery:live.battery ?? result.battery, job, last_job:job||result.last_job||result.job, phase};
   }
-  result.lost=frame().lost.includes(w.pid)||(!prev&&w.initial_status==='LOST');return result;
+  result.lost=frame().lost.includes(w.pid)||(!prev&&w.initial_status==='LOST');
+  if(w.team_id){
+    result.health=frame().health?.[w.car_id]??2;
+    result.disappeared=frame().disappeared?.includes(w.pid);
+  }
+  return result;
 }
 function setTime(t){if(!state.run||state.run.live)return;const range=state.taskWindow;state.t=Math.min(range?.end??state.run.replay.end,Math.max(range?.start??0,t));renderTime();draw();}
 function replayUnavailableReason(data=state.run){
@@ -265,6 +330,19 @@ function behaviorSummary(j,s){
   const b=s.behavior;
   if(state.run?.manifest?.workbench_config?.scenario==='interop_overture_navigation'&&state.run.scenario.jobs.find(x=>x.job_id===j.job_id)?._target?.point)return '到点后按配置持续作业；完成以实际反馈为准。';
   if(!taskUsesBehavior(j.job_id))return '到点工作量模型';
+  if(state.run.report.dual_team?.version===2){
+    const layout=state.run.replay.behaviors?.find(item=>item.job_id===j.job_id);
+    const last=events[s.sceneEvent]||'等待事件';
+    if(j.jtype==='hold'&&layout?.scene_layout){
+      const n=Object.keys(layout.scene_posts||{}).length;
+      return n+' 个地面点位'+(layout.air_pids?.length?' · 四旋翼环绕':'')+' · '+last;
+    }
+    if(j.jtype==='blockade'&&layout?.scene_layout){
+      const ring=layout.scene_layout;
+      return [ring.inner&&'地面内环',ring.outer&&'空中外环',last].filter(Boolean).join(' · ');
+    }
+    if(j.jtype==='assault')return last;
+  }
   if(j.jtype==='patrol')return `已记录 ${b.cycles||0} 圈 · ${b.checkpoints||0} 次检查点访问`+(b.patrolReport?` · 已模拟上报 ${b.patrolReportCount} 次`:'');
   if(j.jtype==='recon'&&b.reconResult){
     const outcome=b.reconResult.overall==='succeeded'?'达标已回传':
@@ -283,16 +361,20 @@ function renderBehaviors(){
   $('#behavior-count').textContent=enabled?state.run.report.jobs.filter(j=>f.jobs[j.job_id].behavior.at!=null).length+' / '+state.run.report.jobs.length:'0';
   $('#behavior-note').textContent=enabled?'来自当前运行的动作阶段与事件；点击卡片定位任务，点击关键节点跳转。':'此历史运行未启用到位动作。点击“载入动作演示”查看已有动作记录。';
   $('#behavior-list').innerHTML=enabled?state.run.report.jobs.map(j=>{const s=f.jobs[j.job_id];return `<button class="behavior-tile ${selectedJobId()===j.job_id?'selected':''}" style="--task-color:${taskColor(j.job_id)}" data-job="${esc(j.job_id)}"><span class="behavior-tile-head"><b>${esc(j.job_id)} · ${esc(taskLabel(j))}</b><span>${esc(s.status==='succeeded'?'已完成':phaseName(s.phase))}</span></span><small>${esc(behaviorSummary(j,s))}</small></button>`;}).join(''):'<div class="empty">本轮轨迹只记录到点作业。<button class="button small" data-behavior-run>载入动作演示 →</button></div>';
+  const sceneKinds=new Set(['virtual_discovered','virtual_tracking','virtual_interaction_start','virtual_disabled','virtual_restored','virtual_replaced','virtual_replacement_unavailable']);
   const keyKinds=new Set(['cycle_completed','posts_occupied','intrusion_detected','intercepted','handover_start','handover_complete','map_initialised','coverage_reached','report_sent','recon_target_report','recon_track_started','recon_track_completed','relay_handoff','patrol_target_started','target_detected','patrol_target_lost','all_staged','effect_applied','confirmed']);
   const jid=selectedJobId();
-  $('#behavior-milestones').innerHTML=enabled?state.eventRows.filter(e=>e.kind==='behavior_event'&&keyKinds.has(e.event?.kind)&&(!jid||e.job_id===jid)).map(e=>`<button class="milestone ${e.sim_s>state.t?'future':'occurred'}" data-event-time="${e.sim_s}" data-event-job="${esc(e.job_id)}"><span>${e.sim_s} s${e.sim_s>state.t?' · 未发生':''}</span>${esc(e.job_id)} · ${esc(eventTitle(e))}</button>`).join(''):'';
+  $('#behavior-milestones').innerHTML=enabled?state.eventRows.filter(e=>((e.kind==='behavior_event'&&keyKinds.has(e.event?.kind))||(e.job_id&&sceneKinds.has(e.kind)))&&(!jid||e.job_id===jid)).map(e=>`<button class="milestone ${e.sim_s>state.t?'future':'occurred'}" data-event-time="${e.sim_s}" data-event-job="${esc(e.job_id)}"><span>${e.sim_s} s${e.sim_s>state.t?' · 未发生':''}</span>${esc(e.job_id)} · ${esc(eventTitle(e))}</button>`).join(''):'';
 }
 function updatePlaybackStructures(){
   const history=state.run.replay.behavior_history;
   if(!history?.length)return;
+  const second=Math.floor(state.t);
+  if(state.playbackStructures?.history===history&&state.playbackStructures.second===second)return;
+  state.playbackStructures={history,second};
   const current=new Map();
   for(const item of history){
-    if(!current.has(item.job_id)||item.sim_s<=state.t)current.set(item.job_id,item);
+    if(!current.has(item.job_id)||item.sim_s<=second)current.set(item.job_id,item);
   }
   state.run.replay.behaviors=[...current.values()];
 }
@@ -383,7 +465,12 @@ function renderInspector(){
       +pos.map(v=>num(v)).join(', ')+'</dd></div>'+rows+'</dl>';
   }else{
     const j=state.run.report.jobs.find(j=>j.job_id===f.id);if(!j)return;const s=frame().jobs[j.job_id];
-    $('#inspector').innerHTML=`<div class="focus-title">${esc(j.job_id)} · ${esc(taskLabel(j))}</div><dl><div><dt>当前状态</dt><dd>${statusLabel(s)}</dd></div><div><dt>工作量</dt><dd>${num(s.progress)} / ${num(j.work)}</dd></div><div><dt>当前动作阶段</dt><dd>${esc(phaseName(s.phase))}</dd></div><div><dt>动作记录</dt><dd>${esc(behaviorSummary(j,s))}</dd></div><div><dt>当前指派</dt><dd>${s.pids.map(no).join(' · ')||'尚未分配'}</dd></div><div><dt>需求人数</dt><dd>${j.crew} 台</dd></div><div><dt>计划开工 / 完工</dt><dd>${s.start==null?'未排程':num(s.start)+' / '+num(s.end)+' s'}</dd></div><div><dt>目标坐标</dt><dd>${j.pos.map(x=>num(x)).join(', ')}</dd></div></dl>`;
+    const counters=state.run.report.dual_team?.task_events?.[j.job_id];
+    const interaction=counters?'<div><dt>场景事件</dt><dd>'+
+      state.run.report.dual_team.events.filter(e=>e.job_id===j.job_id&&e.sim_s<=state.t&&
+        e.event_id && ['virtual_discovered','virtual_hit','virtual_miss'].includes(e.kind)).length+
+      (counters.configured?' / '+counters.configured:' 次 · 自动')+'</dd></div>':'';
+    $('#inspector').innerHTML=`<div class="focus-title">${esc(j.job_id)} · ${esc(taskLabel(j))}</div><dl><div><dt>当前状态</dt><dd>${statusLabel(s)}</dd></div><div><dt>工作量</dt><dd>${num(s.progress)} / ${num(j.work)}</dd></div><div><dt>当前动作阶段</dt><dd>${esc(phaseName(s.phase))}</dd></div><div><dt>动作记录</dt><dd>${esc(behaviorSummary(j,s))}</dd></div><div><dt>当前指派</dt><dd>${s.pids.map(no).join(' · ')||'尚未分配'}</dd></div><div><dt>需求人数</dt><dd>${j.crew} 台</dd></div><div><dt>计划开工 / 完工</dt><dd>${s.start==null?'未排程':num(s.start)+' / '+num(s.end)+' s'}</dd></div><div><dt>目标坐标</dt><dd>${(scenePosition(j.job_id)||j.pos).map(x=>num(x)).join(', ')}</dd></div>${sceneDetails(j.job_id,s.status)}${interaction}</dl>`;
   }
 }
 let lastEventKey='';
@@ -514,7 +601,7 @@ function renderTasks(){
       :`未下发${run.terminal==null?'':` · 截止 ${num(run.terminal)} s`}`;
     const workText=state.run.report.recording?'按记录阶段':run.known&&!run.dispatched?'未执行':num(j.progress)+' / '+num(j.work);
     const assigned=run.dispatched?((snapshot.pids||[]).map(no).join(' · ')||'未记录'):run.known?'未下发':'未记录';
-    return `<tr class="${selectedJobId()===j.job_id?'selected':''}"><td><button class="text-button" data-job="${esc(j.job_id)}" data-locate>${esc(actual?.name||j.job_id)} · ${esc(actual?.type_label||taskLabel(j))}</button><small>${esc(j.job_id)} · 协同需求 ${num(j.crew)} 台</small><small>${esc(timing)}</small><small class="task-coordination">${esc(relation?`协同：${relation}`:'协同：无跨区触发或接替')}</small></td><td>${j.pos.map(x=>num(x)).join(', ')}</td><td><span class="pill ${run.warning?'warning':''}">${esc(run.label)}</span>${run.reason?`<small class="task-result" title="${esc(run.reason)}">${esc(run.reason)}</small>`:''}</td><td>${esc(workText)}<div class="progress-track table-progress"><i style="width:${Number.isFinite(pct)?pct:0}%"></i></div></td><td>${assigned}</td><td>${num(j.attempts)}</td><td>${j.window.map(x=>num(x)).join(' – ')} s</td></tr>`;
+    return `<tr class="${selectedJobId()===j.job_id?'selected':''}"><td><button class="text-button" data-job="${esc(j.job_id)}" data-locate>${esc(actual?.name||j.job_id)} · ${esc(state.run.report.dual_team?.bindings?.[j.job_id]?.team_id ? taskLabel(j) : actual?.type_label||taskLabel(j))}</button><small>${esc(j.job_id)} · 协同需求 ${num(j.crew)} 台</small><small>${esc(timing)}</small><small class="task-coordination">${esc(relation?`协同：${relation}`:'协同：无跨区触发或接替')}</small></td><td>${j.pos.map(x=>num(x)).join(', ')}</td><td><span class="pill ${run.warning?'warning':''}">${esc(run.label)}</span>${run.reason?`<small class="task-result" title="${esc(run.reason)}">${esc(run.reason)}</small>`:''}</td><td>${esc(workText)}<div class="progress-track table-progress"><i style="width:${Number.isFinite(pct)?pct:0}%"></i></div></td><td>${assigned}</td><td>${num(j.attempts)}</td><td>${j.window.map(x=>num(x)).join(' – ')} s</td></tr>`;
   }).join('');
 }
 function platformCardState(w,p){
@@ -531,12 +618,14 @@ function platformCardState(w,p){
 }
 function platformCardValues(w,p){
   const card=platformCardState(w,p);
-  return {status:card.status,position:num(p.x)+', '+num(p.y),altitude:num(p.z)+' m',
-    battery:num(p.battery),recent:card.recent,action:card.action};
+  return {status:w.team_id&&p.lost?'失效':p.health===1?'受损':card.status,
+    position:num(p.x)+', '+num(p.y),altitude:num(p.z)+' m',
+    battery:num(p.battery),recent:card.recent,action:card.action,health:p.health==null?'':p.health+'/2'};
 }
 function platformCardHtml(w,p,activity){
   const values=platformCardValues(w,p),name=w.name&&!/^(?:UGV|TANK|PLANE|QUAV|robot|rover)[-_]\d+$/i.test(w.name)&&w.name!==w.pid&&w.name!==no(w.pid)?' · '+w.name:'';
   const fields={position:'位置',altitude:'高度',battery:'模型电量',recent:'最近作业',action:'动作阶段'};
+  if(w.team_id)fields.health='虚拟状态值';
   return `<article class="platform-tile platform-execution-tile" data-platform-card="${esc(w.pid)}"><h3><i style="background:${taskColor(activeWorkerJob(w))}"></i><button class="text-button" data-worker="${esc(w.pid)}" data-locate>${esc(no(w.pid)+name)}</button><span data-platform-field="status">${esc(values.status)}</span></h3><p>${esc(kindNames[w.kind]||w.kind_name)} · ${esc(w.kind)}</p><p class="platform-current-task"><span class="platform-availability ${activity.dispatched?'is-dispatched':''}">${activity.dispatched?'已派出':'未派出'}</span> · <span class="platform-execution-label">${esc(activity.jobId?activity.jobId+' · '+activity.label:activity.label)}</span></p><dl>${Object.entries(fields).map(([key,label])=>`<div><dt>${label}</dt><dd data-platform-field="${key}">${esc(values[key])}</dd></div>`).join('')}</dl><details class="platform-process"><summary>执行过程</summary><div class="platform-process-body"></div></details></article>`;
 }
 function renderPlatforms(){
@@ -588,6 +677,13 @@ function renderRuns(){
   const shown=v=>num(v);
   const pct=v=>v==null?'未记录':num(100*v)+'%';
   const summaryRows=[[r.done+'/'+r.jobs.length,r.recording?'记录完成的片段':'工作量达标作业'],[num(r.simulated_until_s)+' s','仿真运行终点'],[num(r.used_energy),'累计模型耗电'],[shown(pm.makespan_s??r.makespan),'计划 makespan / s'],[shown(pm.total_exposure),'总暴露量（计划）'],[pct(pm.detection_probability),'被侦察到的概率（计划）']];
+  if(r.dual_team){
+    for(const [team,label] of [[1,'蓝方'],[2,'红方']]){
+      const units=r.dual_team.platforms.filter(p=>p.team_id===team);
+      summaryRows.push([units.filter(p=>p.status==='LOST').length+'/'+units.length,label+'失效平台']);
+    }
+    summaryRows.push([r.dual_team.events.filter(e=>e.kind==='virtual_hit').length,'虚拟命中']);
+  }
   if(pm.scenario_score!=null)summaryRows.push([objectiveScore(pm.scenario_score),'场景目标得分 J（越小越好）']);
   if(Array.isArray(pm.failed_tasks)&&pm.failed_tasks.length)summaryRows.push([pm.failed_tasks.join('、'),'指标失败任务（不参与低分获胜）']);
   summaryRows.push([r.plans??'未记录','规划方案数'],[r.retries??'未记录','整任务重试次数'],[r.timeouts??'未记录','整任务超时次数'],[r.subtask_reassignments??'未记录','席位改派次数'],[r.subtask_timeouts??'未记录','席位超时次数']);
@@ -919,6 +1015,15 @@ function assaultResultHtml(jid){
   // 过程数据只作展示，不以预测冒充确认。
   const structure=(state.run.replay.behaviors||[]).find(b=>b.job_id===jid);
   if(!structure||structure.type!=='assault')return '';
+  if(structure.scene_targets?.length){
+    const target=structure.scene_targets[0];
+    const history=(state.run.report.dual_team?.events||[]).filter(e=>
+      e.sim_s<=state.t && e.target_car_id===target);
+    const actors=new Set(history.filter(e=>e.job_id===jid && e.kind==='virtual_fire').map(e=>e.source_car_id));
+    const status=history.some(e=>e.kind==='virtual_disabled')?'已失效':
+      history.some(e=>e.kind==='virtual_damaged')?'已受损':'正常';
+    return `<div class="assault-result"><h4>虚拟交互 · 目标 ${esc(target)} · ${status}</h4>已触发交互平台 · ${[...actors].join('、')||'暂无'}</div>`;
+  }
   const events=state.run.trace.filter(e=>e.kind==='behavior_event'&&e.event?.kind==='behavior_result'&&e.event.job_id===jid&&e.sim_s<=state.t);
   // 评估回传可能早于"行为终态"落盘（确认发生在阶段结束前）。此时先用
   // assessment_received 的逐项结果展示，不把已确认的结论压到结果事件之后。
@@ -1052,7 +1157,12 @@ function selectedJobId(){return state.run ? state.selectedTaskId : null;}
 function selectTask(jid){if(!state.run?.report.jobs.some(j=>j.job_id===jid))return;state.selectedTaskId=jid;state.focus={type:'job',id:jid};$('#task-select').value=jid;state.zoom=1;setBounds();renderTime();draw();}
 
 function activeWorkerJob(w){const p=workerAt(w),s=frame().jobs[p.job];return s&&['running','cancelling'].includes(s.status)&&s.pids.includes(w.pid)?p.job:null;}
-function visibleStructures(){const jid=selectedJobId();return (state.run.replay.behaviors||[]).filter(b=>$('#show-behaviors').checked&&b.sim_s<=state.t&&b.job_id===jid&&(state.taskWindow||frame().jobs[jid]?.status!=='succeeded'||$('#full-trails').checked));}
+function visibleStructures(){
+  if(!$('#show-behaviors').checked)return [];
+  const jid=selectedJobId(),jobs=frame().jobs;
+  return (state.run.replay.behaviors||[]).filter(b=>b.sim_s<=state.t&&
+    taskVisible(b.job_id,jobs)&&(jid?b.job_id===jid:Boolean(b.scene_layout)));
+}
 function globalView(){if(state.taskWindow){closeTheater();return;}state.selectedTaskId=null;state.focus=null;$('#task-select').value='';state.zoom=1;setBounds();renderTime();draw();}
 function taskArea(job){
   const area=job._behavior?.area;
@@ -1101,7 +1211,7 @@ function renderCampusCase(){
 }
 function drawCampusAreas(ctx,P){
   const tasks=campusTasks(),selected=selectedJobId();if(!tasks.length)return;
-  ctx.save();for(const t of tasks){if(selected&&selected!==t.task_id)continue;const poly=campusRegion(t),c=taskColor(t.task_id);
+  ctx.save();for(const t of tasks){if(!taskVisible(t.task_id)||(selected&&selected!==t.task_id))continue;const poly=campusRegion(t),c=taskColor(t.task_id);
     if(poly?.length){ctx.beginPath();poly.forEach((p,i)=>i?ctx.lineTo(...P(p)):ctx.moveTo(...P(p)));ctx.closePath();ctx.fillStyle=c+'15';ctx.fill();ctx.strokeStyle=c;ctx.lineWidth=1.6;ctx.setLineDash([5,3]);ctx.stroke();ctx.setLineDash([]);const [x,y]=P([Math.min(...poly.map(p=>p[0])),Math.max(...poly.map(p=>p[1]))]);ctx.font='bold 10px Microsoft YaHei';ctx.fillStyle='#ffffffeb';ctx.fillRect(x,y-17,110,16);ctx.fillStyle=c;ctx.fillText(t.task_id+' · '+({'T-RCN':'侦察区','T-SEC':'封控区','T-PTL':'巡逻区'}[t.task_type]||''),x+3,y-5);}
   }ctx.restore();
 }
@@ -1135,7 +1245,8 @@ function setBounds(){
       for(const p of samples)if((hold||p.job===jid)&&p.t>=state.taskWindow.start&&p.t<=state.taskWindow.end)points.push([p.x,p.y]);
     }
   }else if(j){
-    points.push(j.pos);const structure=(r.behaviors||[]).find(b=>b.job_id===jid&&b.sim_s<=state.t);
+    points.push(scenePosition(jid)||j.pos);const structure=(r.behaviors||[]).find(b=>b.job_id===jid&&b.sim_s<=state.t);
+    if(structure?.scene_layout)points.push(...(structure.scene_layout.outer||structure.scene_layout.inner||Object.values(structure.scene_posts||{})));
     if(structure){points.push(structure.site,...(structure.loop||[]),...(structure.area||[]),...(structure.posts||[]),...(structure.standbys||[]),...(structure.staging||[]),...(structure.objective||[]));const radius=structure.area_radius||structure.ring_radius;if(radius){points.push([structure.site[0]-radius,structure.site[1]-radius],[structure.site[0]+radius,structure.site[1]+radius]);}}
     if(frame().jobs[jid].status!=='succeeded')for(const w of r.workers){if(activeWorkerJob(w)===jid){const p=workerAt(w);points.push([p.x,p.y]);}}
   }else if(state.focus?.type==='worker'){
@@ -1182,7 +1293,14 @@ function setBounds(){
   // This changes the camera only; actor coordinates are never displaced.
   if(j&&state.taskWindow&&state.taskView==='spatial'&&['assault','hold'].includes(j.type)){
     const structure=r.behaviors.find(b=>b.job_id===jid),phase=frame().jobs[jid].phase;
-    if(structure&&j.type==='assault'){
+    if(structure?.scene_targets?.length && j.type==='assault'){
+      points=[scenePosition(jid)||structure.site];
+      for(const worker of r.workers){
+        if(!structure.pids?.includes(worker.pid)&&!structure.scene_targets.includes(worker.car_id))continue;
+        points.push(worker.start);
+        for(const p of worker.samples)if(p.job===jid)points.push([p.x,p.y]);
+      }
+    }else if(structure&&j.type==='assault'){
       const chapter=state.t<structure.sim_s?'approach':['完成','结果确认'].includes(phase)?'结果确认':phase;
       points=chapter==='approach'?[]:chapter==='机动'?[...(structure.staging||[])]:chapter==='到位'?[...(structure.staging||[])]:chapter==='执行'?[...(structure.staging||[]),...(structure.objective||[])]:[...(structure.objective||[])];
       // 只取"最近 45 s"的成员位置：整段接近航迹（150 m）都算进取景会把
@@ -1330,7 +1448,7 @@ function drawMinimap(W,H){
     for(const rd of mapGeometry('roads')){ctx.beginPath();rd.polygon.forEach((p,i)=>{const q=M(p);i?ctx.lineTo(...q):ctx.moveTo(...q);});ctx.closePath();ctx.fillStyle='#eef1ec';ctx.fill();}
     for(const o of mapGeometry('obstacles')){ctx.beginPath();o.polygon.forEach((p,i)=>{const q=M(p);i?ctx.lineTo(...q):ctx.moveTo(...q);});ctx.closePath();ctx.fillStyle=mapStyle(o)[0];ctx.fill();}
   }
-  for(const job of state.run.replay.jobs){const [mx,my]=M(job.pos);ctx.strokeStyle=taskColor(job.job_id);ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(mx,my,4,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.arc(mx,my,1.4,0,Math.PI*2);ctx.fillStyle=taskColor(job.job_id);ctx.fill();}
+  for(const job of state.run.replay.jobs){if(!taskVisible(job.job_id))continue;const [mx,my]=M(taskMarkerPoint(job));ctx.strokeStyle=taskColor(job.job_id);ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(mx,my,4,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.arc(mx,my,1.4,0,Math.PI*2);ctx.fillStyle=taskColor(job.job_id);ctx.fill();}
   for(const wk of state.run.replay.workers){const [mx,my]=M(wk.start);ctx.beginPath();ctx.arc(mx,my,1.9,0,Math.PI*2);ctx.fillStyle=state.taskWindow?teamColor(wk.pid):'#5d7f90';ctx.fill();}
   const screen=canvas.getBoundingClientRect(),viewScale=mapScale(),centerX=(bounds[0]+bounds[2])/2,centerY=(bounds[1]+bounds[3])/2;
   const a=M([centerX-screen.width/(2*viewScale),centerY+screen.height/(2*viewScale)]),b=M([centerX+screen.width/(2*viewScale),centerY-screen.height/(2*viewScale)]);
@@ -1346,14 +1464,21 @@ function drawAssaultFire(ctx,P,jobId,structure){
   // 播放速度只延长视觉提示；时间、成员和发射位置仍取自已记录事件。
   const pace=Math.max(1,Math.min(8,Number(state.speed)||1));
   const color=structure.effect_kind==='suppress'?'#b45309':structure.effect_kind==='seize'?'#7c3aed':'#ea580c';
-  const [tx,ty]=P(structure.site);
-  const salvos=state.eventRows.filter(row=>(row.job_id||row.event?.job_id)===jobId
-    &&row.event?.kind==='salvo_fired'&&row.sim_s<=state.t+1e-6
-    &&state.t-row.sim_s<=1.8*pace);
+  const dual=structure.scene_targets?.length;
+  const salvos=dual?(state.run.report.dual_team?.events||[]).filter(e=>
+    e.kind==='virtual_fire'&&e.job_id===jobId&&e.sim_s<=state.t&&state.t-e.sim_s<=1.8*pace)
+    :state.eventRows.filter(row=>(row.job_id||row.event?.job_id)===jobId
+      &&row.event?.kind==='salvo_fired'&&row.sim_s<=state.t+1e-6&&state.t-row.sim_s<=1.8*pace);
   ctx.save();
   for(const row of salvos){
     const age=Math.max(0,(state.t-row.sim_s)/pace),fade=Math.max(0,1-age/1.8);
-    const pids=row.event.pids||[];
+    const workers=state.run.replay.workers;
+    const source=dual&&workers.find(w=>w.car_id===row.source_car_id);
+    const target=dual&&workers.find(w=>w.car_id===row.target_car_id);
+    if(dual&&(!source||!target))continue;
+    const end=dual&&workerAt(target,row.sim_s);
+    const [tx,ty]=P(dual?[end.x,end.y]:structure.site);
+    const pids=dual?[source.pid]:row.event.pids||[];
     for(const pid of pids){
       const worker=state.run.replay.workers.find(w=>w.pid===pid);if(!worker)continue;
       const pose=workerAt(worker,row.sim_s),[x,y]=P([pose.x,pose.y]);
@@ -1380,7 +1505,7 @@ function drawAssaultFire(ctx,P,jobId,structure){
       ctx.globalAlpha=.85*(1-pulse);ctx.strokeStyle=color;ctx.lineWidth=2;
       ctx.setLineDash([]);ctx.beginPath();ctx.arc(tx,ty,5+18*pulse,0,Math.PI*2);ctx.stroke();
     }
-    if(age<1.2){
+    if(!dual&&age<1.2){
       ctx.globalAlpha=fade;ctx.fillStyle=color;ctx.font='600 12px "Microsoft YaHei"';
       ctx.fillText('齐射 '+pids.length+' 台 · '+(row.event.rounds||1)+' 发/台',tx+18,ty+30);
     }
@@ -1392,6 +1517,7 @@ function draw(){
   if(!state.run)return;
   clearCoordinateView();
   if(state.page!=='overview'||document.hidden||state.ckView||state.hlView)return;
+  updatePlaybackStructures();
   const rect=canvas.getBoundingClientRect();if(rect.width<1)return;const dpr=window.devicePixelRatio||1;
   if(canvas.width!==Math.round(rect.width*dpr)||canvas.height!==Math.round(rect.height*dpr)){canvas.width=Math.round(rect.width*dpr);canvas.height=Math.round(rect.height*dpr);}
   ctx.setTransform(dpr,0,0,dpr,0,0);const W=rect.width,H=rect.height;ctx.clearRect(0,0,W,H);ctx.fillStyle='#edf0e9';ctx.fillRect(0,0,W,H);
@@ -1402,7 +1528,7 @@ function draw(){
   }
   const [x0,y0,x1,y1]=bounds,scale=Math.min((W-78)/(x1-x0),(H-78)/(y1-y0))*state.zoom,cx=(x0+x1)/2,cy=(y0+y1)/2;
   const P=p=>[W/2+(p[0]-cx)*scale,H/2-(p[1]-cy)*scale],f=frame(),jid=selectedJobId(),focused=!!state.focus,full=$('#full-trails').checked;
-  if(state.taskWindow&&['assault','hold'].includes(state.run.report.jobs.find(j=>j.job_id===jid)?.jtype)&&!campusTasks().find(t=>t.task_id===jid)?.params.movement_only&&state.taskView==='process'&&state.t<(holdReplayFor(jid)?.result?.sim_s??Infinity)){drawTaskExplanation(ctx,W,H,jid);return;}
+  if(state.taskWindow&&taskVisible(jid)&&!state.run.report.dual_team?.bindings?.[jid]?.members?.length&&['assault','hold'].includes(state.run.report.jobs.find(j=>j.job_id===jid)?.jtype)&&!campusTasks().find(t=>t.task_id===jid)?.params.movement_only&&state.taskView==='process'&&state.t<(holdReplayFor(jid)?.result?.sim_s??Infinity)){drawTaskExplanation(ctx,W,H,jid);return;}
   const inView=(x,y)=>x>=8&&x<=W-8&&y>=8&&y<=H-30;
   const line=(points,color,width=1,dash=[])=>{if(points.length<2)return;ctx.beginPath();points.forEach((p,i)=>{const a=P(p);i?ctx.lineTo(...a):ctx.moveTo(...a);});ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.stroke();ctx.setLineDash([]);};
   const arrowAlong=(points,color)=>{if(!points||points.length<2)return;ctx.fillStyle=color;for(let i=1;i<points.length;i++){const a=P(points[i-1]),b=P(points[i]);if(Math.hypot(b[0]-a[0],b[1]-a[1])<34)continue;const mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2,ang=Math.atan2(b[1]-a[1],b[0]-a[0]);ctx.beginPath();ctx.moveTo(mx+Math.cos(ang)*5.5,my+Math.sin(ang)*5.5);ctx.lineTo(mx+Math.cos(ang+2.6)*6,my+Math.sin(ang+2.6)*6);ctx.lineTo(mx+Math.cos(ang-2.6)*6,my+Math.sin(ang-2.6)*6);ctx.closePath();ctx.fill();}};
@@ -1442,7 +1568,7 @@ function draw(){
   drawCampusAreas(ctx,P);
   for(const job of state.run.replay.jobs){
     const area=taskArea(job);
-    if(!area?.length||(state.taskWindow&&jid!==job.job_id))continue;
+    if(!taskVisible(job.job_id)||!area?.length||(state.taskWindow&&jid!==job.job_id))continue;
     const color=taskColor(job.job_id);
     ctx.beginPath();
     area.forEach((point,i)=>i?ctx.lineTo(...P(point)):ctx.moveTo(...P(point)));
@@ -1457,7 +1583,7 @@ function draw(){
     const scope=state.taskWindow?.jobId||(state.focus?.type==='job'?state.focus.id:null);
     for(const target of version.targets){
       const id=target.target_id;
-      if(scope&&!version.links[scope]?.includes?.(id))continue;
+      if(!Object.entries(version.links).some(([job,ids])=>(!scope||scope===job)&&taskVisible(job)&&ids.includes(id)))continue;
       const pos=observationPosition(target,state.t);
       const waiting=target.release_s==null||target.release_s>state.t;
       const reports=[...observationReports(id)].filter(([job,history])=>
@@ -1472,7 +1598,11 @@ function draw(){
     }
   }
   const relay=state.run.replay.relay_track;
-  if(relay){
+  const relayHandoffs=relay?(state.run.report.relay_handoffs||[]).filter(e=>e.sim_s<=state.t&&
+    (!e.target_id||e.target_id===relay.target_id)):[];
+  const relayJobs=relay?[relay.source_job_id||state.run.scenario?._meta?.relay_target?.source_job_id,
+    ...relayHandoffs.map(e=>e.job_id)]:[];
+  if(relayJobs.some(id=>taskVisible(id)&&(!state.taskWindow||id===jid))){
     const samples=relay.samples;
     const next=samples.findIndex(s=>s[0]>state.t);
     const count=next<0?samples.length:Math.max(1,next);
@@ -1487,7 +1617,7 @@ function draw(){
     line(path,ink+'bd',2.5,[5,4]);
     circle(pos,7,ink,'#fbbf24');
     const [x,y]=P(pos);
-    const n=(state.run.report.relay_handoffs||[]).filter(e=>e.sim_s<=state.t).length;
+    const n=relayHandoffs.length;
     const stages=['侦察跟踪','巡逻接力','封控接管','要点坚守'];
     annotationLabels.push({text:relay.target_id+' · '+stages[Math.min(n,3)],x,y:y-12,color:ink,priority:true});
     if(!state.taskWindow&&!state.focus){
@@ -1512,7 +1642,7 @@ function draw(){
     }
   }
   for(const recon of (state.run.replay.behaviors||[])){
-    if(recon.type!=='recon'||!recon.sensor_radii||(state.taskWindow&&jid!==recon.job_id))continue;
+    if(!taskVisible(recon.job_id)||recon.type!=='recon'||!recon.sensor_radii||(state.taskWindow&&jid!==recon.job_id))continue;
     const b=f.jobs[recon.job_id].behavior;
     const startedAt=b.mapStartedAt??recon.sim_s;
     const sweep=state.run.trace.filter(row=>row.sim_s>=startedAt
@@ -1596,7 +1726,7 @@ function draw(){
       annotationLabels.push({text:target.target_id+' · '+status,x:tx,y:ty-10,color:ink,priority:true});
     }
   }
-  let plannedCount=0;if(state.taskWindow){
+  let plannedCount=0;if(state.taskWindow&&taskVisible(jid)){
     if($('#show-planned').checked)for(const route of currentTaskRoutes(jid)){const w=state.run.replay.workers.find(w=>w.pid===route.pid),pos=workerAt(w);let nearest=0;for(let i=1;i<route.path.length;i++)if(Math.hypot(route.path[i][0]-pos.x,route.path[i][1]-pos.y)<Math.hypot(route.path[nearest][0]-pos.x,route.path[nearest][1]-pos.y))nearest=i;const seg=route.path.slice(Math.max(0,nearest-1));const air=route.mode==='air_direct';line(seg,teamColor(route.pid,jid)+(air?'99':'cc'),air?1.6:2.4,air?[8,5]:[]);arrowAlong(seg,teamColor(route.pid,jid)+(air?'99':'cc'));if($('#show-blocked-line').checked&&!route.straight_line_ok)line([route.from_pose,route.to],'#c4736a80',1.6,[5,5]);
       // 绕障证据直接写在地图上：倍数 + 规划净空，避免"看起来像直线"的误读
       if(route.straight_line_ok===false&&$('#show-blocked-line').checked){const mid=[(route.from_pose[0]+route.to[0])/2,(route.from_pose[1]+route.to[1])/2],a=P(mid);annotationLabels.push({text:'直线被挡 · 绕行 ×'+num(route.length/Math.max(route.straight,.01),2)+' · 净空 '+num(route.min_clearance,1),x:a[0],y:a[1],color:'#a5762f',priority:false});}
@@ -1605,7 +1735,7 @@ function draw(){
   }
   const holdInfo=state.taskWindow&&state.run.report.jobs.find(j=>j.job_id===jid)?.jtype==='hold'?workbenchHold(jid):null;
   for(const patrol of (state.run.replay.behaviors||[])){
-    if(patrol.type!=='patrol'||patrol.sim_s>state.t||(state.taskWindow&&jid!==patrol.job_id))continue;
+    if(!taskVisible(patrol.job_id)||patrol.type!=='patrol'||patrol.sim_s>state.t||(state.taskWindow&&jid!==patrol.job_id))continue;
     if($('#show-sensor-range').checked){
       const missing=[];
       for(const pid of (patrol.pids||Object.keys(patrol.sensor_radii||{}))){
@@ -1647,6 +1777,18 @@ function draw(){
     annotationLabels.push({text:target.target_id+' · '+status,x,y,color,priority:true});
   }
   const structures=visibleStructures();for(const b of structures){const c=taskColor(b.job_id);ctx.save();
+    if(b.scene_layout){
+      const layout=b.scene_layout;
+      if(layout.center){
+        circle(layout.center,layout.radius*scale,c+'88',null,[4,4]);
+        for(const pos of Object.values(b.scene_posts||{}))circle(pos,3,c,'#fff');
+      }
+      for(const [route,ink] of [[layout.area,c+'88'],[layout.inner,'#328575'],[layout.outer,'#477cbd']]){
+        if(route?.length)line([...route,route[0]],ink,2,[6,4]);
+      }
+      ctx.restore();
+      continue;
+    }
     if(b.loop){line([...b.loop,b.loop[0]],c+'99',2,[7,5]);const visits=state.eventRows.filter(e=>e.job_id===b.job_id&&e.sim_s<=state.t&&e.event?.kind==='checkpoint_visited');b.loop.forEach((p,i)=>{const seen=visits.some(e=>e.event.index===i);circle(p,state.taskWindow?7:4,c,seen?c+'35':'#ffffff');const a=P(p);ctx.fillStyle=c;ctx.font=state.taskWindow?'12px "Microsoft YaHei"':'10px "Segoe UI"';ctx.fillText((state.taskWindow?'检查点 ':'')+String(i+1)+(seen?' ✓':''),a[0]+10,a[1]-10);});}
     if(b.type==='patrol'&&b.air_orbit_centers&&$('#show-behaviors').checked){
       for(const [pid,center] of Object.entries(b.air_orbit_centers)){
@@ -1663,7 +1805,7 @@ function draw(){
     if(b.type==='recon'&&state.taskWindow){for(const target of Object.values(f.jobs[jid].behavior.detail?.debug?.targets||{}))circle(target,6,c+'bb');}
     if(b.area_radius){circle(b.site,b.area_radius*scale,c+'80',c+'07',[7,6]);if(state.taskWindow)for(const e of state.eventRows.filter(e=>e.job_id===b.job_id&&e.sim_s<=state.t&&e.event?.kind==='frontier_mapped'&&e.event.pos)){const center=P(e.event.pos),radius=(b.sensor_radius||2.6)*scale,gradient=ctx.createRadialGradient(center[0],center[1],1,center[0],center[1],radius);gradient.addColorStop(0,c+'1c');gradient.addColorStop(1,c+'02');ctx.fillStyle=gradient;ctx.beginPath();ctx.arc(center[0],center[1],radius,0,Math.PI*2);ctx.fill();}}
     for(const [i,p]of (b.type==='hold'?(b.posts||[]).slice(0,frame().jobs[jid].pids.length>2?undefined:1):(b.posts||[])).entries()){circle(p,state.taskWindow?9:5,c,c+'25');if(state.taskWindow){const a=P(p);ctx.fillStyle=c;ctx.font='12px "Microsoft YaHei"';ctx.fillText(b.type==='hold'?'交接岗位':'岗位 '+(i+1),a[0]+12,a[1]-12);}}for(const [i,p]of (b.standbys||[]).slice(0,1).entries()){circle(p,state.taskWindow?7:4,c,null,[2,3]);if(state.taskWindow){const a=P(p);ctx.fillStyle=c;ctx.font='11px "Microsoft YaHei"';ctx.fillText('待命位 '+(i+1),a[0]+10,a[1]-10);}}
-    if(b.type==='assault'&&state.taskWindow){const m=taskDetailModel(jid),points=m.index<2?b.staging:b.objective,groups=new Map();
+    if(b.type==='assault'&&!b.scene_targets&&state.taskWindow){const m=taskDetailModel(jid),points=m.index<2?b.staging:b.objective,groups=new Map();
       // 智能体探测范围：圆心跟实时位置走。半径只取运行记录里
       // 解析出的数值；没有数值就显示原因，不再用 35 m 静默补圈。
       if($('#show-sensor-range').checked){
@@ -1703,6 +1845,7 @@ function draw(){
   const ckFocus=state.taskWindow?.jobId||(state.focus?.type==='job'?state.focus.id:null);
   for(const ckData of containmentLayers(ckFocus)){
   const ckStructure=ckData.structure;
+  if(!taskVisible(ckStructure.job_id))continue;
   if(ckStructure.sim_s!=null&&ckStructure.sim_s<=state.t&&$('#show-sensor-range').checked){
     const c=taskColor(ckStructure.job_id);
     // 探测半径：细实线，不再用虚线圈（一屏五六个虚线圈和轨迹线叠在一起太乱）
@@ -1766,12 +1909,16 @@ function draw(){
   }
   // 要点坚守覆盖层（1028 §2.5）：要点、阵位（含朝向）、威胁扇区、在位着色。
   // 与封控一样默认干净：威胁扇区淡填充、阵位用实心/空心区分在位，不画虚线长线。
-  const hlData=state.taskWindow||state.focus?.type==='job'
-    ? holdReplayFor(jid) : state.run.replay.hold;
-  const hlStructure=hlData&&hlData.structure;
-  if(hlStructure&&hlStructure.positions&&hlStructure.sim_s<=state.t&&$('#show-behaviors').checked){
+  const focusedHold=state.taskWindow||state.focus?.type==='job';
+  const holdLayers=focusedHold?[holdReplayFor(jid)]:
+    Object.values(state.run.replay.hold_by_job||{default:state.run.replay.hold});
+  const hlData=holdLayers.find(Boolean);
+  for(const layer of holdLayers){
+    const hlStructure=layer?.structure;
+    if(!hlStructure?.positions||!taskVisible(hlStructure.job_id)||
+      !(hlStructure.sim_s<=state.t)||!$('#show-behaviors').checked)continue;
     const c=taskColor(hlStructure.job_id);
-    const hlEvents=hlData.events||[];
+    const hlEvents=layer.events||[];
     const est=hlEvents.find(e=>e.kind==='control_established');
     const established=!!est&&state.t>=(est.t||0);
     ctx.save();
@@ -1782,7 +1929,7 @@ function draw(){
       ctx.strokeStyle='rgba(185,28,28,0.28)';ctx.lineWidth=1;ctx.stroke();
     }
     for(const position of hlStructure.positions){
-      const q=P(position.point),{pid,label}=window.HoldPage.postStatus(hlData,position.id,state.t);
+      const q=P(position.point),{pid,label}=window.HoldPage.postStatus(layer,position.id,state.t);
       const color=pid?'#0f766e':'#94a3b8';
       ctx.beginPath();ctx.arc(q[0],q[1],5,0,Math.PI*2);
       ctx.fillStyle=pid?color:'#ffffff';ctx.fill();ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();
@@ -1816,25 +1963,33 @@ function draw(){
       placed.push(box);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(Math.max(box.x,Math.min(x,box.x+width)),box.y+height/2);ctx.strokeStyle=color+'65';ctx.lineWidth=.7;ctx.stroke();ctx.fillStyle=small?'#ffffffd8':'#fffffff0';ctx.fillRect(box.x,box.y,width,height);ctx.fillStyle=color;ctx.textAlign='left';ctx.fillText(text,box.x+6,box.y+height-5);labels.push({text,...box});return;
     }
   };
-  // Draw task markers first; completed tasks collapse to small confirmation marks.
+  // Task markers and platform icons use independent layers.
   const jobLabels=[];
-  for(const j of state.run.replay.jobs){const s=f.jobs[j.job_id],selected=j.job_id===jid;const structure=(state.run.replay.behaviors||[]).find(b=>b.job_id===jid),beforeStructure=state.taskWindow&&state.t<(structure?.sim_s??Infinity);if(state.taskWindow&&(!selected||(['hold','assault'].includes(j.type)&&!beforeStructure)))continue;const route=Object.values(f.jobs[j.job_id].behavior.routes||{})[0];const site=state.taskWindow?(beforeStructure?route?.to||j.pos:structure?.site||j.pos):j.pos;const [x,y]=P(site);if(!inView(x,y))continue;ctx.save();ctx.globalAlpha=focused&&!selected ? 0.18 : 1;const c=taskColor(j.job_id),done=s.status==='succeeded';
+  for(const j of state.run.replay.jobs){if(!taskVisible(j.job_id))continue;const selected=j.job_id===jid;const structure=(state.run.replay.behaviors||[]).find(b=>b.job_id===j.job_id),beforeStructure=state.taskWindow&&state.t<(structure?.sim_s??Infinity);if(state.taskWindow&&!selected)continue;const route=Object.values(f.jobs[j.job_id].behavior.routes||{})[0];const site=taskMarkerPoint(j,structure,state.taskWindow?(beforeStructure?route?.to||j.pos:structure?.site||j.pos):j.pos);const [x,y]=P(site);if(!inView(x,y))continue;ctx.save();ctx.globalAlpha=focused&&!selected ? 0.18 : 1;const c=taskColor(j.job_id);
     // 准星环：环内不再写任务号，文字交给 placeLabel，避免和成员标签叠成一团
-    const R=done?7:selected?13:10;ctx.strokeStyle=c;ctx.lineWidth=selected?2.2:1.6;ctx.setLineDash(done?[]:[4,3]);ctx.beginPath();ctx.arc(x,y,R,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
+    const R=selected?13:10;ctx.strokeStyle=c;ctx.lineWidth=selected?2.2:1.6;ctx.setLineDash([4,3]);ctx.beginPath();ctx.arc(x,y,R,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
     ctx.lineWidth=1.4;for(const ang of [0,Math.PI/2,Math.PI,Math.PI*1.5]){ctx.beginPath();ctx.moveTo(x+Math.cos(ang)*(R+1),y+Math.sin(ang)*(R+1));ctx.lineTo(x+Math.cos(ang)*(R+5),y+Math.sin(ang)*(R+5));ctx.stroke();}
-    ctx.beginPath();ctx.arc(x,y,2.6,0,Math.PI*2);ctx.fillStyle=done?'#2e7d4f':c;ctx.fill();
-    if(showLabels&&(!focused||selected))jobLabels.push({text:j.job_id+' · '+taskLabel(j)+(done?' · 已完成':''),x,y,color:c,priority:selected});
+    ctx.beginPath();ctx.arc(x,y,2.6,0,Math.PI*2);ctx.fillStyle=c;ctx.fill();
+    if(showLabels&&(!focused||selected))jobLabels.push({text:j.job_id+' · '+taskLabel(j),x,y,color:c,priority:selected});
     state.hits.push({x,y,type:'job',id:j.job_id,r:selected?17:13});ctx.restore();
   }
   const assaultInfo=state.taskWindow&&state.run.report.jobs.find(j=>j.job_id===jid)?.jtype==='assault';
   const kindColor={UGV:'#3f6fa3',TANK:'#8a6b3d',PLANE:'#2f8f86',QUAV:'#bd559d'};
   const structureFor=(jobId)=>(state.run.replay.behaviors||[]).find(b=>b.job_id===jobId);
+  const linkedRed = new Set(state.run.report.dual_team?.bindings?.[jid]?.targets||[]);
+  const virtualFlashes = new Set();
+  for(const e of state.run.report.dual_team?.events||[]){
+    if(state.t>=e.sim_s&&state.t<e.sim_s+.8){
+      if(e.kind==='virtual_fire')virtualFlashes.add(e.source_car_id);
+      if(e.kind==='virtual_hit')virtualFlashes.add(e.target_car_id);
+    }
+  }
   const workerLabels=[];let relevantWorkers=0;
-  for(const w of state.run.replay.workers){const p=workerAt(w),[x,y]=P([p.x,p.y]);if(state.taskWindow&&p.job!==jid&&!(hlData&&holdReturnAt(w,jid)))continue;if(!inView(x,y))continue;
-    const activeJob=state.taskWindow&&p.job===jid?jid:activeWorkerJob(w),relevant=state.taskWindow?f.jobs[jid].pids.includes(w.pid):state.focus?.type==='worker'?w.pid===state.focus.id:!!jid&&activeJob===jid;
-    const c=state.taskWindow?teamColor(w.pid,jid):(kindColor[w.kind]||taskColor(activeJob)),alpha=focused&&!relevant ? 0.2 : activeJob ? 1 : 0.6;ctx.save();ctx.globalAlpha=alpha;
+  for(const w of state.run.replay.workers){const p=workerAt(w),[x,y]=P([p.x,p.y]);if(p.disappeared)continue;if(state.taskWindow&&!linkedRed.has(w.car_id)&&p.job!==jid&&!(hlData&&holdReturnAt(w,jid)))continue;if(!inView(x,y))continue;
+    const activeJob=state.taskWindow&&p.job===jid?jid:activeWorkerJob(w),relevant=linkedRed.has(w.car_id)||(state.taskWindow?f.jobs[jid].pids.includes(w.pid):state.focus?.type==='worker'?w.pid===state.focus.id:!!jid&&activeJob===jid);
+    const c=w.team_id?w.color:state.taskWindow?teamColor(w.pid,jid):(kindColor[w.kind]||taskColor(activeJob)),alpha=focused&&!relevant ? 0.2 : activeJob ? 1 : 0.6;ctx.save();ctx.globalAlpha=alpha;
     if($('#show-starts').checked&&(!focused||relevant))circle(w.start,3,c,null,[2,2]);
-    const air=w.kind==='QUAV';
+    const air=w.kind==='QUAV'||w.kind==='PLANE';
     const R=relevant?(state.taskWindow?12:9):7;
     // 空中平台：细虚线吊到地面 + 高度牌，地面平台不画
     if(air&&p.z>0.5){const lift=Math.min(30,8+p.z*0.55);ctx.setLineDash([2,3]);ctx.strokeStyle=c+'88';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,y-lift);ctx.stroke();ctx.setLineDash([]);ctx.beginPath();ctx.arc(x,y-lift,1.8,0,Math.PI*2);ctx.fillStyle=c;ctx.fill();if(showLabels&&state.focus?.type==='worker'&&state.focus.id===w.pid)workerLabels.push({text:'z '+num(p.z,0)+' m',x:x,y:y-lift-8,color:c,priority:false,small:true});}
@@ -1842,7 +1997,11 @@ function draw(){
     ctx.beginPath();ctx.arc(x,y,R,0,Math.PI*2);ctx.fillStyle=p.lost?'#eef1ee':'#ffffff';ctx.fill();ctx.strokeStyle=p.lost?'#aab3ac':c;ctx.lineWidth=relevant?2:1.5;ctx.stroke();
     drawPlatformIcon(ctx,w.kind,x,y,relevant?10:8,p.yaw||0,p.lost?'#aab3ac':c);
     if(relevant&&!air&&p.yaw!=null){ctx.beginPath();ctx.moveTo(x+Math.cos(p.yaw)*(R+1),y-Math.sin(p.yaw)*(R+1));ctx.lineTo(x+Math.cos(p.yaw)*(R+9),y-Math.sin(p.yaw)*(R+9));ctx.strokeStyle=c;ctx.lineWidth=1.4;ctx.stroke();}
+    if(p.health===1){ctx.strokeStyle=c;ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(x,y,R+3,0,Math.PI*2);ctx.stroke();}
     if(p.lost){ctx.beginPath();ctx.moveTo(x-5,y-5);ctx.lineTo(x+5,y+5);ctx.moveTo(x+5,y-5);ctx.lineTo(x-5,y+5);ctx.strokeStyle='#a04a3f';ctx.lineWidth=1.6;ctx.stroke();}
+    if(virtualFlashes.has(w.car_id)){
+      ctx.strokeStyle='#e39032';ctx.lineWidth=1.6;ctx.beginPath();ctx.arc(x,y,R+7,0,Math.PI*2);ctx.stroke();
+    }
     if(relevant){relevantWorkers++;if(showLabels){const st=structureFor(jid),role=st?.roles?.[w.pid]||'';const kindTxt=(kindNames[w.kind]||w.kind_name||'').replace('无人','');workerLabels.push({text:no(w.pid)+(state.focus?.type==='worker'&&state.focus.id===w.pid?' '+kindTxt+(role?' · '+role:''):'')+(p.lost?' · 失联':''),x,y,color:c,priority:true});}}
     else if(showLabels&&!focused&&scale>1.15){
       const phase=['return','landing'].includes(p.phase)?' · '+phaseName(p.phase):'';
@@ -1853,10 +2012,10 @@ function draw(){
   // 按记录绘制作业环；开火效果在标注之后绘制，保持可见。
   let assaultJobId=assaultInfo?jid:null;
   if(!assaultJobId&&!state.taskWindow){const list=state.run.replay.jobs.filter(j=>j.type==='assault');if(list.length===1)assaultJobId=list[0].job_id;}
-  const assaultStruct=assaultJobId?structureFor(assaultJobId):null;
+  const assaultStruct=taskVisible(assaultJobId)?structureFor(assaultJobId):null;
   if(assaultJobId&&assaultStruct&&assaultStruct.type==='assault'&&assaultStruct.site&&$('#show-behaviors').checked){
     const color=assaultStruct.effect_kind==='suppress'?'#b45309':assaultStruct.effect_kind==='seize'?'#7c3aed':'#ea580c';
-    const site=assaultStruct.site,[tx,ty]=P(site);
+    const site=scenePosition(assaultJobId)||assaultStruct.site,[tx,ty]=P(site);
     const ring=(assaultStruct.objective&&assaultStruct.objective.length)?Math.max(7,Math.hypot(assaultStruct.objective[0][0]-site[0],assaultStruct.objective[0][1]-site[1])*scale):10;
     ctx.save();ctx.setLineDash([4,3]);ctx.strokeStyle=color;ctx.globalAlpha=.5;ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(tx,ty,ring,0,Math.PI*2);ctx.stroke();ctx.globalAlpha=1;ctx.setLineDash([]);
     // 观察环：侦察指示组的观察位落在这个半径上（params.observe_radius），
@@ -1889,7 +2048,7 @@ function draw(){
   }
   // 侦察区边界置于覆盖、轨迹与感知圈上方，便于在底图和回放末帧辨认。
   for(const job of state.run.replay.jobs){
-    if(job.type!=='recon'||(state.taskWindow&&jid!==job.job_id))continue;
+    if(!taskVisible(job.job_id)||job.type!=='recon'||(state.taskWindow&&jid!==job.job_id))continue;
     const area=taskArea(job);
     if(!area?.length)continue;
     const outline=[...area,area[0]];
@@ -1898,7 +2057,7 @@ function draw(){
   }
   for(const l of workerLabels)placeLabel(l.text,l.x,l.y,l.color,true,!!l.small);for(const l of [...annotationLabels,...jobLabels])placeLabel(l.text,l.x,l.y,l.color,l.priority,l.small);
   if(assaultStruct&&$('#show-behaviors').checked)drawAssaultFire(ctx,P,assaultJobId,assaultStruct);
-  if(jid&&!holdInfo&&$('#show-landmarks').checked){const job=state.run.replay.jobs.find(j=>j.job_id===jid),[x,y]=P(job.pos);if(inView(x,y)){const label=(job.landmark||'').split('（')[0];if(label)placeLabel(label,x,y+20,'#8b9e8a');}}
+  if(taskVisible(jid)&&!holdInfo&&$('#show-landmarks').checked){const job=state.run.replay.jobs.find(j=>j.job_id===jid),[x,y]=P(job.pos);if(inView(x,y)){const label=(job.landmark||'').split('（')[0];if(label)placeLabel(label,x,y+20,'#8b9e8a');}}
   if($('#show-landmarks').checked)for(const l of mapGeometry('landmarks')){if(!l.pose)continue;const [x,y]=P(l.pose);if(!inView(x,y))continue;const missing=l.missing_geometry;ctx.strokeStyle=missing?'#a77a52':'#947b42';ctx.lineWidth=1.3;ctx.setLineDash(missing?[3,3]:[]);ctx.beginPath();ctx.arc(x,y,missing?7:3,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);if($('#show-labels').checked)placeLabel(landmarkName(l),x,y,'#796b4d',false,true);}
   drawMapKeyPoints(ctx,P,inView,placeLabel);
   ctx.textAlign='left';drawMinimap(W,H);$('#map-scale').textContent=num(40/scale,1)+' 场景单位';
@@ -2030,6 +2189,9 @@ $('#show-threats').onchange=draw;
 window.Workbench3DSource = {
   snapshot: () => !state.run ? null : ({run:state.run,time:state.t,focus:state.focus,
     workers:state.run.replay.workers.map(w=>({worker:w,pose:workerAt(w),trails:trailsFor(w)})),
-    jobs:frame()?.jobs||{},routes:document.getElementById('show-planned')?.checked?Object.keys(frame()?.jobs||{}).flatMap(currentTaskRoutes):[],visible:state.page==='overview'}),
+    jobs:frame()?.jobs||{},
+    taskMarkers:Object.fromEntries(state.run.replay.jobs.filter(j=>taskVisible(j.job_id)).map(j=>[
+      j.job_id,taskMarkerPoint(j,state.run.replay.behaviors?.find(b=>b.job_id===j.job_id))])),
+    routes:document.getElementById('show-planned')?.checked?Object.keys(frame()?.jobs||{}).filter(j=>taskVisible(j)).flatMap(currentTaskRoutes):[],visible:state.page==='overview'}),
   select:(type,id)=>focus(type,id,true)
 };

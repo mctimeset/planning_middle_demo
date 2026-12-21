@@ -3,6 +3,13 @@ import copy
 import math
 
 
+def _worker_id(assignment):
+    number = assignment['robot_id']
+    if assignment.get('unit_id') == f'red:{number}' and number >= 200:
+        return assignment['unit_id']
+    return 'rover_%02d' % number
+
+
 def bind_execution(history, audit, end_s, objective):
     versions = {v['runtime_plan_id']: v for v in history}
     finishes = {}
@@ -28,8 +35,8 @@ def bind_execution(history, audit, end_s, objective):
         commands = {c['worker_id']: c['command_id'] for c in event['commands']}
         candidates = [a for a in version['plan'].get('assignments') or []
                       if a.get('parent_task_id') == job_id
-                      and 'rover_%02d' % a['robot_id'] in commands]
-        represented = {'rover_%02d' % a['robot_id'] for a in candidates}
+                      and _worker_id(a) in commands]
+        represented = {_worker_id(a) for a in candidates}
         if represented != set(event['pids']):
             raise ValueError('规划版本与实际下发成员不一致: %s' % job_id)
         binding = dict(plan_id=event['plan_id'], job_id=job_id,
@@ -46,7 +53,7 @@ def bind_execution(history, audit, end_s, objective):
         bindings.append(binding)
         for item in candidates:
             a = copy.deepcopy(item)
-            pid = 'rover_%02d' % a['robot_id']
+            pid = _worker_id(a)
             a.update(runtime_plan_id=event['plan_id'], attempt=event['attempt'],
                      command_id=commands[pid], issued_s=event['sim_s'])
             assignments.append(a)

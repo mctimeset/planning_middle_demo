@@ -31,6 +31,7 @@ mock_fleet.py —— 模拟下层（独立消息替身）
 """
 import json
 import math
+from functools import partial
 
 from behaviors import AreaReconBehavior, ContainmentBehavior
 from contracts_v2 import PROTOCOL_V2
@@ -719,7 +720,12 @@ class MockFleet:
         if params.get("optimization_objective") is not None:
             from interop.runtime import nav_for_task_objective
             nav = nav_for_task_objective(nav, params["optimization_objective"])
-        behavior = make_behavior(bh_job, nav, pids)
+        schedule = getattr(self, 'scene_schedule', None)
+        if schedule and job_id in schedule.links:
+            from interop.scene_tasks import SceneBehavior
+            behavior = SceneBehavior(bh_job, nav, pids, schedule, now-1)
+        else:
+            behavior = make_behavior(bh_job, nav, pids)
         starts = {}
         speeds = {}
         caps = {}
@@ -853,7 +859,9 @@ class MockFleet:
             for pid, row in resolution.items()
             if row.get('radius_m') is None}
         try:
-            if behavior.kind == 'patrol':
+            if hasattr(behavior,'scene_structure'):
+                r.update(behavior.scene_structure())
+            elif behavior.kind == 'patrol':
                 r['loop'] = [[round(p[0], 2), round(p[1], 2)]
                              for p in behavior.loop]
                 if behavior.sensor_radii:
@@ -1100,22 +1108,29 @@ class MockFleet:
                 self.motion_offsets[pid] = offset + duration
                 if self.motion_recorder:
                     self.motion_recorder(pid, motion_base+offset, duration, phase, before, after, commands[pid])
-        def guard(pid,offset,duration,before,after,commit=True):
-            if traffic and not commit:
-                traffic.check(pid,runner.agents[pid].kind,motion_base+offset,duration,before,after,exclude=runner.agents)
+        def account(pid, offset, duration, before, after, *, commit):
             budget=self.platforms[pid].get('_mission_budget')
             if budget is not None:
                 waiting_pids = getattr(
                     runner.behavior, 'cooperative_waiting_pids', set())
                 stationary = math.dist(before[:3], after[:3]) <= 1e-6
                 end_s = motion_base + offset + duration
-                if commit and pid in waiting_pids and stationary:
-                    budget.pause_until(end_s)
+                if pid in waiting_pids and stationary:
+                    budget.pause_until(end_s, commit=commit)
                 else:
                     budget.charge(end_s,before,after,commit=commit)
-            if traffic and commit:
-                traffic.commit(pid,motion_base+offset,duration,before,after)
-        runner.transition_guard=guard
+
+        def guard(pid, offset, duration, before, after, commit=True):
+            if commit:
+                account(pid, offset, duration, before, after, commit=True)
+                if traffic:
+                    traffic.commit(pid, motion_base+offset, duration, before, after)
+            elif traffic:
+                traffic.check(pid, runner.agents[pid].kind, motion_base+offset,
+                              duration, before, after, exclude=runner.agents)
+
+        runner.transition_budget_check = partial(account, commit=False)
+        runner.transition_guard = guard
         done = runner.step(record)
         # 行为层每个 0.1 s 控制拍都推进一次位姿。把本仿真步新增的逐拍
         # 采样作为一条增量记录写入审计，供回放还原真实折线；只用一个
@@ -1709,7 +1724,7 @@ class MockFleet:
 
     def poll(self, now):
         self.motion_offsets.clear()
-        if getattr(self.nav,'enforce_platform_profiles',False):
+        if getattr(self.nav,'enforce_platform_profiles',False) or getattr(self, 'traffic', None):
             from traffic_contract import Traffic
             if not hasattr(self,'traffic'):self.traffic=Traffic(self)
             self.traffic.reset()

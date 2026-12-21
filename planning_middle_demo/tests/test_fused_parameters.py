@@ -35,7 +35,7 @@ class FusedParameterTests(unittest.TestCase):
     def test_document_values_and_hidden_legacy_fields(self):
         rows=editor_profiles()
         self.assertEqual(list(rows),['UGV','TANK','PLANE','QUAV'])
-        for kind,mass,rng,acc in [('UGV',2000,400000,1.8),('TANK',55000,400000,.8),('PLANE',32,200000,3),('QUAV',1.38,30000,6)]:
+        for kind,mass,rng,acc in [('UGV',2000,400000,1.8),('TANK',55000,400000,.8),('PLANE',32,200000,3),('QUAV',1.38,50000,6)]:
             spec=motion_spec_for(kind);self.assertEqual(spec['mass_kg'],mass);self.assertEqual(spec['max_range_m'],rng);self.assertEqual(spec['max_accel_mps2'],acc)
             keys={r['key'] for r in rows[kind]['parameters']}
             self.assertFalse(keys & {'envelope.footprint_radius_m','planning.mission_time_budget_s','planning.can_stop_on_route','planning.min_altitude_agl_m'})

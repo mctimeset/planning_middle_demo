@@ -22,7 +22,7 @@ export function polygonOf(value) {
 export function taskRegions(job) {
   const target=job._target||{}, behavior=job._behavior||{};
   const seen=new Set(), regions=[];
-  for(const raw of [job.area,target.area,target.patrol_area,target.objective_area,behavior.area]) {
+  for(const raw of [job.area,target.area,target.patrol_area,target.objective_area,target.defense_area,target.sector,behavior.area,behavior.defense_area]) {
     const polygon=polygonOf(raw);if(!polygon)continue;
     const key=JSON.stringify(polygon);if(seen.has(key))continue;
     seen.add(key);regions.push(polygon);
@@ -31,6 +31,7 @@ export function taskRegions(job) {
 }
 
 export function modelDimensions(run,worker,fallback) {
+  if(worker.team_id===2)return worker.envelope_m || fallback;
   if(worker.no===null||worker.no===undefined)return fallback;
   const platform=(run.scenario?.platforms||[]).find(p=>p.robot_no===worker.no);
   const envelope=platform?._motion?.envelope;

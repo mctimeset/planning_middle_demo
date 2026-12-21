@@ -3,14 +3,18 @@
   const home=$('#initial-home'), canvas=$('#initial-canvas'), status=$('#initial-status');
   const mapSelect=$('#initial-map'), profileSelect=$('#initial-profile');
   const deleteButton=$('#initial-delete'),deleteDialog=$('#profile-delete-dialog');
-  const colors={UGV:'#197256',TANK:'#a35728',PLANE:'#5947ac',QUAV:'#166db2'};
+  const colors={1:'#2267ae',2:'#bb423b'};
   const names={UGV:'履带车',TANK:'坦克',PLANE:'固定翼',QUAV:'四旋翼'};
   let selected, geometry, pending, view, markers=[], drag;
-  const fleet=()=>selected.config.formation.formation.units;
+  const blue=()=>selected.config.formation.formation.units;
+  const red=()=>selected.config.red_units||[];
+  const fleet=()=>[...blue(),...red()];
+  const pose=$('#initial-pose');
+  const rename=$('#map-name-dialog'),mapName=$('#map-name-input');
   const description=()=>selected.maps[selected.map_id]+' · '+selected.profiles[selected.profile];
   function busy(){
     const loading=!!pending;
-    for(const item of [mapSelect,profileSelect,$('#initial-default'),$('#initial-edit')])
+    for(const item of [mapSelect,profileSelect,$('#initial-rename'),$('#initial-default'),$('#initial-edit')])
       item.disabled=loading||!selected||state.busy;
     for(const key of ['map','profile'])$('#initial-'+key+'-folder').disabled=loading||!selected;
     deleteButton.disabled=loading||!selected||state.busy||selected.profile==='builtin';
@@ -27,10 +31,14 @@
     status.textContent=a.warning||((a.default.map_id===a.map_id&&a.default.profile===a.profile?'默认启动配置':'当前选择')+' · '+fleet().length+' 台');
     const legend=$('#initial-legend');
     legend.replaceChildren();
-    for(const [key,name] of Object.entries(names)){
+    $('#initial-red').hidden=!red().length;
+    for(const [team,label,roster] of [[1,'蓝方',blue()],[2,'红方',red()]]){
+      if(!roster.length)continue;
       const node=document.createElement('span');
-      node.style.setProperty('--unit-color',colors[key]);
-      node.textContent=name+' '+fleet().filter(u=>u.platform_class===key).length+' 台';
+      node.style.setProperty('--unit-color',colors[team]);
+      const summary=Object.entries(names).map(([k,n])=>[n,roster.filter(u=>u.platform_class===k).length])
+        .filter(([,count])=>count).map(([name,count])=>name+' '+count);
+      node.textContent=label+' '+roster.length+' 台 · '+summary.join(' / ');
       legend.append(node);
     }
     if(!home.hidden){
@@ -43,11 +51,13 @@
   }
   function fit(deployment){
     if(!selected)return;
-    const pts=fleet().map(u=>u.position);
+    const roster=deployment==='red'?red():deployment==='blue'?blue():fleet();
+    const pts=roster.map(u=>u.position);
+    if(!pts.length)return;
     const xs=pts.map(p=>p.x??p[0]),ys=pts.map(p=>p.y??p[1]);
     const [x,y,r,t]=deployment?[Math.min(...xs)-18,Math.min(...ys)-18,Math.max(...xs)+18,Math.max(...ys)+18]:geometry.map.bounds;
     view={x:(x+r)/2,y:(y+t)/2,w:r-x,h:t-y,zoom:1};
-    $('#initial-pose').textContent='滚轮缩放 · 拖动平移 · 指向平台查看位置';
+    pose.textContent='移动指针查看地图坐标（米） · 滚轮缩放 · 拖动平移';
     drawMap();
   }
   function drawMap(){
@@ -66,10 +76,10 @@
     for(const u of fleet()){
       const px=u.position.x??u.position[0],py=u.position.y??u.position[1];
       const x=X(px),y=Y(py),angle=u.heading_rad||0;
-      const id=window.WorkbenchPlatforms.label(u);
+      const id=(u.team_id===2?'红方 ':'蓝方 ')+window.WorkbenchPlatforms.label(u);
       markers.push({x,y,text:id+' · X '+px.toFixed(2)+' m · Y '+py.toFixed(2)+' m · Z '+(u.altitude_m||0)+' m · 朝向 '+(angle*180/Math.PI).toFixed(1)+'°'});
       drawPlatformIcon(ctx,u.platform_class,x,y,Math.max(4,Math.min(11,s*2.2)),angle,
-        u.status==='OFFLINE'?'#89918f':colors[u.platform_class]);
+        u.status==='OFFLINE'?'#89918f':colors[u.team_id||1]);
       if(s>5){
         ctx.font='12px sans-serif';ctx.fillStyle='#243833';ctx.lineWidth=3;ctx.strokeStyle='white';
         ctx.strokeText(id,x+9,y+4);ctx.fillText(id,x+9,y+4);
@@ -98,12 +108,44 @@
       view.y+=(e.clientY-drag.y)/view.scale;
       drag={x:e.clientX,y:e.clientY};drawMap();return;
     }
-    const hit=markers.find(m=>Math.hypot(e.offsetX-m.x,e.offsetY-m.y)<10);
-    $('#initial-pose').textContent=hit?.text||'滚轮缩放 · 拖动平移 · 指向平台查看位置';
+    if(!view?.scale)return;
+    const x=view.x+(e.offsetX-canvas.clientWidth/2)/view.scale;
+    const y=view.y-(e.offsetY-canvas.clientHeight/2)/view.scale;
+    let nearest=10,hit;
+    for(const m of markers){
+      const d=Math.hypot(e.offsetX-m.x,e.offsetY-m.y);
+      if(d<nearest){nearest=d;hit=m;}
+    }
+    pose.textContent=hit?.text||('X '+x.toFixed(2)+' m · Y '+y.toFixed(2)+' m');
   };
   new ResizeObserver(drawMap).observe(canvas);
   $('#initial-fit').onclick=()=>fit(false);
   $('#initial-focus').onclick=()=>fit(true);
+  $('#initial-blue').onclick=()=>fit('blue');
+  $('#initial-red').onclick=()=>fit('red');
+  $('#initial-rename').onclick=()=>{
+    rename.returnValue='cancel';
+    mapName.value=selected.maps[selected.map_id];
+    rename.showModal();
+    mapName.select();
+  };
+  $('#map-name-cancel').onclick=()=>rename.close('cancel');
+  rename.onclose=async()=>{
+    if(rename.returnValue!=='save'||pending)return;
+    const a=selected;
+    pending=api('/api/initial',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({...identity(),action:'rename_map',name:mapName.value,
+        previous_name:a.maps[a.map_id]})});
+    busy();
+    try{
+      const result=await pending;
+      a.maps[a.map_id]=result.name;
+      a.config.map_display_name=result.name;
+      render();
+      toast('地图名称已更新');
+    }catch(err){report(err);}
+    finally{pending=null;busy();}
+  };
   function load(data){
     if(pending)return pending;
     status.textContent='正在加载地图与平台…';
@@ -172,7 +214,7 @@
   }
   window.InitialState={
     current:()=>selected,description,ensure,busy,show,
-    save:(name,units,overrides)=>load({...identity(),action:name===null?'update':'save',name,units,overrides}),
+    save:(name,units,overrides,red_units,red_overrides)=>load({...identity(),action:name===null?'update':'save',name,units,overrides,red_units,red_overrides}),
     hide(){
       home.hidden=true;
       document.body.classList.remove('initial-active');

@@ -3,6 +3,18 @@
 function taskEventTime(jid,kind){return state.run.trace.find(e=>e.kind==='behavior_event'&&e.event?.job_id===jid&&e.event.kind===kind)?.sim_s;}
 function taskDetailModel(jid){
   const j=state.run.report.jobs.find(j=>j.job_id===jid),s=frame().jobs[jid],geometry=state.run.replay.behaviors.find(b=>b.job_id===jid),start=geometry?.sim_s??state.taskWindow.execution;
+  if(j.jtype==='assault' && geometry?.scene_targets?.length){
+    const target=geometry.scene_targets[0];
+    const events=(state.run.report.dual_team?.events||[]).filter(e=>e.target_car_id===target &&
+      (e.job_id===jid || e.kind==='virtual_disabled') && e.sim_s>=start);
+    const first=kind=>events.find(e=>e.kind===kind)?.sim_s;
+    const steps=[['接近','接近目标',start],['交互','独立交互',first('virtual_fire')],
+                 ['结束','目标失效',first('virtual_disabled')]];
+    const index=steps.findLastIndex(step=>step[2]!=null && step[2]<=state.t);
+    const fired=new Set(events.filter(e=>e.kind==='virtual_fire' && e.sim_s<=state.t).map(e=>e.source_car_id));
+    return {j,s,geometry,start,steps,index,complete:s.status==='succeeded',phase:steps[index]?.[0],
+      preExecution:index<0,scene:true,fired};
+  }
   const steps=j.jtype==='assault'?[['机动','机动集结',start],['到位','全员到位',taskEventTime(jid,'all_staged')],['执行','执行动作',taskEventTime(jid,'assault_started')],['结果确认','结果确认',taskEventTime(jid,'effect_applied')],['撤离','撤离收拢',taskEventTime(jid,'withdrawn')]]:[];
   const complete=s.status==='succeeded'||s.behavior.complete,phase=complete?'完成':s.phase;
   const index=complete?Math.max(steps.length-1,0):Math.max(0,steps.findIndex(x=>x[0]===phase));
@@ -10,8 +22,15 @@ function taskDetailModel(jid){
   const preExecution=state.t<start;
   return {j,s,geometry,start,steps,index:preExecution?-1:index,complete,phase,collapsed,preExecution};
 }
-function assaultMemberEvidence(jid,pid){
-  const m=taskDetailModel(jid),i=m.s.pids.indexOf(pid),w=state.run.replay.workers.find(w=>w.pid===pid),p=workerAt(w);
+function assaultMemberEvidence(jid,pid,m=taskDetailModel(jid)){
+  const i=m.s.pids.indexOf(pid),w=state.run.replay.workers.find(w=>w.pid===pid),p=workerAt(w);
+  if(m.scene){
+    const target=scenePosition(jid),fired=m.fired.has(w.car_id);
+    const label=p.lost?'已失效':m.index===2?(fired?'已交互':'任务结束'):
+      m.s.status==='failed'?'已结束':fired?'已触发交互':'接近目标';
+    return {target,distance:target?Math.hypot(p.x-target[0],p.y-target[1]):null,
+      label,index:m.index===2?2:fired?1:0};
+  }
   if(m.preExecution){const target=m.s.behavior.routes?.[pid]?.to;return {target,distance:target?Math.hypot(p.x-target[0],p.y-target[1]):null,label:p.phase==='work'?'已到作业区 · 等待成员':'前往作业区'};}
   const objective=m.geometry?.objective?.[i],confirming=m.index===3&&i===0,route=m.s.behavior.routes?.[pid];
   const target=m.index<2?m.geometry?.staging?.[i]:m.index===2?objective:route?.to;
@@ -24,7 +43,7 @@ function renderTaskDetailChrome(jid){
   const m=taskDetailModel(jid),special=['assault','hold'].includes(m.j.jtype),process=special&&state.taskView!=='spatial';
   mapCard.classList.toggle('process-view',process);mapCard.classList.toggle('special-task',special);$('#task-view-switch').hidden=!special;
   $$('#task-view-switch button').forEach(b=>{b.classList.toggle('active',b.dataset.taskView===(process?'process':'spatial'));b.setAttribute('aria-pressed',b.classList.contains('active'));});
-  $('#task-restart').hidden=false;$('#action-start').textContent='跳到到位后动作';
+  $('#task-restart').hidden=false;$('#action-start').textContent=m.scene?'跳到任务执行':'跳到到位后动作';
   $('#task-source-note').textContent='当前运行 · '+shortRun(state.run.id);
   if(state.taskWindow.start>state.taskWindow.dispatch)$('#task-source-note').textContent+=` · 已跳过 ${num(state.taskWindow.start-state.taskWindow.dispatch,0)} 秒接近过程`;
   $('#task-data-warning').hidden=!m.collapsed;
@@ -59,16 +78,17 @@ function drawTaskExplanation(ctx,W,H,jid){
     let arrived=0;
     ids.forEach((pid,i)=>{
       const w=state.run.replay.workers.find(w=>w.pid===pid),p=workerAt(w),y=laneTop+rowH*i+rowH/2;
-      const evidence=assaultMemberEvidence(jid,pid),actualTarget=evidence.target,distance=evidence.distance;
+      const evidence=assaultMemberEvidence(jid,pid,m),actualTarget=evidence.target,distance=evidence.distance;
       if(assaultIds.includes(pid)&&distance!=null&&distance<=.7)arrived++;
       box(left,y-rowH/2+3,width,rowH-6,'#fff','#edf1ee',7);text(pid,left+12,y-2,13,teamColor(pid,jid),600);text(w.kind_name,left+12,y+16,10,'#95a499');
       ctx.setLineDash([3,5]);ctx.strokeStyle='#d6e2da';ctx.beginPath();ctx.moveTo(trackLeft,y);ctx.lineTo(trackRight,y);ctx.stroke();ctx.setLineDash([]);
-      for(let k=0;k<stepCount;k++){ctx.beginPath();ctx.arc(trackLeft+cell*k+19,y,4,0,Math.PI*2);ctx.fillStyle=k<m.index?'#9dc5ae':'#dfe9e2';ctx.fill();}
-      const x=trackLeft+cell*m.index+19;dot(x,y,pid);const label=evidence.label;
+      const memberStep=evidence.index??m.index;
+      for(let k=0;k<stepCount;k++){ctx.beginPath();ctx.arc(trackLeft+cell*k+19,y,4,0,Math.PI*2);ctx.fillStyle=k<memberStep?'#9dc5ae':'#dfe9e2';ctx.fill();}
+      const x=trackLeft+cell*memberStep+19;dot(x,y,pid);const label=evidence.label;
       const labelX=x+26;text(label,labelX,y-5,12,teamColor(pid,jid),600);text(distance==null?'距离未记录':`距当前目标 ${num(distance,2)} 单位`,labelX,y+13,10,'#899a8f');
-      labels.push({pid,phase:m.phase,target:actualTarget,distance});
+      labels.push({pid,phase:m.scene?label:m.phase,target:actualTarget,distance});
     });
-    const desc=m.collapsed?'原记录点位重合，无法验证集结与执行的独立移动过程。':m.complete?'日志已记录结果确认。':m.phase==='机动'?`成员分别前往各自集结点；当前到位 ${arrived}/${assaultIds.length}。`:m.phase==='到位'?'已收到全员到位事件，等待下一阶段。':m.phase==='执行'?(m.s.behavior.detail?.debug?.effect_started?'已开始执行，等待日志中的执行完成事件。':`当前已到执行位 ${arrived}/${assaultIds.length}（突击组）；到位成员等待协同，侦察/评估平台在各自观察位。`):`${no(ids[0])} 执行结果确认，其余成员保持在各自位置。`;
+    const desc=m.scene?`已触发交互 ${m.fired.size} 台 · 各平台按自身进度执行`:m.collapsed?'原记录点位重合，无法验证集结与执行的独立移动过程。':m.complete?'日志已记录结果确认。':m.phase==='机动'?`成员分别前往各自集结点；当前到位 ${arrived}/${assaultIds.length}。`:m.phase==='到位'?'已收到全员到位事件，等待下一阶段。':m.phase==='执行'?(m.s.behavior.detail?.debug?.effect_started?'已开始执行，等待日志中的执行完成事件。':`当前已到执行位 ${arrived}/${assaultIds.length}（突击组）；到位成员等待协同，侦察/评估平台在各自观察位。`):`${no(ids[0])} 执行结果确认，其余成员保持在各自位置。`;
     text(desc,left,H-40,13,'#426a54',600);if(m.collapsed)text('这份记录的集结/执行坐标相同；过程轨道只拆开成员，不改写原始运动。',left,H-18,11,'#9a8a6e');
   }else{
     const hold=workbenchHold(jid),primary=hold.pending?.outgoing||hold.primary,other=hold.pending?.incoming||hold.secondary,cardW=(width-100)/2,cardY=78,cardH=Math.min(112,H*.24);

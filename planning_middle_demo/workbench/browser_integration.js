@@ -181,7 +181,7 @@
       if(!backdrops.has(map))backdrops.set(map,prepareBackdrop(map));
       backdrop=backdrops.get(map);
       canvas.dataset.mapId=map.id;canvas.dataset.obstacleCount=String(map.obstacles?.length||0);
-      mapStatus.textContent=map.label+' · '+Math.round(map.bounds[2]-map.bounds[0])+' × '+Math.round(map.bounds[3]-map.bounds[1])+' 米';
+      mapStatus.textContent=(window.InitialState?.current()?.maps?.[config.request?.map_id||map.id]||config.map_display_name||map.label)+' · '+Math.round(map.bounds[2]-map.bounds[0])+' × '+Math.round(map.bounds[3]-map.bounds[1])+' 米';
       for(const button of [fit,zoomIn,zoomOut])button.disabled=false;
       window.SceneNavigation?.bind(canvas,camera);paint();
       window.dispatchEvent(new Event('workbench-editor-map'));

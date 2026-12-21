@@ -55,6 +55,54 @@ class InitialLayoutTests(unittest.TestCase):
             self.assertEqual(server.Workbench().ue5.config['port'], 21002)
         self.assertEqual(old.read_bytes(), b'{}')
 
+    def test_two_teams_switch_update_and_separate_profiles(self):
+        base = self.load(map_id='downtown')
+        a, b = base['config']['formation']['formation']['units'][:2]
+        b['robot_id'] = a['robot_id']
+        overrides = {'UGV': {'planning.max_acceleration_mps2': 1.1}}
+        saved = self.load(action='save', map_id='downtown', units=[a], name='two',
+                          red_units=[b], red_overrides=overrides)
+        key = dict(map_id='downtown', profile=saved['profile'])
+        self.load(action='default', **key)
+        self.assertNotIn('red_units',self.load(map_id='downtown',profile='builtin')['config'])
+        restored = self.load()['config']
+        self.assertEqual(restored['formation']['formation']['units'],[a])
+        self.assertEqual(restored['red_overrides'],overrides)
+        self.assertEqual(restored['red_units'][0]['car_id'],201)
+        self.assertNotEqual(restored['red_profiles']['UGV']['motion']['max_accel_mps2'],
+                            restored['platform_profiles']['UGV']['motion']['max_accel_mps2'])
+        self.assertNotIn('dual_team',restored['formation']['meta'])
+        identity = dict(**key,map_sha256=restored['formation']['meta']['_initial_map'],
+                        revision=saved['revision'])
+        with self.assertRaisesRegex(ValueError,'净空'):
+            self.load(action='update',units=[a],red_units=[a],**identity)
+        with self.assertRaises(ValueError):
+            self.load(action='update',units=[a],red_units=[b,b],**identity)
+        b['heading_rad'] = 1.23
+        self.load(action='update',units=[a],red_units=[b],**identity)
+        cfg = self.load()['config']
+        self.assertEqual(cfg['red_units'][0]['heading_rad'],1.23)
+        self.assertEqual(cfg['formation']['formation']['units'],[a])
+        self.assertEqual(cfg['red_overrides'],overrides)
+
+    def test_map_alias_persists_without_rebuilding_geometry(self):
+        base = self.load(map_id='downtown')
+        key = dict(map_id='downtown', action='rename_map', previous_name=base['maps']['downtown'])
+        with self.assertRaises(ValueError):
+            self.load(**key,name=' ')
+        with self.assertRaises(ValueError):
+            self.load(**key,name=base['maps']['mixed'])
+        with patch.object(initial,'_base',side_effect=AssertionError('unnecessary reload')):
+            self.load(**key,name='演示底图')
+        with self.assertRaises(RuntimeError):
+            self.load(**key,name='过期修改')
+        after = self.load(map_id='downtown')
+        self.assertEqual(after['config']['map_display_name'],'演示底图')
+        self.assertEqual(self.load(map_id='mixed')['maps']['downtown'],'演示底图')
+        for field in ['formation','request']:
+            self.assertEqual(after['config'][field],base['config'][field])
+        self.assertEqual(after['revision'],base['revision'])
+
     def test_independent_layouts(self):
         data = self.load()
         self.assertEqual(data['map_id'], 'overture_full')

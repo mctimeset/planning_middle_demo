@@ -455,6 +455,18 @@ def build_replay_data(scenario, report, trace):
                 kind = "unknown"
         workers[pid] = dict(pid=pid, no=no, kind=kind or "unknown",
                             start=list(p["pos"]), samples=[], **initial_state(p,no,kind))
+    initial_scene = next((row for row in trace if row['kind'] == 'dual_team_started'), None)
+    if initial_scene:
+        for item in initial_scene['platforms']:
+            pid = item['pid']
+            if pid not in workers:
+                workers[pid] = dict(pid=pid, no=item['robot_id'], kind=item['kind'],
+                    start=item['pos'], samples=[], start_yaw=item['yaw'], start_z=item['z'],
+                    initial_battery=item['battery'], initial_status=item['status'],
+                    name=str(item['car_id']))
+            workers[pid].update(car_id=item['car_id'], team_id=item['team_id'],
+                                envelope_m=item.get('envelope_m'))
+
     def append_sample(pid, pos, *, t, z=None, yaw=0, battery=None, job=None,
                       status="progress", phase=None, command=None,
                       progress=None):
@@ -474,6 +486,12 @@ def build_replay_data(scenario, report, trace):
     for row in trace:
         ev = row.get("event") or {}
         kind = row.get("kind")
+        if kind == 'dual_team_samples':
+            for sample in row['samples']:
+                append_sample(sample['pid'], sample['pos'], t=sample['t'],
+                              yaw=sample['yaw'], z=sample['z'], phase=sample['phase'],
+                              command='scene:'+sample['pid'])
+            continue
         if kind == "feedback_applied":
             append_sample(
                 ev.get("worker_id"), ev.get("pos"),
@@ -563,7 +581,8 @@ def build_replay_data(scenario, report, trace):
         worker.update(samples=samples, distance=distance,
                       displacement=math.hypot(prev[0] - worker["start"][0],
                                               prev[1] - worker["start"][1]),
-                      color=PALETTE[i % len(PALETTE)],
+                      color={1:'#3477b5', 2:'#b94d46'}.get(worker.get('team_id'),
+                                                           PALETTE[i % len(PALETTE)]),
                       kind_name=KIND_NAME.get(worker["kind"], "未登记类别"),
                       shape=KIND_SHAPE.get(worker["kind"], "square"))
         ordered.append(worker)
@@ -612,6 +631,19 @@ def build_replay_data(scenario, report, trace):
                 s["sim_s"] = r.get("sim_s", 0)
                 behaviors[jid] = s
             continue
+        if kind.startswith('virtual_'):
+            label = {'virtual_discovered':'发现平台', 'virtual_fire':'虚拟开火',
+                     'virtual_miss':'未命中', 'virtual_hit':'虚拟命中',
+                     'virtual_damaged':'平台受损', 'virtual_disabled':'平台失效',
+                     'virtual_tracking':'开始跟踪','virtual_track_end':'解除跟踪',
+                     'virtual_regroup':'更新编组','virtual_waiting':'等待可用平台',
+                     'virtual_route_started':'路径启动', 'virtual_skipped':'事件未执行',
+                     'virtual_interaction_start':'开始交互','virtual_interaction_active':'交互中',
+                     'virtual_interaction_end':'交互结束','virtual_resume':'恢复任务','virtual_restored':'已恢复原位',
+                     'virtual_replaced':'平台接替','virtual_replacement_unavailable':'平台接替未完成',
+                     'virtual_disappeared':'平台消失','virtual_motion_blocked':'平台运动受阻'}.get(kind, kind)
+            events.append(dict(r, label=label))
+            continue
         if kind not in EVENT_NAME:
             continue
         label = EVENT_NAME[kind]
@@ -634,6 +666,7 @@ def build_replay_data(scenario, report, trace):
     relay_track = None
     if relay_spec and relay_samples:
         relay_track = dict(target_id=relay_spec["target_id"],
+                           source_job_id=relay_spec["source_job_id"],
                            samples=[[relay_samples[0][0] - 1, *relay_spec["start"]],
                                     *relay_samples])
     hold_ids = dict.fromkeys(
@@ -641,11 +674,12 @@ def build_replay_data(scenario, report, trace):
         if b.get("type") == "hold" and b.get("positions"))
     hold_by_job = {jid: _hold_replay(trace, jid) for jid in hold_ids}
     hold = next(reversed(hold_by_job.values()), None)
+    scene_jobs = {b['job_id'] for b in behavior_history if b.get('scene_layout')}
     containment_jobs = {
         j["job_id"]: j for j in jobs
-        if j["type"] == "blockade" and (j.get("_behavior") or {}).get("area")}
+        if j["type"] == "blockade" and j["job_id"] not in scene_jobs and (j.get("_behavior") or {}).get("area")}
     for item in behavior_history:
-        if item.get("type") == "blockade" and item.get("area"):
+        if item.get("type") == "blockade" and item.get("area") and item["job_id"] not in scene_jobs:
             containment_jobs.setdefault(item["job_id"], None)
     containment_by_job = {
         jid: layer for jid, configured in containment_jobs.items()

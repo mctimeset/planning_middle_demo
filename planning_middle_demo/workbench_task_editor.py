@@ -563,6 +563,8 @@ def editor_task_types():
                                   for mode in ('timeliness','energy','exposure')},
             'objective_document_weights':dict(zip(TASK_WEIGHT_KEYS,TASK_WEIGHT_PRESETS[key])),
         }
+    from interop.scene_rules import DAMAGE_TARGETS
+    types['T-ASL']['scene_damage_targets'] = {k:list(v) for k,v in DAMAGE_TARGETS.items()}
     return types
 
 
