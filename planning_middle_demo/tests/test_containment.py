@@ -120,6 +120,18 @@ class GeometryTests(unittest.TestCase):
         for post in posts:
             self.assertNotIn(post["mid"], [[0, 0], [100, 0], [100, 100], [0, 100]])
 
+    def test_boundary_posts_fill_gaps_between_existing_gate_posts(self):
+        gates=[[50,100],[100,50]]
+        posts=geom.sector_posts(RECT,2,standoff=10,avoid_points=gates)
+        sides=[]
+        for post in posts:
+            x,y=post['mid']
+            sides.append('W' if x==0 else 'S' if y==0 else 'E' if x==100 else 'N')
+            arc=geom.arc_of_point(RECT,post['mid'])['s']
+            self.assertGreaterEqual(arc,post['s0'])
+            self.assertLessEqual(arc,post['s1'])
+        self.assertEqual(set(sides),{'W','S'})
+
     def test_coverage_ratio_counts_observers_only(self):
         samples = geom.boundary_samples(RECT, 10.0)
         self.assertEqual(geom.coverage_ratio(samples, [], 30.0), 0.0)
@@ -743,6 +755,60 @@ class ScenarioSampleTests(unittest.TestCase):
         # 场景要能通过 v2 契约校验（否则工作台运行会在构造阶段就被拒绝）
         from contracts_v2 import check_scenario_v2
         check_scenario_v2(json.loads(json.dumps(data)))
+
+
+class ExternalCompletionTests(unittest.TestCase):
+    def behavior(self, **extra):
+        params = _params(duration_s=5, max_steps=2000,
+                         external_attack_until_resolved=True,
+                         intruders=[_intruder(
+                             target_id='EXT-T1-01', external_generated=True,
+                             start=[50, -250], goal=[50, 50], speed_mps=0.1)])
+        params.update(extra)
+        b = ContainmentBehavior(dict(job_id='T1', pos=[50, 50]), _Nav(),
+                                ['A', 'B', 'C'], params)
+        b.control_established_at = 0.0
+        return b
+
+    def test_unresolved_contact_is_not_cut_off_after_120_seconds(self):
+        b = self.behavior()
+        poses = {pid: (*post, 0.0) for pid, post in b.posts.items()}
+        out = b.step(poses, 200, 1)
+        self.assertFalse(out['done'])
+        self.assertEqual(out['phase'], '协同处置')
+        self.assertIsNone(b.targets[0].resolved_t)
+        self.assertNotIn('containment_result', _kinds(b))
+        b.mark_attack_target_destroyed('EXT-T1-01')
+        self.assertTrue(b.step(poses, 201, 1)['done'])
+        self.assertEqual(b.verdict['verdict'], 'succeeded')
+
+    def test_breach_does_not_treat_a_live_external_contact_as_disposed(self):
+        b = self.behavior()
+        target = b.targets[0]
+        target.appeared = True
+        b.counts['unauthorized'] = 1
+        target.pos = [50, 50]
+        b._mark_breach(target, 10)
+        poses = {pid: (*post, 0.0) for pid, post in b.posts.items()}
+        self.assertFalse(b.step(poses, 200, 1)['done'])
+        self.assertEqual(b.counts['breach'], 1)
+        b.mark_attack_target_destroyed(target.id)
+        self.assertTrue(b.step(poses, 201, 1)['done'])
+        self.assertEqual(b.counts['breach'], 1)
+        self.assertEqual(b.verdict['verdict'], 'failed')
+
+    def test_future_contact_also_blocks_early_completion(self):
+        b = self.behavior()
+        b.targets[0].t_start = 500.0
+        poses = {pid: (*post, 0.0) for pid, post in b.posts.items()}
+        self.assertFalse(b.step(poses, 200, 1)['done'])
+        self.assertFalse(b.targets[0].appeared)
+
+    def test_explicit_response_deadline_still_fails_honestly(self):
+        b = self.behavior(external_attack_grace_s=10)
+        poses = {pid: (*post, 0.0) for pid, post in b.posts.items()}
+        self.assertTrue(b.step(poses, 200, 1)['done'])
+        self.assertEqual(b.verdict['verdict'], 'failed')
 
 
 if __name__ == "__main__":

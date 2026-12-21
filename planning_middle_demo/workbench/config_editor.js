@@ -567,7 +567,7 @@
     body.className = 'policy-body';
     const details = document.createElement('details');
     details.className = 'policy-details';
-    details.open = true;
+    details.open = false;
     const summary = document.createElement('summary');
     details.append(summary, body);
     const intro = document.createElement('div');
@@ -576,12 +576,12 @@
     const introTitle = document.createElement('strong');
     introTitle.textContent = '默认自动攻击：不另限次数，按真实弹药库存持续补射';
     const introText = document.createElement('span');
-    introText.textContent = '未命中会消耗本次动作和弹药，但仍会按武器冷却继续尝试，直到命中、达到完成条件、弹药耗尽或任务结束。下面只用于细调；不会绕过任务规则、射界、射程和库存。';
+    introText.textContent = '各可用武装成员独立响应；发现后靠近，进入射程后按各自冷却与库存继续尝试。';
     introCopy.append(introTitle, introText);
     const reset = button('恢复推荐默认', 'button small policy-reset');
     reset.title = '恢复不限动作次数、按实际库存、自动选武器、立即启动且无固定截止';
     reset.setAttribute('aria-label', '恢复推荐默认攻击策略');
-    intro.append(introCopy, reset);
+    intro.append(introCopy);
     body.append(intro);
     const equipment = template.attack_equipment || {};
     const linked = () => [...targets.children].filter(item => !item.pendingDelete &&
@@ -625,7 +625,7 @@
     orderSection.el.classList.add('policy-section-wide');
     const fill = selectRow('批量补齐缺少类型的原目标', '', attackTypes);
     fill.input.dataset.policy = 'type';
-    orderSection.body.append(targetPriority.el, ids.el, fill.el, targetHelp);
+    orderSection.body.append(ids.el, fill.el, targetHelp);
 
     const weaponMode = selectRow('自动选武器策略', policy.weapon_selection || 'efficient', {
       efficient:'自动高效（命中率 / 弹药消耗）',
@@ -646,7 +646,7 @@
     engagement.input.dataset.policy = 'engagement_order';
     const sequenceHelp = document.createElement('p');
     sequenceHelp.className = 'policy-hint';
-    sequenceHelp.textContent = '每次按所选顺序找到第一个真正合法的组合；冷却、射程、视线或弹药不足时自动跳过该组合，再尝试后面的组合。';
+    sequenceHelp.textContent = '处理外来目标时，每个调度周期各可用成员分别选择一个合法组合；冷却、射程、视线或弹药不足时跳过。次数与弹药预算按整个策略累计。';
     const weaponSection = policySection(
       '2 · 武器、平台与尝试顺序',
       '显式武器或平台列表决定优先级；留空时自动从实际已分配成员和已携带的非烟雾装备中选择。');
@@ -734,8 +734,14 @@
     const note = document.createElement('p');
     note.className = 'policy-status';
     body.append(orderSection.el, weaponSection.el, limitSection.el,
-      damageSection.el, timeSection.el, stopSection.el, note);
-    el.append(mode.el, details);
+      damageSection.el, timeSection.el, stopSection.el);
+    const common = document.createElement('div');
+    common.className = 'policy-common';
+    const commonHint = document.createElement('p');
+    commonHint.className = 'muted';
+    commonHint.textContent = '默认由各可用武装成员自动响应，按实际库存补射。目标、装备、预算等可在高级设置中调整。';
+    common.append(targetPriority.el, commonHint, reset);
+    el.append(mode.el, common, note, details);
     const currentNumber = control => {
       const raw = control.input.value.trim();
       const value = Number(raw);
@@ -750,6 +756,8 @@
     function refresh() {
       const enabled = mode.get() !== 'off';
       details.hidden = !enabled;
+      common.hidden = !enabled;
+      note.hidden = !enabled;
       body.hidden = !enabled;
       if (!enabled) return;
       for (const control of [ids, arms, crew]) control.refresh();
@@ -829,8 +837,9 @@
         ' · ' + damageSummary + '/' + thresholdSummary +
         ' · ' + timingSummary(delayValue, deadlineValue);
       summary.textContent = blocking
-        ? '攻击细节 · 需处理：' + messages[0]
-        : base + (messages.length ? ' · ' + messages[0] : '');
+        ? '高级攻击设置 · 需处理：' + messages[0]
+        : '高级攻击设置 · ' + targetSummary + ' · ' + actionSummary + ' · ' + ammoSummary;
+      details.title = base;
     }
     fill.input.onchange = () => {
       const value = fill.get();
@@ -858,7 +867,7 @@
       stopDestroyed.set(recommended.stop_on_target_destroyed);
       stopAmmo.set(true);
       stopEffect.set(true);
-      details.open = true;
+      details.open = false;
       el.dispatchEvent(new Event('change', {bubbles:true}));
     };
     el.addEventListener('change', refresh);
@@ -934,14 +943,20 @@
     };
     if (config.enabled && Number(seed.input.value) === 0) seed.input.value = randomSeed();
     seed.el.append(reroll);
-    const count = numberRow(task.task_type === 'T-RCN' || task.task_type === 'T-PTL'
-      ? '每次目标数（侦察/巡逻为 1）' : '外来目标数', config.count);
+    const count = numberRow('外来目标数（1–12）', config.count);
     count.input.min = 1;
-    count.input.max = task.task_type === 'T-RCN' || task.task_type === 'T-PTL' ? 1 : 12;
+    count.input.max = 12;
     count.input.step = 1;
+    const directionMode = selectRow('来袭方向', config.direction_mode || 'multiple',
+      {multiple:'多方向进入',single:'单方向进入'});
+    directionMode.input.dataset.externalEvents = 'direction-mode';
+    const singleDirection = selectRow('进入方位', config.single_direction || 'W',
+      {N:'北侧',E:'东侧',S:'南侧',W:'西侧'});
+    singleDirection.input.dataset.externalEvents = 'single-direction';
     const delay = numberRow('任务开始后延迟（秒）', config.start_delay_s);
     const interval = numberRow('多个目标的间隔（秒）', config.interval_s);
     const speed = numberRow('进入速度（米/秒）', config.speed_mps);
+    speed.input.title = '建议 1.5 米/秒（5.4 千米/小时）；较高速度会缩短感知后的响应时间。';
     const standoff = numberRow('任务区外起点距离（米）', config.standoff_m);
     const penetration = numberRow('进入任务区深度（米）', config.penetration_m);
     const duration = numberRow('进入后跟踪/观测时长（秒）', config.track_duration_s);
@@ -971,16 +986,18 @@
       textContent:'进入路径与处置规则'}));
     advanced.append(standoff.el, penetration.el, duration.el, targetType.el,
       kind.el, authorized.el, compliance.el);
-    body.append(seed.el, reroll, count.el, delay.el, interval.el, speed.el,
+    body.append(seed.el, delay.el, interval.el, speed.el,
       advanced, note);
-    el.append(mode.el, details);
+    el.append(mode.el, count.el, directionMode.el, singleDirection.el, reroll, details);
     function refresh() {
       const enabled = mode.get() === 'on';
       details.hidden = !enabled;
       body.hidden = !enabled;
-      summary.textContent = '来袭细节 · 按种子从任务区外随机选方向与进入路线';
-      count.input.disabled = task.task_type === 'T-RCN' || task.task_type === 'T-PTL';
-      if (count.input.disabled) count.input.value = '1';
+      count.el.hidden = !enabled;
+      directionMode.el.hidden = !enabled;
+      singleDirection.el.hidden = !enabled || directionMode.get() !== 'single';
+      reroll.hidden = !enabled;
+      summary.textContent = '高级来袭设置 · 来向、时序与处置规则';
       note.textContent = task.task_type === 'T-SEC'
         ? '目标只在平台有效感知范围内被发现，之后沿用未授权进入、警告、授权和拦阻规则。'
         : task.task_type === 'T-HLD'
@@ -989,6 +1006,7 @@
             ? '外部目标被发现后可供任务攻击策略处置；原建筑突击与效果成功判据不变。'
             : '目标从任务区外随机进入，平台按实际感知范围发现后执行原任务反应。';
     }
+    directionMode.input.onchange = refresh;
     let randomizeOnEnable = !config.enabled;
     mode.input.onchange = () => {
       if (mode.get() === 'on' && randomizeOnEnable &&
@@ -1009,6 +1027,8 @@
         enabled,
         seed:seed.get(),
         count:count.get(),
+        direction_mode:directionMode.get(),
+        single_direction:singleDirection.get(),
         start_delay_s:delay.get(),
         interval_s:interval.get(),
         speed_mps:speed.get(),
@@ -1795,7 +1815,7 @@
     try {
       const anchor = shapes.find(shape => shape.current)?.points[0];
       const radii = row.sensorRadii?.();
-      if (anchor && radii) {
+      if (canvas.dataset.showSensorRange === 'true' && anchor && radii) {
         const [x, y] = project(anchor);
         for (const [group, radius] of Object.entries(radii)) {
           if (!(radius > 0 && Number.isFinite(radius))) continue;
@@ -1864,6 +1884,19 @@
       '滚轮缩放、拖动平移；绿色为当前任务，棕色为已有任务，灰色为障碍，蓝点为可纳入的平台。感知圈以任务首个点为中心示意半径，编辑数值后同步更新；运行时圆心跟随平台。';
     const actions = document.createElement('div');
     actions.className = 'patrol-actions';
+    const layers = document.createElement('details');
+    layers.className = 'map-options editor-map-layers';
+    layers.append(Object.assign(document.createElement('summary'), {textContent:'图层设置'}));
+    const sensorLabel = document.createElement('label');
+    const sensorLayer = document.createElement('input');
+    sensorLayer.type = 'checkbox';
+    sensorLayer.dataset.editorSensorLayer = '';
+    sensorLabel.append(sensorLayer, '感知范围（半径示意）');
+    layers.append(sensorLabel);
+    sensorLayer.onchange = () => {
+      canvas.dataset.showSensorRange = String(sensorLayer.checked);
+      repaint();
+    };
     const recommend = button('推荐任务位置', 'button');
     const place = button('在地图上移动', 'button');
     const trial = button('试算平台', 'button');
@@ -1880,7 +1913,7 @@
     status.setAttribute('role', 'status');
     const slots = document.createElement('div');
     slots.className = 'patrol-slots';
-    box.append(hint, canvas, actions, status, slots);
+    box.append(hint, layers, canvas, actions, status, slots);
 
     let requestId = 0;
     let pendingPreview = null;

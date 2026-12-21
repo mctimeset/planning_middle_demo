@@ -84,8 +84,7 @@
     const visible=(id,on)=>{const input=document.getElementById(id);input.closest('label').hidden=!on;};
     visible('show-planned',!!state.taskWindow&&routes.length>0);
     visible('show-blocked-line',!!state.taskWindow&&document.getElementById('show-planned').checked&&routes.some(r=>!r.straight_line_ok));
-    visible('show-sensor-range',!!(state.run.replay.containment?.structure
-      ||(state.run.replay.behaviors||[]).some(b=>b.type==='assault')));
+    visible('show-sensor-range',state.run.replay.workers.length>0);
     visible('show-landmarks',mapGeometry('landmarks').length>0);
     visible('show-behaviors',!!(state.run.replay.behaviors?.length||state.run.replay.containment||state.run.replay.hold));
     document.getElementById('full-trails').disabled=false;

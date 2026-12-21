@@ -1,7 +1,7 @@
 /* Platform actions share the workbench run, map, selection and clock. */
 (() => {
   const weapons={missile:'导弹',assault_shell:'攻坚弹',machine_gun:'机枪',grenade:'榴弹',heat_shell:'破甲弹',ap_shell:'穿甲弹',smoke_left:'左烟雾弹',smoke_right:'右烟雾弹',upper_missile:'上导弹',lower_missile:'下导弹',left_rocket:'左火箭弹',right_rocket:'右火箭弹',tracking_left:'左跟踪导弹',tracking_right:'右跟踪导弹'};
-  const labels={attack_fired:'已发射',attack_resolved:'效果结算',attack_rejected:'未执行',attack_waiting:'等待条件',attack_cancelled:'已取消',attack_policy_action:'自动动作生成',attack_policy_waiting:'策略等待',attack_policy_stopped:'策略停止',target_source_handoff:'目标来源接管',entity_damaged:'目标耐久变化',entity_destroyed:'损毁停用',building_damaged:'建筑耐久变化',point_effect:'固定点效果',smoke_deployed:'烟雾已释放',external_event_entered_scene:'红方随机目标入场',external_event_detected:'平台感知红方目标'};
+  const labels={attack_fired:'已发射',attack_resolved:'效果结算',attack_rejected:'未执行',attack_waiting:'等待条件',attack_cancelled:'已取消',attack_policy_action:'自动动作生成',attack_policy_waiting:'策略等待',attack_policy_stopped:'策略停止',target_source_handoff:'目标来源接管',entity_damaged:'目标耐久变化',entity_destroyed:'损毁停用',building_damaged:'建筑耐久变化',point_effect:'固定点效果',smoke_deployed:'烟雾已释放',external_event_entered_scene:'红方随机目标入场',external_contact_approach:'平台正在靠近目标',external_event_detected:'平台感知红方目标'};
   const reasons={not_visible:'目标当前不可见',out_of_range:'目标超出范围',no_ammo:'库存不足',cooldown:'动作尚未恢复',attacker_unavailable:'发起平台已停用',target_unavailable:'目标已停用或不存在',same_team:'本想定禁止同阵营攻击',flight_phase:'当前飞行阶段不允许动作',task_terminal:'任务已经结束',target_destroyed:'目标已经损毁',permission_denied:'本想定未允许此类目标'};
   const ui={ready:false,run:null,report:null,attacker:null,target:null,weapon:null,mode:'global',view:[],preview:null,serial:0,posting:false,retry:null,request:null,hits:[],polygons:[],geometryKey:null,seenFocus:null};
   Object.assign(reasons,{task_rule:'等待任务允许处置',no_task_target:'等待目标出场',
@@ -12,7 +12,7 @@
     policy_delay:'等待策略启动延迟',deadline_reached:'策略已到期',targets_completed:'目标处置完成',
     task_terminal:'任务已经结束',attack_policy_exhausted:'策略已停止但尚未达成目标',
     no_available_action:'当前没有可用攻击条件'});
-  let panel, dom, strip;
+  let panel, dom;
   const entity=id=>ui.report?.entities.find(e=>e.id===id);
   const taskLayerPurposes=new Set(['tracking','observation','relay','intruder','assault']);
   const platformTargetTypes=new Set(['UGV','TANK','PLANE','QUAV']);
@@ -78,6 +78,9 @@
   }
   const inTask = row => !state.taskWindow || row.event?.job_id===state.taskWindow.jobId;
   function describe(e){
+    if(e.kind==='external_contact_approach')
+      return labels[e.kind]+' · '+no(e.pid)+' → '+e.target_id+
+        ' · 距离 '+num(e.range_m,1)+' m / 射程 '+num(e.attack_range_m,1)+' m';
     if(e.kind==='external_event_detected')
       return labels[e.kind]+' · '+e.target_id+(e.pid?' · '+no(e.pid):'')+
         (e.range!=null?' · 距离 '+num(e.range,1)+' m':'');
@@ -120,31 +123,6 @@
       toast(automaticAttackHint());
     }
   }
-  function renderStrip(enabled){
-    const rows=past().filter(inTask).filter(r=>!live()||ui.mode==='global'||r.event.attacker===ui.attacker);
-    const events=rows.map(row=>row.event);
-    const count=kind=>events.filter(e=>e.kind===kind).length;
-    const hits=events.filter(e=>e.kind==='attack_resolved'&&e.hit&&!e.target_unavailable&&!e.target_already_destroyed).length;
-    const result=rows.findLast(r=>['attack_fired','attack_resolved','entity_damaged','entity_destroyed','building_damaged'].includes(r.event.kind));
-    const last=rows.at(-1);
-    const latest=last&&(!result||last.sim_s>result.sim_s)?last:result;
-    const tasks=state.run.scenario?._meta?.interop?.message?.tasks||[];
-    const current=tasks.filter(t=>!state.taskWindow||state.taskWindow.jobId===t.task_id);
-    const configured=current.some(t=>t.params?.attack_policy?.enabled||t.params?.attack_actions?.length);
-    const active=enabled&&(configured||!!spec()||rows.length>0);
-    strip.hidden=!active&&!current.length;
-    dom.score.textContent=active?'发射 '+count('attack_fired')+'　命中 '+hits+'　损毁 '+count('entity_destroyed'):'任务攻击未启用';
-    const waiting=state.eventRows.findLast(r=>r.sim_s<=state.t&&inTask(r)&&
-      ['identification_wait','containment_result'].includes(r.event?.kind));
-    const missing=waiting?.event.kind==='identification_wait'?waiting.event.target_ids.filter(id=>
-      !state.eventRows.some(r=>r.sim_s>=waiting.sim_s&&r.sim_s<=state.t&&r.event?.job_id===waiting.event.job_id&&
-        r.event.kind==='target_detected'&&r.event.target_id===id)):[];
-    dom.detail.textContent=missing.length?'封控期满，正在等待识别 '+missing.join('、'):
-      active?(latest?num(latest.sim_s,1)+' s · '+describe(latest.event):automaticAttackHint()):
-        '当前任务已关闭自动攻击，可按需开启';
-    dom.next.hidden=!active||!!state.run.live;
-    dom.edit.hidden=!current.length||!!state.run.live;
-  }
   function renderEvents(){
     const rows=past().filter(r=>!live()||ui.mode==='global'||r.event.attacker===ui.attacker).slice(-8).reverse();
     dom.events.replaceChildren(...rows.map(row=>{
@@ -159,7 +137,6 @@
   }
   function render(){
     if(!ui.ready)return;
-    strip.hidden=!state.run;
     if(!state.run){panel.hidden=!panel.dataset.requested;dom.empty.hidden=false;dom.content.hidden=true;status('尚未载入运行。');return;}
     if(ui.run!==state.run.id)reset();
     const report=state.run.report.attacks;
@@ -168,7 +145,6 @@
     const attackEvents=(state.eventRows||[]).some(row=>['attack_policy_action','attack_fired',
       'attack_resolved','external_event_entered_scene','external_event_detected'].includes(row.event?.kind));
     const enabled=Boolean(report||spec()||configured||attackEvents);
-    renderStrip(enabled);
     panel.hidden=!enabled&&!panel.dataset.requested;
     dom.newRun.hidden=enabled;
     dom.empty.hidden=enabled;dom.content.hidden=!enabled;
@@ -267,17 +243,35 @@
       const entry=entered(e.id);
       if(entry?.event?.pos&&entry.event.goal){
         const start=entry.event.pos,goal=entry.event.goal;
-        const length=Math.hypot(goal[0]-start[0],goal[1]-start[1]);
         const speed=Number(entry.event.speed_mps||0);
-        const fraction=length>0&&speed>0?Math.min(1,Math.max(0,time-entry.sim_s)*speed/length):1;
-        position=start.map((value,index)=>value+(goal[index]-value)*fraction);
+        const path=entry.event.path?.length?entry.event.path:[start,goal];
+        let remaining=Math.max(0,time-entry.sim_s)*speed;
+        position=path[path.length-1];
+        for(let i=1;i<path.length;i++){
+          const a=path[i-1],b=path[i],length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+          if(length>0&&remaining<=length){position=a.map((v,j)=>v+(b[j]-v)*remaining/length);break;}
+          remaining-=length;
+        }
       }
       for(const point of e.trajectory||[]){
         if(time<point.time){const f=Math.max(0,(time-previous.time)/(point.time-previous.time));position=previous.position.map((v,i)=>v+(point.position[i]-v)*f);break;}
         previous=point;position=point.position;
       }
+      // Recorded containment motion includes interception and warning turns.
+      // Prefer it over the entry path, which describes only the initial ingress.
+      const recorded=state.run.replay?.containment?.targets?.find(t=>t.target_id===e.id)?.track;
+      if(recorded?.length){
+        const index=recorded.findIndex(p=>p[0]>time);
+        const a=index===0?recorded[0]:index<0?recorded.at(-1):recorded[index-1];
+        const b=index>0?recorded[index]:a;
+        const ratio=b[0]>a[0]?Math.max(0,Math.min(1,(time-a[0])/(b[0]-a[0]))):0;
+        position=[a[1]+(b[1]-a[1])*ratio,a[2]+(b[2]-a[2])*ratio];
+      }
+      const resolved=state.eventRows.findLast(r=>r.sim_s<=time&&
+        r.event?.target_id===e.id&&['intercepted','warning_effective','authorized_pass'].includes(r.event.kind));
+      const resolvedLabel={intercepted:'已拦阻',warning_effective:'已撤离',authorized_pass:'已放行'}[resolved?.event.kind];
       const record=targetRecord(e.id);
-      return {...e,target_type:e.target_type||record?.target_type||record?.kind,
+      return {...e,resolved:!!resolved,resolvedLabel,target_type:e.target_type||record?.target_type||record?.kind,
         position:death?.event.target_position||position,state:death?'destroyed':'normal',
         external:externalId,detected:externalDetected(e.id)};
     });
@@ -297,13 +291,14 @@
   }
   function drawExternalContactMarker(context,x,y,e,showLabel){
     const destroyed=e.state==='destroyed';
-    const waiting=!e.detected&&!destroyed;
+    const resolved=!!e.resolved;
+    const waiting=!e.detected&&!destroyed&&!resolved;
     const selected=e.id===ui.target;
-    const accent=destroyed?'#6b7280':waiting?'#c2410c':'#dc2626';
+    const accent=destroyed||resolved?'#6b7280':waiting?'#c2410c':'#dc2626';
     context.save();
     context.textAlign='left';
     context.lineCap='round';
-    if(!destroyed&&!waiting){
+    if(!destroyed&&!resolved&&!waiting){
       const phase=(Number(state.t)||0)%1.8/1.8;
       context.globalAlpha=.65*(1-phase);
       context.strokeStyle='#ef4444';
@@ -349,7 +344,7 @@
     context.fill();
     context.shadowBlur=0;
     externalDiamond(context,x,y,10.5);
-    context.fillStyle=destroyed?'#6b7280':waiting?'#fff7ed':accent;
+    context.fillStyle=destroyed||resolved?'#6b7280':waiting?'#fff7ed':accent;
     context.fill();
     context.strokeStyle=accent;
     context.lineWidth=2;
@@ -373,8 +368,8 @@
     }
     if(showLabel){
       const type=externalTargetType(e);
-      const status=destroyed?'已损毁':waiting?'未感知':'已感知 · 自动处置';
-      const text='红方随机目标'+(type?' '+type:'')+' · '+e.id+' · '+status;
+      const status=destroyed?'已损毁':resolved?e.resolvedLabel:waiting?'未感知':'已感知 · 自动处置';
+      const text=e.id.replace(/^EXT-/, '')+' · '+status;
       context.font='700 11px "Microsoft YaHei"';
       const tx=x+19,ty=Math.max(20,y-10),tw=context.measureText(text).width;
       context.fillStyle='rgba(255,255,255,.95)';
@@ -395,7 +390,7 @@
     for(const e of targets){
       const [x,y]=project(e.position),lost=e.visibility==='lost';
       if(e.external||externalContactScheduled(e.id)){
-        drawExternalContactMarker(context,x,y,e,true);
+        drawExternalContactMarker(context,x,y,e,e.id===ui.target&&document.getElementById('show-labels')?.checked);
       }else{
         context.fillStyle=e.state==='destroyed'?'#697985':'#cb633d';
         context.strokeStyle=context.fillStyle;
@@ -444,13 +439,7 @@
     dom.controls=document.getElementById('attack-live-controls');
     dom.empty.querySelector('p').textContent='可直接配置当前任务的攻击策略，保存后另建运行。';
     dom.newRun.textContent='配置当前任务攻击';
-    strip=document.createElement('div');
-    strip.id='attack-strip';
-    strip.innerHTML='<div><strong></strong><span></span></div><button type="button" id="attack-next">下个攻击事件</button><button type="button" id="attack-edit">配置攻击</button>';
-    document.querySelector('.canvas-wrap').append(strip);
-    dom.score=strip.querySelector('strong');dom.detail=strip.querySelector('span');
-    dom.next=strip.querySelector('#attack-next');dom.edit=strip.querySelector('#attack-edit');
-    dom.next.onclick=nextEvent;
+    dom.edit=document.createElement('button');
     dom.edit.onclick=()=>window.dispatchEvent(new Event('workbench-edit-attacks'));
     dom.attacker.onchange=()=>{ui.attacker=dom.attacker.value;ui.target=null;ui.weapon=null;focus('worker',ui.attacker,true);render();};
     dom.target.onchange=()=>{ui.target=dom.target.value;render();draw();};dom.weapon.onchange=()=>{ui.weapon=dom.weapon.value;render();};

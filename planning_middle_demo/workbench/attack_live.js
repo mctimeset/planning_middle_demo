@@ -93,7 +93,7 @@ function draw(){
   const blocker=state.preview?.blocker;
   for(const o of state.geometry){const polygon=o.polygon||[[o.bounds[0],o.bounds[1]],[o.bounds[2],o.bounds[1]],[o.bounds[2],o.bounds[3]],[o.bounds[0],o.bounds[3]]],selected=blocker&&(o.id===blocker.id||o.owner_id===blocker.owner_id);ctx.beginPath();for(const ring of [polygon,...(o.holes||[])]){ring.forEach((p,i)=>{const [x,y]=P(p);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.closePath();}ctx.fillStyle=selected?'#894e45':'#354a55';ctx.fill('evenodd');ctx.strokeStyle=selected?'#ff9a8c':'#4c626c';ctx.lineWidth=selected?2:1;ctx.stroke();}
   const a=actor(),b=target(),profile=state.attacks?.config.platforms[a?.kind],weapon=profile?.weapons[$('weapon').value];
-  if(a&&profile){for(const [r,color,dash] of [[profile.sensor_range_m,'#4b7e93',[4,5]],[weapon?.range_m??profile.range_m,'#508e75',[]]]){ctx.beginPath();ctx.setLineDash(dash);ctx.strokeStyle=color;ctx.arc(...P(a.position),r*s,0,Math.PI*2);ctx.stroke();}ctx.setLineDash([]);}
+  if(a&&profile){const ranges=[[weapon?.range_m??profile.range_m,'#508e75',[]]];if($('show-sensor-range').checked)ranges.unshift([profile.sensor_range_m,'#4b7e93',[4,5]]);for(const [r,color,dash] of ranges){ctx.beginPath();ctx.setLineDash(dash);ctx.strokeStyle=color;ctx.arc(...P(a.position),r*s,0,Math.PI*2);ctx.stroke();}ctx.setLineDash([]);}
   if(a&&b){ctx.beginPath();ctx.moveTo(...P(a.position));ctx.lineTo(...P(b.position));ctx.strokeStyle=blocker?'#ff9a8c':state.preview?.eligible?'#75d6ab':'#b5a883';ctx.setLineDash([5,5]);ctx.lineWidth=2;ctx.stroke();ctx.setLineDash([]);}
   state.mapHits=[];ctx.font='12px system-ui';
   for(const e of state.view){const [x,y]=P(e.position);if(x< -100||y< -20||x>W+30||y>H+20)continue;const own=state.attacks.managed.includes(e.id),chosen=e.id===a?.id||e.id===b?.id;ctx.fillStyle=e.state!=='normal'?'#7b8690':e.visibility==='lost'?'#9ca6b0':own?'#69c9e2':'#f3a577';ctx.strokeStyle=ctx.fillStyle;ctx.lineWidth=chosen?2:1;ctx.beginPath();ctx.arc(x,y,chosen?8:5,0,Math.PI*2);e.visibility==='lost'?ctx.stroke():ctx.fill();ctx.textAlign=own?'right':'left';ctx.fillText(e.id+(e.state==='destroyed'?' · 停用':''),x+(own?-11:11),y-8);state.mapHits.push({e,x,y});}
@@ -101,6 +101,7 @@ function draw(){
 }
 function changedActor(){weapons();state.preview=null;refresh();}
 $('attacker').onchange=changedActor;$('target').onchange=()=>{renderObjects();preview()};$('weapon').onchange=()=>{$('target').disabled=$('weapon').value.startsWith('smoke');preview()};$('view').onchange=refresh;
+$('show-sensor-range').onchange=draw;
 $('fire').onclick=()=>fire();$('retry').onclick=()=>fire(true);$('pause').onclick=()=>command('pause').catch(()=>{});$('resume').onclick=()=>command('resume').catch(()=>{});
 $('connect').onclick=async()=>{try{const b=await api('/api/process');if(!b.process)throw new Error('没有当前运行');$('run').value=b.process.id;state.geometryKey='';$('message').textContent='已连接当前运行';await refresh();}catch(e){$('message').textContent=e.message}};
 $('demo').onclick=async()=>{try{$('demo').disabled=true;await api('/api/runs',{scenario:$('scenario').value,live:true});$('message').textContent='场景准备中…';setTimeout(()=>$('connect').click(),500);}catch(e){$('message').textContent=e.message}finally{$('demo').disabled=false}};

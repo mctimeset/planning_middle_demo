@@ -662,6 +662,10 @@ def local_detour(agent,others,router):
         return _path_segment_free(agent, a, b, blockers, router)
 
     def brake_open(point):
+        turn_free = getattr(router, 'profile_turn_free', None)
+        if (agent.kind in ('UGV', 'TANK') and turn_free is not None
+                and not turn_free(point, agent)):
+            return False
         # The segment certificate is static; safe_speed additionally brakes
         # along the current heading.  An escape whose second leg points back
         # into a parked endpoint's brake cone stalls at the hop point again.

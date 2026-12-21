@@ -38,20 +38,10 @@ def default_attack_policy(task):
 
 
 def default_random_external_events():
-    return dict(
+    from external_events import RANDOM_EXTERNAL_DEFAULTS
+    return dict(RANDOM_EXTERNAL_DEFAULTS,
         enabled=True,
         seed=secrets.randbelow(2147483646) + 1,
-        count=1,
-        start_delay_s=20.0,
-        interval_s=30.0,
-        speed_mps=4.0,
-        standoff_m=45.0,
-        penetration_m=20.0,
-        track_duration_s=15.0,
-        target_type='UGV',
-        authorized=False,
-        compliance=False,
-        kind='probe',
     )
 
 

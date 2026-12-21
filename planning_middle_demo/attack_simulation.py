@@ -94,6 +94,8 @@ class AttackSimulation:
     def _validate_config(self):
         for key in ('history_s', 'cooldown_s', 'effect_delay_s', 'building_damage'):
             finite(self.config[key], key)
+        if 'platform_durability' in self.config:
+            finite(self.config['platform_durability'], '平台耐久')
         for profile in self.config['platforms'].values():
             finite(profile['sensor_range_m'], '感知范围')
             finite(profile['range_m'], '动作范围')

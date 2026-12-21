@@ -29,9 +29,13 @@ class MapRandomTaskTests(unittest.TestCase):
                                           _task_anchor)
         message, _ = workbench_server.interop_inputs_for('interop_bench_multitask')
         task = next(t for t in message['tasks'] if t['task_type'] == 'T-PTL')
-        # This obstacle covers an intermediate station, missing all four seats.
-        wall = [[-231, -27], [-229, -27], [-229, -25], [-231, -25]]
-        self.assertTrue(_valid_placement([task], [wall], [-500, -500, 500, 500]))
+        # Derived stations are actual destinations, including intermediate ones.
+        from types import SimpleNamespace
+        from interop.templates import patrol_loop
+        point = patrol_loop(SimpleNamespace(**task))[1][1]
+        wall = [[point[0]-1, point[1]-1], [point[0]+1, point[1]-1],
+                [point[0]+1, point[1]+1], [point[0]-1, point[1]+1]]
+        self.assertFalse(_valid_placement([task], [wall], [-500, -500, 500, 500]))
         original = copy.deepcopy(task)
         here = _task_anchor(task)
         clear = [(200, 100), (200, -100)]

@@ -306,7 +306,7 @@ def _random_event_geometry(task, scenario, task_type):
         bounds = [float(value) for value in map_bounds]
     else:
         standoff = float((task.params.get('random_external_events') or {})
-                         .get('standoff_m', 45.0))
+                         .get('standoff_m', 320.0))
         margin = max(10.0, standoff * 2.0)
         bounds = [
             min(point[0] for point in points) - margin,
@@ -329,7 +329,7 @@ def _edge_midpoints(polygon):
 
 
 def _random_event_focus_points(task, task_type):
-    """Task places where platforms stand; seeded ingress prefers these edges."""
+    """Task places used to exclude nearby initial contacts."""
     from .message import target_point
     from .templates import (hld_key_point, hld_positions, patrol_has_loop,
                             patrol_loop, task_polygon)
@@ -383,25 +383,58 @@ def _attach_random_external_events(task, behavior, scenario):
     if not config['enabled']:
         return []
     task_type = task.task_type
-    if task_type in ('T-RCN', 'T-PTL') and config['count'] != 1:
-        raise ValueError('%s 的随机外来事件一次仅支持一个目标'
-                         % task.task_id)
     center, polygon, radius, bounds = _random_event_geometry(
         task, scenario, task_type)
     focus_points = _random_event_focus_points(task, task_type)
-    focus_radius = {'T-SEC': 6.0, 'T-PTL': 10.0,
-                    'T-HLD': 12.0, 'T-RCN': 10.0}.get(task_type, 10.0)
+    from .demo_defaults import _task_classes
+    radii = task.params.get('sensor_radius_by_class_m') or TASK_SENSOR_RADII_M
+    focus_radius = max((float(radii.get(kind, TASK_SENSOR_RADII_M[kind]))
+                        for kind in _task_classes(task_type, {'params': task.params})),
+                       default=120.0)
+    path_planner = None
+    if (scenario.meta or {}).get('map_id') == 'overture_full':
+        from .routing import Router, NoRouteError
+        contact_router = Router(scenario, [])
+        def path_planner(start, goal, kind):
+            if kind not in ('UGV', 'TANK'):
+                return [start, goal]
+            if not (contact_router.profile_segment_free(start, start, kind)
+                    and contact_router.profile_segment_free(goal, goal, kind)):
+                return None
+            try:
+                return contact_router.route(start, goal, platform=kind).path
+            except NoRouteError:
+                return None
     specs = generate_external_specs(
         config, job_id=task.task_id, task_type=task_type, center=center,
         polygon=polygon, region_radius_m=radius, bounds=bounds,
-        focus_points=focus_points, focus_radius_m=focus_radius)
+        focus_points=focus_points, focus_radius_m=focus_radius,
+        path_planner=path_planner)
+    # Patrol advances its loop after planning. Keep the certified full-map
+    # geometry available so a contact can later end at a point the actual
+    # patrol route observes, while retaining a far-off randomized start.
+    if task_type in ('T-PTL', 'T-SEC'):
+        behavior['external_ingress_geometry'] = dict(
+            center=list(center), polygon=[list(point) for point in polygon],
+            region_radius_m=float(radius), bounds=list(bounds))
+        # The covered-ingress planner must keep the configured standoff,
+        # speed and target type instead of falling back to defaults.
+        behavior['random_external_events'] = dict(config)
     if not behavior.get('sensor_radius_mode') and not behavior.get(
             'sensor_radius_by_class_m'):
         behavior['sensor_radius_by_class_m'] = dict(TASK_SENSOR_RADII_M)
     if task_type == 'T-RCN':
-        behavior['tracking_target'] = rcn_target(specs[0])
+        if len(specs) == 1:
+            behavior['tracking_target'] = rcn_target(specs[0])
+        else:
+            behavior.pop('tracking_target', None)
+            behavior['external_targets'] = specs
     elif task_type == 'T-PTL':
-        behavior['observation_target'] = patrol_target(specs[0])
+        if len(specs) == 1:
+            behavior['observation_target'] = patrol_target(specs[0])
+        else:
+            behavior.pop('observation_target', None)
+            behavior['external_targets'] = specs
     elif task_type == 'T-SEC':
         behavior['intruders'] = [
             containment_target(spec) for spec in specs]
@@ -802,6 +835,9 @@ def to_v2_dict(scenario: Scenario, raw_message: Optional[Dict[str, Any]] = None,
             if policy.get('enabled'):
                 job.setdefault('_behavior', {})['attack_policy'] = True
                 job.setdefault('_behavior', {})['external_attack'] = True
+                job['_behavior']['external_attack_until_resolved'] = bool(
+                    policy.get('auto')
+                    and bool({'@task', '@external'} & set(policy.get('target_ids') or ())))
         if 'sensor_radius_by_class_m' in task.params:
             job.setdefault('_behavior', {})['sensor_radius_by_class_m'] = dict(
                 task.params['sensor_radius_by_class_m'])

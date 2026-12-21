@@ -174,6 +174,8 @@ class RuntimeAttackTests(unittest.TestCase):
 
     def test_task_automatically_fires_once_and_consumes_one_inventory(self):
         msg, formation = inputs()
+        formation['meta']['attack_simulation']['config'][
+            'platform_durability'] = 100
         msg['tasks'][0]['params']['attack_actions'] = [dict(
             id='TASK-A1', attacker='U1', target='RED-01', weapon='upper_missile', earliest_s=5)]
         report, audit = run(msg, formation)

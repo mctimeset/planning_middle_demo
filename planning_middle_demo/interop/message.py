@@ -460,11 +460,6 @@ def _validate_task_attack_contract(task: Dict[str, Any]) -> None:
                 params.get("random_external_events"), task_id)
         except ValueError as exc:
             raise WireError(str(exc)) from None
-        if (external['enabled']
-                and task.get("task_type") in ("T-RCN", "T-PTL")
-                and external['count'] != 1):
-            raise WireError(
-                "%s 的随机外来事件一次仅支持一个目标" % task_id)
         params["random_external_events"] = external
         if (external['enabled']
                 and "sensor_radius_mode" not in params

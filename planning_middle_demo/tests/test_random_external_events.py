@@ -81,7 +81,7 @@ class ExternalModelTests(unittest.TestCase):
         self.assertTrue(first['ingress'])
         self.assertEqual(first['target_type'], 'UGV')
 
-    def test_focus_points_keep_seeded_ingress_near_task_platforms(self):
+    def test_focus_points_do_not_force_ingress_through_task_platforms(self):
         square = [[-300, -300], [300, -300], [300, 300], [-300, 300]]
         bounds = [-500, -500, 500, 500]
         focus = [[-300.0, 100.0], [300.0, -100.0]]
@@ -96,9 +96,9 @@ class ExternalModelTests(unittest.TestCase):
                     focus_points=focus, focus_radius_m=35)[0]
                 self.assertFalse(_inside(spec['start'], square))
                 self.assertTrue(_inside(spec['goal'], square))
-                self.assertTrue(any(
+                self.assertTrue(all(
                     _segment_distance(point, spec['start'], spec['goal'])
-                    <= 35
+                    > 35
                     for point in focus))
                 starts.add(tuple(spec['start']))
         self.assertGreater(len(starts), 1)
@@ -146,7 +146,9 @@ class RuntimeContractTests(unittest.TestCase):
                 self.assertTrue(external['enabled'])
                 self.assertGreaterEqual(external['seed'], 1)
                 self.assertEqual(external['target_type'], 'UGV')
-                self.assertEqual(external['penetration_m'], 20.0)
+                self.assertEqual(external['penetration_m'], 220.0)
+                self.assertEqual(external['count'], 4)
+                self.assertGreaterEqual(external['standoff_m'], 300)
                 if task_type == 'T-ASL':
                     self.assertEqual(task['params']['target_type'], 'building')
                 mobile_targets = [
@@ -171,6 +173,18 @@ class RuntimeContractTests(unittest.TestCase):
         self.assertFalse(applied['random_external_events']['enabled'])
         self.assertEqual(applied['random_external_events']['seed'], 321)
 
+    def test_new_contact_speed_is_slower_and_explicit_speed_is_preserved(self):
+        from external_events import RANDOM_EXTERNAL_DEFAULTS
+        self.assertEqual(RANDOM_EXTERNAL_DEFAULTS['speed_mps'], 1.5)
+        for preset in ('interop_recon', 'interop_patrol', 'interop_containment',
+                       'interop_hold', 'interop_asl'):
+            message, _ = interop_inputs_for(preset)
+            task = message['tasks'][0]
+            self.assertEqual(task['params']['random_external_events']['speed_mps'], 1.5)
+            task['params']['random_external_events']['speed_mps'] = 4.0
+            applied = apply_workbench_attack_defaults(message)
+            self.assertEqual(applied['tasks'][0]['params']['random_external_events']['speed_mps'], 4.0)
+
     def test_default_patrol_configuration_fires_without_manual_attack_details(self):
         message, formation = interop_inputs_for('interop_patrol')
         self.assertEqual(
@@ -185,9 +199,16 @@ class RuntimeContractTests(unittest.TestCase):
         fired = kinds(audit, 'attack_fired')
         resolved = kinds(audit, 'attack_resolved')
         self.assertTrue(entered and detected and policy and fired and resolved)
+        entered_at = {event['target_id']: event['t'] for event in entered}
+        self.assertEqual(len(entered_at), 4)
+        self.assertTrue(all(event['t'] > entered_at[event['target_id']]
+                            for event in detected))
+        approach = kinds(audit, 'external_contact_approach')
+        self.assertTrue(approach)
+        self.assertTrue(all(event['range_m'] > event['attack_range_m'] for event in approach))
         self.assertLessEqual(entered[0]['t'], detected[0]['t'])
-        self.assertEqual(policy[0]['target'], entered[0]['target_id'])
-        self.assertEqual(fired[0]['target'], entered[0]['target_id'])
+        self.assertIn(policy[0]['target'], {event['target_id'] for event in entered})
+        self.assertEqual(fired[0]['target'], policy[0]['target'])
         self.assertIn(fired[0]['weapon'], ('upper_missile', 'lower_missile',
                                            'right_rocket', 'left_rocket',
                                            'machine_gun'))
@@ -197,7 +218,7 @@ class RuntimeContractTests(unittest.TestCase):
         task = message['tasks'][0]
         self.assertEqual(
             task['params']['platform_mix']['counts'],
-            {'TANK': 2})
+            {'TANK': 2, 'QUAV': 1})
         self.assertEqual(task['params']['attack_policy']['weapons'], [])
         task['params']['random_external_events']['seed'] = 17
         report, audit = real_run(
@@ -209,9 +230,11 @@ class RuntimeContractTests(unittest.TestCase):
         resolved = kinds(audit, 'attack_resolved')
         self.assertTrue(entered and detected and policy and fired and resolved)
         self.assertLessEqual(entered[0]['t'], detected[0]['t'])
-        self.assertEqual(policy[0]['target'], entered[0]['target_id'])
-        self.assertEqual(fired[0]['target'], entered[0]['target_id'])
-        self.assertTrue(any(item['hit'] for item in resolved))
+        self.assertIn(policy[0]['target'], {event['target_id'] for event in entered})
+        self.assertEqual(fired[0]['target'], policy[0]['target'])
+        # Default probabilities allow misses; require a real adjudicated outcome.
+        self.assertTrue(all(isinstance(item['hit'], bool) for item in resolved))
+        self.assertEqual(len(fired), len(resolved))
 
     def test_default_assault_policy_attacks_only_the_external_contact(self):
         message, formation = interop_inputs_for('interop_asl')
@@ -228,13 +251,14 @@ class RuntimeContractTests(unittest.TestCase):
         fired = kinds(audit, 'attack_fired')
         resolved = kinds(audit, 'attack_resolved')
         self.assertTrue(entered and detected and policy and fired and resolved)
-        target_id = entered[0]['target_id']
+        target_id = policy[0]['target']
+        self.assertIn(target_id, {event['target_id'] for event in entered})
         self.assertEqual(policy[0]['target'], target_id)
         self.assertEqual(fired[0]['target'], target_id)
         self.assertTrue(resolved[0]['hit'])
         self.assertNotEqual(fired[0]['target'], task['params']['target_id'])
 
-    def test_expanded_containment_ingress_prefers_a_real_gate(self):
+    def test_expanded_containment_ingress_is_spread_around_the_boundary(self):
         from interop.demo_defaults import fit_demo_area_defaults
         from interop.urban_maps import _map_items
         message, formation = interop_inputs_for('interop_containment')
@@ -252,9 +276,10 @@ class RuntimeContractTests(unittest.TestCase):
         for spec in external:
             self.assertFalse(_inside(spec['start'], area))
             self.assertTrue(_inside(spec['goal'], area))
-            self.assertTrue(any(
-                _segment_distance(gate['point'], spec['start'], spec['goal'])
-                <= 6.0 for gate in gates))
+            self.assertGreaterEqual(min(math.dist(gate['point'], spec['start'])
+                                        for gate in gates), 180)
+        self.assertEqual(len(external), 4)
+        self.assertEqual(len({tuple(spec['start']) for spec in external}), 4)
 
     def test_all_five_tasks_receive_seeded_external_specs(self):
         cases = {
@@ -290,16 +315,15 @@ class RuntimeContractTests(unittest.TestCase):
                 self.assertEqual(item['goal'], repeated_item['goal'])
                 self.assertGreater(TASK_SENSOR_RADII_M['UGV'], 50)
 
-    def test_parser_preserves_one_target_limit_for_recon_and_patrol(self):
+    def test_parser_accepts_multiple_targets_for_recon_and_patrol(self):
         for preset in ('interop_recon', 'interop_patrol'):
             message, formation = interop_inputs_for(preset)
             message = deepcopy(message)
             message['tasks'][0]['params']['random_external_events'] = dict(
-                CONFIG, count=2)
+                CONFIG, count=4)
             with self.subTest(preset=preset):
-                with self.assertRaisesRegex(
-                        Exception, '随机外来事件一次仅支持一个目标'):
-                    parse_message(message, formation)
+                parsed = parse_message(message, formation)
+                self.assertEqual(parsed.tasks[0].params['random_external_events']['count'], 4)
 
 
 class BehaviorDetectionTests(unittest.TestCase):

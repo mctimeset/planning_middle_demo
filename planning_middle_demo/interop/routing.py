@@ -329,6 +329,22 @@ class Router(object):
         self._sweep_cache[key] = result
         return result
 
+    def profile_turn_free(self, point, platform):
+        """Certify a stationary body through every possible ground heading."""
+        from motion_contract import envelope
+        shape=envelope(self._subject(platform))
+        key=('turn',tuple(point),tuple(shape.values()))
+        if key not in self._sweep_cache:
+            radius=max(float(shape['footprint_radius_m']),
+                       math.hypot(shape['length_m'],shape['width_m'])/2)
+            radius=radius/math.cos(math.pi/16)+1e-6
+            body=[(point[0]+radius*math.cos(i*math.pi/8),
+                   point[1]+radius*math.sin(i*math.pi/8)) for i in range(16)]
+            if len(self._sweep_cache)>=8192:self._sweep_cache.popitem(last=False)
+            self._sweep_cache[key]=self._profile_segment_free_uncached(
+                point,point,platform,0,0,body)
+        return self._sweep_cache[key]
+
     def profile_pose_free(self, before, after, platform):
         from body_geometry import swept_pose
         from motion_contract import envelope
@@ -392,6 +408,24 @@ class Router(object):
         return True
 
     # ------------------------------------------------------------------
+    def _profile_grid_connector(self, point, toward, platform, child):
+        blocked = child._scope_grid(False, None)[0]
+        if child._free(*child._cell(point), blocked):
+            return point
+        base = math.atan2(toward[1]-point[1], toward[0]-point[0])
+        for radius in (child.cell_m, 2*child.cell_m, 4*child.cell_m,
+                       8*child.cell_m, 16*child.cell_m, 32*child.cell_m):
+            options = []
+            for index in range(32):
+                angle = base + index*math.pi/16
+                candidate = (point[0]+radius*math.cos(angle), point[1]+radius*math.sin(angle))
+                if (child._free(*child._cell(candidate), blocked)
+                        and self.profile_segment_free(point, candidate, platform)):
+                    options.append(candidate)
+            if options:
+                return min(options, key=lambda candidate: _dist(candidate, toward))
+        return None
+
     def route(self, start_m: Point, goal_m: Point, is_air: bool = False,
               altitude_m: Optional[float] = None, platform=None) -> Route:
         if platform is not None:
@@ -406,6 +440,20 @@ class Router(object):
             child = self.profile_router(platform)
             route=child.route(start_m,goal_m,is_air,altitude,platform)
             if not all(self.profile_segment_free(a,b,platform,z,z) for a,b in zip(route.path,route.path[1:])):
+                # An exact pose can fit while its conservative turning grid
+                # cell is blocked. Find certified short connectors instead of
+                # blindly joining that pose to the nearest free cell centre.
+                if not is_air:
+                    first = self._profile_grid_connector(start_m, goal_m, platform, child)
+                    last = self._profile_grid_connector(goal_m, start_m, platform, child)
+                    if first is not None and last is not None:
+                        middle = child.route(first, last, False, altitude, platform).path
+                        path = [start_m] + middle + [goal_m]
+                        path = [point for i, point in enumerate(path)
+                                if i == 0 or _dist(point, path[i-1]) > 1e-8]
+                        if all(self.profile_segment_free(a,b,platform,z,z)
+                               for a,b in zip(path,path[1:])):
+                            return Route(path, _path_length(path))
                 raise NoRouteError('platform_envelope_blocked: route segment clearance')
             return route
         start = (float(start_m[0]), float(start_m[1]))

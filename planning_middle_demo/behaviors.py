@@ -49,6 +49,8 @@ def _wrap(a):
 
 
 class Behavior:
+    external_salvo_wait_s = 0.0
+
     kind = 'base'
     label = '作业'
     DEFAULTS = {}
@@ -131,6 +133,10 @@ class Behavior:
         if target_id in self._attack_destroyed_targets:
             return False
         self._attack_destroyed_targets.add(target_id)
+        for pid, approach_id in list(getattr(self, '_attack_approach_ids', {}).items()):
+            if approach_id == target_id:
+                getattr(self, '_attack_approach_targets', {}).pop(pid, None)
+                self._attack_approach_ids.pop(pid, None)
         return True
 
     def attack_allowed_members(self):
@@ -155,11 +161,141 @@ class Behavior:
             not contact.get('started') and not contact.get('stopped')
             for contact in self._external_contacts)
 
+    def _external_ingress_path_planner(self):
+        """Return the same profile-free ground router used for ingress."""
+        router = getattr(self.nav, 'route_router', None)
+        def plan(start, goal, kind):
+            if router is None:
+                return [start, goal]
+            try:
+                if not (router.profile_segment_free(start, start, kind)
+                        and router.profile_segment_free(goal, goal, kind)):
+                    return None
+                return [[float(point[0]), float(point[1])]
+                        for point in router.route(
+                            start, goal, platform=kind).path]
+            except (ValueError, NavError):
+                return None
+        return plan
+
+    def _patrol_ingress_goal(self, contact_index):
+        """Pick a free point close to, and visible from, the patrol loop."""
+        if self.kind != 'patrol' or not getattr(self, 'current_altitudes', None):
+            return None
+        routes = [(pid, route) for pid, route in
+                  sorted(getattr(self, 'ground_routes', {}).items()) if route]
+        if not routes:
+            routes = [(pid, route) for pid, route in
+                      sorted(getattr(self, 'air_routes', {}).items())
+                      if route]
+        if not routes:
+            return None
+        pid, route = routes[0]
+        radius = float(self.sensor_radius_for(pid) or 0.0)
+        if radius <= 0.0 or len(route) < 2:
+            return None
+        area = self.params.get('area') or self.params.get('patrol_area')
+        area = (getattr(self, 'area', None) or area)
+        if isinstance(area, dict):
+            area = area.get('polygon')
+        if not area:
+            return None
+        center = (sum(float(p[0]) for p in area) / len(area),
+                  sum(float(p[1]) for p in area) / len(area))
+        router = getattr(self.nav, 'route_router', None)
+        kind = str((self.platform_caps.get(pid) or {}).get('kind') or 'UGV')
+        # Spread contacts across the whole loop. A small fixed index stride
+        # clustered all four contacts on the first part of the perimeter,
+        # which in turn funnelled every response through the same nearby
+        # member. The golden-ratio phase scans the loop for any target count.
+        phase = (
+            float(contact_index) * 0.6180339887498949 + 0.13) % 1.0
+        start = int(phase * len(route)) % len(route)
+        stride = max(1, len(route) // 12)
+        # Stay well inside the shortest default weapon envelope at the
+        # covered point. The platform can then stop as soon as it arrives and
+        # fire without planning another close-range detour through buildings.
+        offsets = (12.0, 18.0, 25.0, 32.0, 0.0)
+        for turn in range(len(route)):
+            anchor = route[(start + turn * stride) % len(route)]
+            ux, uy = _unit(anchor, center)
+            points = []
+            for gap in offsets:
+                points.append((anchor[0] + ux * gap, anchor[1] + uy * gap))
+            for angle in range(8):
+                theta = 2.0 * math.pi * angle / 8.0
+                points.append((anchor[0] + 22.0 * math.cos(theta),
+                               anchor[1] + 22.0 * math.sin(theta)))
+            for goal in points:
+                if (not geom.inside(area, goal)
+                        or distance(anchor, goal) > radius * 0.75):
+                    continue
+                if (router is not None and not router.profile_segment_free(
+                        goal, goal, kind)):
+                    continue
+                if self.sensor_line_visible(pid, anchor, goal):
+                    return goal
+        return None
+
+    def _certified_external_ingress(self, seed_text, goal, validator=None,
+                                    require_inside=True, angle_offset=0.0):
+        """Build a far-off, profile-free ingress to a covered interior point."""
+        geometry = self.params.get('external_ingress_geometry')
+        if not geometry or goal is None:
+            return None
+        import hashlib
+        import random
+        from external_events import ingress_path_to_goal
+        token = ('%s|%s|external-ingress' % (
+            self.job_id, seed_text)).encode('utf-8')
+        seed = int.from_bytes(hashlib.sha256(token).digest()[:8], 'big')
+        rng = random.Random(seed)
+        center = geometry['center']
+        base_angle = math.atan2(goal[1] - center[1], goal[0] - center[0])
+        jitter = (rng.random() - 0.5) * 0.7
+        # Start on the boundary sector around the covered interior point, with
+        # a seeded angular offset. Trying 96 unrelated full-map routes per
+        # contact is prohibitively expensive; nearby sectors retain varied
+        # directions while keeping each search to a small certified search.
+        angles = [base_angle + jitter + float(angle_offset) + delta for delta in
+                  (0.0, 0.25, -0.25, 0.5, -0.5, 0.8, -0.8, 1.2, -1.2)]
+        cfg = self.params.get('random_external_events') or {}
+        if cfg.get('direction_mode') == 'single':
+            bearing = {'E': 0.0, 'N': math.pi / 2, 'W': math.pi, 'S': -math.pi / 2}[cfg.get('single_direction', 'W')]
+            angles = [bearing + delta for delta in (0.0, .2, -.2, .4, -.4, .6, -.6)]
+        planner = self._external_ingress_path_planner()
+        for angle in angles:
+            path = ingress_path_to_goal(
+                self.params.get('random_external_events') or {}, angle=angle,
+                center=geometry['center'], polygon=geometry['polygon'],
+                region_radius_m=geometry['region_radius_m'],
+                bounds=geometry['bounds'], goal=goal, path_planner=planner,
+                target_type=self.params.get('random_external_events', {}).get(
+                    'target_type', 'UGV'),
+                require_inside=require_inside)
+            if path is not None and (validator is None or validator(path)):
+                return path
+        return None
+
+    def _prepare_patrol_external_ingress(self, contact, contact_index, poses):
+        """Aim a far-off ingress at a certified point on the patrol coverage."""
+        if (self.kind != 'patrol' or self.phase != '巡逻'
+                or not getattr(self, 'patrol_started_at', None)):
+            return False
+        goal = self._patrol_ingress_goal(contact_index)
+        path = self._certified_external_ingress(
+            contact['target_id'], goal)
+        if path is None:
+            return False
+        contact.update(path)
+        contact['pos'] = list(path['start'])
+        return True
+
     def _step_external_contacts(self, poses, t, origin_s):
         if origin_s is None:
             return
         local_t = t - float(origin_s)
-        for contact in self._external_contacts:
+        for contact_index, contact in enumerate(self._external_contacts):
             if self.attack_target_destroyed(contact['target_id']):
                 contact['stopped'] = True
                 continue
@@ -169,24 +305,21 @@ class Behavior:
             if local_t + 1e-9 < start_s:
                 continue
             if not contact['started']:
+                self._prepare_patrol_external_ingress(
+                    contact, contact_index, poses)
                 contact['started'] = True
                 self.emit(
                     'external_event_entered_scene',
                     target_id=contact['target_id'],
                     pos=list(contact['start']),
                     goal=list(contact['goal']),
+                    path=contact.get('path'),
                     speed_mps=float(contact['speed_mps']),
                     source='任务区外随机进入')
             elapsed = max(0.0, local_t - start_s)
             start, goal = contact['start'], contact['goal']
-            length = distance(start, goal)
-            fraction = min(
-                1.0, elapsed * float(contact['speed_mps'])
-                / max(length, 1e-9))
-            contact['pos'] = [
-                start[0] + (goal[0] - start[0]) * fraction,
-                start[1] + (goal[1] - start[1]) * fraction,
-            ]
+            from external_events import contact_position
+            contact['pos'] = contact_position(contact, elapsed)
             if contact['detected']:
                 if t - float(contact.get('last_report_at', t)) >= 1.0 - 1e-9:
                     contact['last_report_at'] = t
@@ -252,6 +385,16 @@ class Behavior:
                     contact['target_id'])))
         return rows
 
+    def external_contacts_complete(self):
+        """All generated contacts must be observed for their configured window."""
+        if getattr(self, '_attack_approach_targets', {}):
+            return False
+        return all(self.attack_target_destroyed(contact['target_id']) or (
+            contact.get('detected_at') is not None
+            and self.t - contact['detected_at'] >= float(
+                contact.get('track_duration_s', 15.0)))
+            for contact in self._external_contacts)
+
     def set_platform_caps(self, caps):
         """注入平台画像（类目/爬升/载荷/速度）。
 
@@ -279,7 +422,8 @@ class Behavior:
                            can_climb=can_climb, default=default)
 
     def sensor_line_visible(self, pid, source, target):
-        index = getattr(self.nav, 'visibility_index', None)
+        index = getattr(self, 'contact_visibility_index',
+                        getattr(self.nav, 'visibility_index', None))
         if index is None:
             return True
         cap = self.platform_caps.get(pid, {})
@@ -1470,12 +1614,29 @@ class PatrolBehavior(Behavior):
         intersections = 0
         near_parallel = 0
         minimum_gap = math.inf
-        for first_index in range(count):
-            first_second = (first_index + 1) % count
-            for second_index in range(first_index + 1, count):
-                second_second = (second_index + 1) % count
+        segments = []
+        for index, first in enumerate(route):
+            second = route[(index + 1) % count]
+            segments.append((min(first[0], second[0]), max(first[0], second[0]),
+                             min(first[1], second[1]), max(first[1], second[1]),
+                             index, (index + 1) % count))
+        active = []
+        for segment in sorted(segments):
+            left, right, bottom, top, second_index, second_second = segment
+            limit = max(nonlocal_gap, minimum_gap)
+            active = [other for other in active if other[1] >= left - limit]
+            for other in active:
+                first_index, first_second = other[4:]
                 if len({first_index, first_second,
                         second_index, second_second}) < 4:
+                    continue
+                # A box-distance lower bound cannot hide an intersection, a
+                # near parallel leg, or a new exact minimum. The search window
+                # only shrinks as that minimum improves.
+                dx = max(0.0, left - other[1])
+                dy = max(0.0, bottom - other[3], other[2] - top)
+                limit = max(nonlocal_gap, minimum_gap)
+                if dx * dx + dy * dy > limit * limit:
                     continue
                 gap = self._segment_distance(
                     route[first_index], route[first_second],
@@ -1485,6 +1646,7 @@ class PatrolBehavior(Behavior):
                     intersections += 1
                 elif gap < nonlocal_gap:
                     near_parallel += 1
+            active.append(segment)
         if not math.isfinite(minimum_gap):
             minimum_gap = 0.0
         return dict(
@@ -2389,7 +2551,16 @@ class PatrolBehavior(Behavior):
                     continue
             if best is None or gap < best[0]:
                 best = candidate
-        return best or fallback
+        # A response sortie may leave the patrol loop and rejoin it at a
+        # different arc position.  In that case the old continuity candidate
+        # can be dozens of metres behind the real nearest segment.  Keeping it
+        # made pure pursuit aim backwards at the former part of the loop and
+        # left the platform hovering there.  Continuity is useful only while
+        # the pose is actually close to the loop; otherwise re-anchor to the
+        # nearest certified segment.
+        if best is not None and best[0] <= 25.0:
+            return best
+        return fallback
 
     def _ground_patrol_lookahead(self, pid, pose, route):
         """Pure-pursuit target on the validated loop for ground platforms.
@@ -2516,7 +2687,16 @@ class PatrolBehavior(Behavior):
         loiter_radius = {}
         self.cooperative_waiting_pids = set()
         explicit_loop = self.continuous
-        required_cycles = int(self.params['cycles'])
+        base_required_cycles = int(self.params['cycles'])
+        required_cycles = base_required_cycles
+        if (explicit_loop and self._external_contacts
+                and not self.external_contacts_complete()):
+            # Keep moving while an ingress has not yet crossed a sensor's
+            # visible range. Holding after the nominal lap would strand a
+            # contact that stops inside the area between patrol passes.
+            required_cycles = max(
+                base_required_cycles,
+                max(self.cycles.values(), default=0) + 1)
         observation_target = self.params.get('observation_target')
         target_wait_complete = (
             observation_target is None
@@ -2572,9 +2752,15 @@ class PatrolBehavior(Behavior):
             # Once this member has completed its share, hold instead of
             # flying additional laps while the remaining synchronized members
             # finish. The mission ledger pauses for this explicit wait.
+            quad_peer_pending = (
+                (self.platform_caps.get(pid) or {}).get('kind') == 'QUAV'
+                and any(self.cycles.get(other, 0) < required_cycles
+                        for other in self.pids
+                        if other != pid
+                        and other not in getattr(self, 'lost_pids', set())))
             if (explicit_loop and self.phase == '巡逻'
                     and self.cycles[pid] >= required_cycles
-                    and target_wait_complete):
+                    and target_wait_complete and not quad_peer_pending):
                 if pid in self.air_routes:
                     center = self.cooperative_hold_targets.setdefault(
                         pid, tuple(poses[pid][:2]))
@@ -2690,8 +2876,27 @@ class PatrolBehavior(Behavior):
         ground_scale, air_scale = {}, {}
         if explicit_loop and self.phase == '巡逻':
             ground_scale, _ = self._spacing_speed(poses)
+        elif explicit_loop and self.phase == '机动':
+            staging_speed = float(
+                self.params.get('staging_quav_speed_mps', 3.0) or 0.0)
+            if staging_speed > 0.0:
+                for pid in self.pids:
+                    if ((self.platform_caps.get(pid) or {}).get(
+                            'kind') != 'QUAV'):
+                        continue
+                    cruise = float(
+                        (getattr(self, 'speeds', None) or {}).get(pid)
+                        or (self.platform_caps.get(pid) or {}).get('speed')
+                        or staging_speed)
+                    ground_scale[pid] = min(
+                        1.0, staging_speed / max(cruise, 0.1))
         air_scale = self._air_speed_scales() if explicit_loop and (
             self.phase == '巡逻' or not getattr(self.nav,'enforce_platform_profiles',False)) else {}
+        if explicit_loop and self.phase == '机动':
+            for pid, scale in ground_scale.items():
+                if ((self.platform_caps.get(pid) or {}).get('kind')
+                        == 'QUAV'):
+                    air_scale[pid] = scale
         if air_scale and self.phase == '巡逻':
             air_scale = self._air_spacing_speed(poses, air_scale)
         if explicit_loop or observation_target is not None:
@@ -2850,7 +3055,9 @@ class PatrolBehavior(Behavior):
             target_active_at = self.patrol_started_at + float(
                 target['appear_after_s'])
         else:
-            duration = distance(start, goal) / target['speed_mps']
+            from external_events import path_length
+            duration = (path_length(target) if target.get('path')
+                        else distance(start, goal)) / target['speed_mps']
             delay = float(target.get('start_after_patrol_s', 0.0))
             if self.patrol_started_at is None and delay > 0.0:
                 self.target_active = False
@@ -2869,9 +3076,13 @@ class PatrolBehavior(Behavior):
                 self.relay_origin_s + self.t)]
         else:
             elapsed = max(0.0, self.t - target_active_at)
-            fraction = min(1.0, elapsed / duration) if duration else 1.0
-            pos = [round(a + (b - a) * fraction, 3)
-                   for a, b in zip(start, goal)]
+            from external_events import contact_position
+            if target.get('path'):
+                pos = [round(value, 3) for value in contact_position(target, elapsed)]
+            else:
+                fraction = min(1.0, elapsed / duration) if duration else 1.0
+                pos = [round(a + (b - a) * fraction, 3)
+                       for a, b in zip(start, goal)]
         self.target_active = True
         self.target_position = [*pos, 0.0] if len(pos) == 2 else list(pos)
         self.target_sample = dict(
@@ -2886,6 +3097,7 @@ class PatrolBehavior(Behavior):
                 self.emit(
                     'external_event_entered_scene', target_id=target_id,
                     pos=list(start), goal=list(goal),
+                    path=target.get('path'),
                     speed_mps=float(target['speed_mps']),
                     source='任务区外随机进入')
             self.emit('patrol_target_started', target_id=target_id,
@@ -2932,6 +3144,8 @@ class PatrolBehavior(Behavior):
                       coordinate_frame='scenario_xy_m', source='simulation')
 
     def _settle_patrol(self):
+        if not self.external_contacts_complete():
+            return
         target = self.params.get('observation_target')
         destroyed_early = bool(
             target and self.attack_target_destroyed(target.get('target_id')))
@@ -3003,7 +3217,8 @@ class PatrolBehavior(Behavior):
 
     def mark_attack_target_destroyed(self, target_id):
         changed = super().mark_attack_target_destroyed(target_id)
-        if changed:
+        target = self.params.get('observation_target') or {}
+        if changed and target.get('target_id') == target_id:
             self.target_destroyed_at = self.t
             self.target_active = False
             self.target_finished_at = self.t
@@ -3032,6 +3247,16 @@ class PatrolBehavior(Behavior):
                  or self.loop)
         checkpoints = max(1, len(route))
         target = max(1, int(self.params.get('cycles') or 1))
+        perimeter = self.ground_route_perimeters.get(pid)
+        if (pid in self.ground_routes
+                and pid not in self.ground_checkpoint_routes
+                and perimeter):
+            # 弧长跟踪不为密集检查点逐条写入 visits。平台已经沿认证环
+            # 路推进时，仍须向协调层反馈真实进度，不能一直显示为零。
+            completed = max(
+                float(self.cycles.get(pid, 0)),
+                float(self._arc_s.get(pid, 0.0)) / float(perimeter))
+            return min(1.0, completed / float(target))
         return min(1.0, len(self.visits.get(pid, []))
                    / float(checkpoints * target))
 
@@ -3246,7 +3471,7 @@ CN_STATE_PASSED = "已放行"
 
 
 class _ContainmentTarget:
-    """一个被监视/被处置的目标（未授权或已授权），只做匀速直线运动。
+    """被监视/被处置的目标，沿已认证路径或输入直线匀速推进。
 
     真实识别、敌我属性判定属外部情报/传感器模块；本层按输入给定的
     ``authorized`` 标记复核，不臆造识别过程（见 docs/区域封控任务.md）。
@@ -3276,6 +3501,8 @@ class _ContainmentTarget:
         self.attack_destroyed = False
         self.destroyed_t = None
         self.external_generated = bool(spec.get("external_generated"))
+        self.path_spec = dict(spec)
+        self.path_elapsed_s = 0.0
 
     def velocity(self, retreat=False):
         tx, ty = (self.withdraw_goal if retreat else self.goal)
@@ -3286,6 +3513,12 @@ class _ContainmentTarget:
         return (dx / d * self.speed, dy / d * self.speed), d
 
     def move(self, dt, retreat=False):
+        if self.path_spec.get('path') and not retreat:
+            from external_events import contact_position
+            before = list(self.pos)
+            self.path_elapsed_s += dt
+            self.pos = contact_position(self.path_spec, self.path_elapsed_s)
+            return distance(before, self.pos)
         (vx, vy), d = self.velocity(retreat)
         step = min(d, self.speed * dt)
         if d > 1e-9:
@@ -3320,6 +3553,8 @@ class ContainmentBehavior(Behavior):
     """
 
     kind = 'blockade'
+    coordinate_external_salvo = True
+    external_salvo_wait_s = 0.0
     formation_ingress_phases = ('机动',)
     label = '区域封控'
     DEFAULTS = dict(
@@ -3352,6 +3587,8 @@ class ContainmentBehavior(Behavior):
         max_response_s=15.0,
         intruders=(),
         duration_s=180.0,
+        # No implicit response cutoff; the explicit task deadline remains binding.
+        external_attack_grace_s=0.0,
         boundary_sample_m=5.0,
         occupy_tol=3.0,
         intercept_tol=4.0,
@@ -3678,7 +3915,9 @@ class ContainmentBehavior(Behavior):
         boundary_pids = [pid for pid in pids if pid in boundary_roles]
         sector_count = len(boundary_pids)
         posts = (geom.sector_posts(self.polygon, sector_count,
-                                   standoff=float(self.params['standoff_m']))
+                                   standoff=float(self.params['standoff_m']),
+                                   avoid_points=[g['point'] for g in self.gates]
+                                   if (self.params.get('random_external_events') or {}).get('enabled') else ())
                  if sector_count else [])
         # 按声明的段号排序；未声明段号的排在后面、按平台编号，保证可复现。
         order = sorted(boundary_pids,
@@ -3866,10 +4105,27 @@ class ContainmentBehavior(Behavior):
             end = self.control_established_at + float(p['duration_s'])
             if t >= end:
                 pending = self._unidentified() if wait else []
-                if not pending:
+                attack_enabled = bool(
+                    p.get('external_attack_until_resolved'))
+                pending_attack = [
+                    target for target in self.targets
+                    if (target.external_generated
+                        and not target.attack_destroyed
+                        and target.state not in (CN_STATE_HELD,
+                                                 CN_STATE_WITHDRAWN,
+                                                 CN_STATE_PASSED))
+                ] if attack_enabled else []
+                grace = float(p.get('external_attack_grace_s', 0.0))
+                grace_end = end + grace if grace > 0.0 else float('inf')
+                if not pending and not pending_attack:
                     self._finalize(t)
                 elif t >= end + wait:
-                    self._finalize(t, timeout=True)
+                    if pending:
+                        self._finalize(t, timeout=True)
+                    elif t >= grace_end:
+                        self._finalize(t, timeout=True)
+                    elif self.phase != '协同处置':
+                        self.set_phase('协同处置')
                 elif self.phase != '等待识别':
                     self.set_phase('等待识别')
                     self.emit('identification_wait', target_ids=pending,
@@ -4128,7 +4384,10 @@ class ContainmentBehavior(Behavior):
                 return False
             arc = geom.arc_of_point(self.polygon, point)
             s0, s1 = sector
-            inside = (s0 - 1e-6) <= arc['s'] <= (s1 + 1e-6)
+            arc_s = arc['s']
+            if s1 > self.perimeter_m and arc_s < s0:
+                arc_s += self.perimeter_m
+            inside = (s0 - 1e-6) <= arc_s <= (s1 + 1e-6)
             band = float(p['standoff_m']) + 25.0
             return bool(inside and arc['distance'] <= band)
         if kind == 'gate':
@@ -4154,7 +4413,7 @@ class ContainmentBehavior(Behavior):
         count = 64
         if pid not in indices:
             angle = math.atan2(pose[1] - center[1], pose[0] - center[0])
-            if distance(pose, center) < 1.0:
+            if distance(pose, center) < 1.0 or len(self.air_pids) > 1:
                 peers = sorted(self.air_pids)
                 angle = 2.0 * math.pi * peers.index(pid) / max(1, len(peers))
             indices[pid] = int(round(angle * count / (2.0 * math.pi))) % count
@@ -4169,7 +4428,7 @@ class ContainmentBehavior(Behavior):
             target = point(indices[pid])
         return target
 
-    def _patrol_target(self, pid, t):
+    def _patrol_target(self, pid, t, avoid_interceptors=True):
         """在岗时的巡逻目标：边界段来回巡视、通道口横向游走、待机点小圈。"""
         p = self.params
         role = str(self.roles.get(pid, ''))
@@ -4220,24 +4479,25 @@ class ContainmentBehavior(Behavior):
             # holds at the opposite flank instead of sweeping across the
             # interceptor's centre line.  Otherwise the two routes intersect
             # at almost the same instant and the platform icons stack.
-            approaches = []
-            for intercept_pid in self.intercept_tasks:
-                target = self._target_of(intercept_pid)
-                if target is not None:
-                    approaches.append(target.intercept_point or target.pos)
-            # Also reserve the flank while an interceptor is returning to its
-            # standby circle after the target has already been resolved.
-            for other_pid, pose in getattr(self, '_last_poses', {}).items():
-                if str(self.roles.get(other_pid, '')).startswith('intercept'):
-                    approaches.append(pose)
-            for approach in approaches:
-                if distance(approach, tuple(gate['point'])) > max(
-                        36.0, float(gate.get('width', 12.0)) * 2.0):
-                    continue
-                relative = ((approach[0] - base[0]) * nx
-                            + (approach[1] - base[1]) * ny)
-                off = amp if relative <= 0.0 else -amp
-                break
+            if avoid_interceptors:
+                approaches = []
+                for intercept_pid in self.intercept_tasks:
+                    target = self._target_of(intercept_pid)
+                    if target is not None:
+                        approaches.append(target.intercept_point or target.pos)
+                # Also reserve the flank while an interceptor is returning to
+                # its standby circle after the target has been resolved.
+                for other_pid, pose in getattr(self, '_last_poses', {}).items():
+                    if str(self.roles.get(other_pid, '')).startswith('intercept'):
+                        approaches.append(pose)
+                for approach in approaches:
+                    if distance(approach, tuple(gate['point'])) > max(
+                            36.0, float(gate.get('width', 12.0)) * 2.0):
+                        continue
+                    relative = ((approach[0] - base[0]) * nx
+                                + (approach[1] - base[1]) * ny)
+                    off = amp if relative <= 0.0 else -amp
+                    break
             point = self._free_point(
                 [base[0] + nx * off, base[1] + ny * off],
                 max_radius=max(
@@ -4274,6 +4534,29 @@ class ContainmentBehavior(Behavior):
         target_id = self.intercept_tasks.get(pid)
         return next((x for x in self.targets if x.id == target_id), None)
 
+    def _prepare_containment_external_ingress(
+            self, target, index, poses, started_at=None):
+        """Keep each generated approach on its independently sampled ingress.
+
+        The route is certified by the same ground navigation used to generate
+        the contact. Sensor coverage does not redirect it to a convenient post;
+        detection and any boundary crossing are adjudicated at actual positions.
+        """
+        if not target.external_generated:
+            return False
+        path = target.path_spec.get('path')
+        if not path:
+            path = self._external_ingress_path_planner()(
+                target.start, target.goal,
+                target.path_spec.get('target_type') or 'UGV')
+            if path:
+                target.path_spec['path'] = path
+        valid = bool(path and len(path) >= 2)
+        self._containment_ingress_diagnostics = dict(
+            validated=int(valid), reason='original_direction_preserved'
+            if valid else 'original_route_unavailable')
+        return valid
+
     # ---------------- 目标推进与处置 ----------------
     def _update_target(self, target, poses, t, dt, warn_range):
         p = self.params
@@ -4281,10 +4564,14 @@ class ContainmentBehavior(Behavior):
             target.track.append([round(t, 1), round(target.pos[0], 2),
                                  round(target.pos[1], 2)])
             return
-        if target.state in (CN_STATE_HELD, CN_STATE_BREACH,
-                            CN_STATE_WITHDRAWN, CN_STATE_PASSED):
+        pursuing_external = bool(
+            target.external_generated
+            and p.get('external_attack_until_resolved'))
+        if (target.state in (CN_STATE_HELD, CN_STATE_WITHDRAWN, CN_STATE_PASSED)
+                or (target.state == CN_STATE_BREACH and not pursuing_external)):
             return
         new_appearance = not target.appeared
+        ingress_prepared = None
         if new_appearance:
             origin = (self.control_established_at
                       if p.get('target_start_mode') == 'after_control' else 0.0)
@@ -4294,6 +4581,10 @@ class ContainmentBehavior(Behavior):
             if relay and target.id == relay.spec["target_id"]:
                 target.pos = relay.position(self.relay_origin_s + t)
                 relay.containment = target
+            if target.external_generated and not (
+                    relay and target.id == relay.spec.get("target_id")):
+                ingress_prepared = self._prepare_containment_external_ingress(
+                    target, self.targets.index(target), poses, started_at=t)
             target.appeared = True
             self.counts['unauthorized' if not target.authorized
                         else 'authorized'] += 1
@@ -4304,7 +4595,11 @@ class ContainmentBehavior(Behavior):
                 self.emit(
                     'external_event_entered_scene', target_id=target.id,
                     pos=list(target.start), goal=list(target.goal),
+                    path=target.path_spec.get('path'),
                     speed_mps=float(target.speed),
+                    ingress_prepared=ingress_prepared,
+                    ingress_diagnostics=dict(getattr(
+                        self, '_containment_ingress_diagnostics', {}) or {}),
                     source='任务区外随机进入')
             self._log(t, 'target_appeared', target=target.id,
                       authorized=target.authorized)
@@ -4325,7 +4620,8 @@ class ContainmentBehavior(Behavior):
 
         if not target.authorized and geom.inside(self.polygon, target.pos):
             self._mark_breach(target, t, pid=target.interceptor)
-            return
+            if not pursuing_external:
+                return
 
         if target.state == CN_STATE_WITHDRAWING:
             if distance(target.pos, target.withdraw_goal) <= 1e-6:
@@ -4341,7 +4637,8 @@ class ContainmentBehavior(Behavior):
             if observer is None:
                 return
             target.detected_t = round(t, 2)
-            target.state = CN_STATE_WATCH
+            if target.breach_t is None:
+                target.state = CN_STATE_WATCH
             if target.external_generated:
                 self.emit(
                     'external_event_detected', target_id=target.id,
@@ -4441,8 +4738,8 @@ class ContainmentBehavior(Behavior):
             return
 
     def _mark_breach(self, target, t, pid=None):
-        """记一次未授权进入（漏控）并闭掉该目标；只记一次。"""
-        if target.state == CN_STATE_BREACH:
+        """Record entry once; an external response may still pursue the contact."""
+        if target.breach_t is not None:
             return
         target.state = CN_STATE_BREACH
         target.breach_t = round(t, 2)
@@ -4499,6 +4796,8 @@ class ContainmentBehavior(Behavior):
             return True
         if target.attack_destroyed or not target.appeared:
             return False
+        if target.external_generated and target.detected_t is None:
+            return False
         if target.authorized:
             return False
         if self.authority == 'none' or self.control_level != 'block':
@@ -4535,8 +4834,9 @@ class ContainmentBehavior(Behavior):
         for pid in self.posts:
             if pid in self.lost_pids:
                 continue
-            if not self._on_post.get(pid) and self.control_established_at is not None:
-                continue      # 离位平台不算在监视范围内
+            # A platform keeps its sensor while moving out from a post.  The
+            # current pose, range and occluded line of sight below are the
+            # perception facts; leaving the anchor is not a sensor blackout.
             d = distance(poses[pid], point)
             reach = self.sensor_radius_for(pid) if radius is None else radius
             if d <= reach and d <= best_d and self.sensor_line_visible(pid, poses[pid], point):
@@ -4559,7 +4859,10 @@ class ContainmentBehavior(Behavior):
                 for lead in dict.fromkeys((ahead, .75*entry_eta,
                                           .5*entry_eta, .25*entry_eta, 0.0))]
         options = []
+        allowed = getattr(self, '_sector_response_members', None)
         for pid in self.interceptors:
+            if allowed is not None and target.external_generated and allowed.get(pid) != target.id:
+                continue
             if pid in busy or pid in self.lost_pids:
                 continue
             mobile = self.roles.get(pid, '').startswith('intercept:')
@@ -5678,8 +5981,12 @@ class AreaReconBehavior(ReconBehavior):
             else self.detected_at + target['move_after_s'])
         if not relay and movement_at is not None:
             elapsed = max(0, self.t - movement_at)
-            fraction = min(1.0, elapsed * target['speed_mps'] / distance(start, goal))
-            pos = [a + (b - a) * fraction for a, b in zip(start, goal)]
+            from external_events import contact_position
+            if target.get('path'):
+                pos = contact_position(target, elapsed)
+            else:
+                fraction = min(1.0, elapsed * target['speed_mps'] / distance(start, goal))
+                pos = [a + (b - a) * fraction for a, b in zip(start, goal)]
         stopped = distance(pos, goal) <= 1e-6
         moving = not stopped and bool(relay or (movement_at is not None and self.t > movement_at))
         self.target_sample = dict(target_id=target_id, pos=[round(v, 3) for v in pos],
@@ -5690,6 +5997,7 @@ class AreaReconBehavior(ReconBehavior):
             self.emit(
                 'external_event_entered_scene', target_id=target_id,
                 pos=list(start), goal=list(goal),
+                path=target.get('path'),
                 speed_mps=float(target['speed_mps']),
                 source='任务区外随机进入')
         if inbound and self.t + 1e-9 < movement_at:
@@ -5965,7 +6273,8 @@ class AreaReconBehavior(ReconBehavior):
                     grace_s=round(float(configured_grace), 2),
                     definition='覆盖已达标，继续完成区外目标持续跟踪')
         complete = (reached and (not self.tracking_target or self.track_complete)
-                    and (all_arrived or not self.params.get('wait_for_all_arrivals')))
+                    and (all_arrived or not self.params.get('wait_for_all_arrivals'))
+                    and self.external_contacts_complete())
         if (reached and (not self.tracking_target or self.track_complete)
                 and not all_arrived and self.params.get('wait_for_all_arrivals')):
             self.set_phase('等待成员到区')
@@ -10223,6 +10532,7 @@ class KeepBehavior(Behavior):
                 self.emit(
                     'external_event_entered_scene', target_id=target_id,
                     pos=list(event['start']), goal=list(event['goal']),
+                    path=event.get('path'),
                     speed_mps=float(event.get('speed_mps') or 0.0),
                     source='任务区外随机进入')
                 continue
@@ -10239,13 +10549,8 @@ class KeepBehavior(Behavior):
                 continue
             elapsed = phase_t - float(row['created_phase_s'])
             start, goal = event['start'], event['goal']
-            length = distance(start, goal)
-            fraction = (min(1.0, max(0.0, elapsed * float(event['speed_mps'])
-                                 / max(length, 1e-9))))
-            row['pos'] = [
-                start[0] + (goal[0] - start[0]) * fraction,
-                start[1] + (goal[1] - start[1]) * fraction,
-            ]
+            from external_events import contact_position
+            row['pos'] = contact_position(event, elapsed)
             if row.get('detected'):
                 target = next((
                     item for item in self.attack_enemy_targets

@@ -238,6 +238,8 @@ def build_scene_entities(controlled, scripted, jobs, raw_message, config):
         if category == 'platform':
             if entity.get('kind') not in config['platforms']:
                 raise ValueError('目标 %s 的平台类型无效' % target_id)
+            entity.setdefault(
+                'durability', config.get('platform_durability', 200))
         if category == 'building':
             if original and original.get('durability') is not None:
                 entity['durability'] = original['durability']
@@ -311,6 +313,9 @@ class TargetRegistry:
             position=position, inventory={}, present=bool(state.get('present', True)),
             state='normal', phase='mission', attack_target=True,
             original_target=True, target_type_known=True)
+        if category == 'platform':
+            entity['durability'] = self.sim.config.get(
+                'platform_durability', 200)
         if kind:
             entity['kind'] = kind
         self.sim.add_entity(entity)
